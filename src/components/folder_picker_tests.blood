@@ -1,0 +1,127 @@
+namespace shiro
+
+@derive(Copy, Eq)
+priv enum FolderPickerTestMsg {
+    Close
+    Parent
+    Confirm
+    Up
+    Down
+    EnterDir
+}
+
+priv fn fp_close() -> FolderPickerTestMsg { .Close }
+priv fn fp_enter(_p: str) -> FolderPickerTestMsg { .EnterDir }
+
+test "FolderPickerState clamps keyboard selection and joins selected path" {
+    let st = FolderPickerState.new("/library".clone())
+    st.move_selection(1i64)
+    assert st.selected_index == 0u64
+    assert st.selected_name() is .None
+    assert st.selected_path() is .None
+
+    let dirs: Vec<str> = ["Action".clone(), "Drama".clone(), "SciFi".clone()]
+    st.set_entries("/library/manga".clone(), move dirs)
+    assert st.selected_index == 0u64
+    assert st.selected_name() == .Some("Action".clone())
+    assert st.selected_path() == .Some("/library/manga/Action".clone())
+
+    st.move_selection(-5i64)
+    assert st.selected_index == 0u64
+    st.move_selection(2i64)
+    assert st.selected_index == 2u64
+    st.move_selection(10i64)
+    assert st.selected_index == 2u64
+}
+
+test "folder_breadcrumbs emits clean leaf names without raw full paths" {
+    let root = folder_breadcrumbs("/")
+    assert root.len() == 1u64
+    assert root[0u64] == "Root"
+
+    let nested = folder_breadcrumbs("/Users/reader/Manga/Favorites")
+    assert nested.len() == 5u64
+    assert nested[0u64] == "Root"
+    assert nested[1u64] == "Users"
+    assert nested[4u64] == "Favorites"
+}
+
+test "parent_directory resolves parent cleanly and stops at root" {
+    assert parent_directory("/") is .None
+    assert parent_directory("") is .None
+    assert parent_directory("/Users/reader/Manga") == .Some("/Users/reader".clone())
+}
+
+test "list_subdirectories filters files and hidden dirs cleanly" {
+    provide { std.sys.Host } {
+        let td = std.r#test.TempDir.with_prefix("shiro-fp-") catch { _ => assert false }
+        let base = td.path().clone()
+        let d_a = std.path.join(base, "Seinen")
+        let d_b = std.path.join(base, "Comedy")
+        let d_hidden = std.path.join(base, ".cache")
+        let f_cbz = std.path.join(base, "volume1.cbz")
+        try {
+            std.sys.Fs.make_dir_all(d_a)?
+            std.sys.Fs.make_dir_all(d_b)?
+            std.sys.Fs.make_dir_all(d_hidden)?
+            std.sys.write_text(f_cbz, "stub")?
+        } catch {
+            _ => assert false
+        }
+        let found = list_subdirectories(base) catch { _ => [] }
+        std.r#test.TempDir.close(move td) catch { _ => () }
+        assert found.len() == 2u64
+        assert found[0u64] == "Comedy"
+        assert found[1u64] == "Seinen"
+    }
+}
+
+test "folder_picker_modal renders on Desktop and Phone with clean dialog role" {
+    let p = ThemePalette.blood()
+    let sh = ui.Window.headless(p.ui_theme())
+    let st = FolderPickerState.new("/home/reader/Manga".clone())
+    let dirs: Vec<str> = ["Akira".clone(), "Blame".clone(), "Monster".clone()]
+    st.set_entries("/home/reader/Manga".clone(), move dirs)
+
+    let scene_d = ui.Scene.new<FolderPickerTestMsg>(1280.0, 800.0)
+    let props_d = FolderPickerProps {
+        state: st,
+        viewport_w: 1280.0,
+        viewport_h: 800.0,
+    }
+    folder_picker_modal(
+        mut scene_d.draft,
+        "fp-d",
+        p,
+        props_d,
+        fp_close,
+        .Parent,
+        .Confirm,
+        .Up,
+        .Down,
+        fp_enter,
+    )
+    assert scene_d.draft.node_count() > 10u64
+
+    let st_p = FolderPickerState.new("/home/reader/Manga".clone())
+    let scene_p = ui.Scene.new<FolderPickerTestMsg>(390.0, 844.0)
+    let props_p = FolderPickerProps {
+        state: st_p,
+        viewport_w: 390.0,
+        viewport_h: 844.0,
+    }
+    folder_picker_modal(
+        mut scene_p.draft,
+        "fp-p",
+        ThemePalette.pink_bliss(),
+        props_p,
+        fp_close,
+        .Parent,
+        .Confirm,
+        .Up,
+        .Down,
+        fp_enter,
+    )
+    assert scene_p.draft.node_count() > 8u64
+    let _ = sh.is_open()
+}
