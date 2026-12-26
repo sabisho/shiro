@@ -388,7 +388,7 @@ pub fn reader_view<Msg>(
             max_w: 560.0,
             h: .Fixed { pt: hud_btn_h },
             style: top_pill_st,
-            pad: ui.Insets.xy(16.0, 0.0),
+            pad: ui.Insets.xy(if is_phone { 10.0 } else { 16.0 }, 0.0),
             gap: 6.0,
             align: .Center,
             justify: .Center,
@@ -400,7 +400,7 @@ pub fn reader_view<Msg>(
             style: shrink_wrap_st,
             align: .Center,
         })
-        v.text("series-name", props.series_name, series_st)
+        v.label_styled(props.series_name, series_st)
         v.end(move g_sname)
         if !props.volume_label.is_empty() {
             let g_vlabel = v.open_row("volume-wrap", ui.Box {
@@ -445,14 +445,29 @@ pub fn reader_view<Msg>(
             align: .Center,
         })
         if !props.warning_label.is_empty() {
+            let warn_pill_st = v.style(ui.Style {
+                bg: .Some(p.glass_fallback),
+                border: .Some(p.glass_rim),
+                border_w: 1.0,
+                radius: RADIUS_PILL,
+                corners: .Capsule,
+                pad: ui.Insets.xy(14.0, 6.0),
+            })
+            let g_wp = v.open_row("warning-pill", ui.Box {
+                w: .Hug,
+                h: .Hug,
+                style: warn_pill_st,
+                align: .Center,
+                justify: .Center,
+            })
             v.label_styled(props.warning_label, warn_st)
+            v.end(move g_wp)
         }
         let scrub_h: f32 = if is_phone { TOUCH_MIN + 8.0 } else { 48.0 }
         let chev_size: f32 = if is_phone { TOUCH_MIN } else { 38.0 }
-        let track_dir: ui.Direction = if props.rtl { .RightToLeft } else { .LeftToRight }
+        // In LTR flex direction, `justify: .End` anchors the RTL progress fill cleanly on the right edge (no double mirror).
         let track_justify: ui.Justify = if props.rtl { .End } else { .Start }
-        let track_base = progress_track_style(p)
-        let track_st = v.style(ui.Style { direction: track_dir, ..track_base })
+        let track_st = v.style(progress_track_style(p))
         let fill_st = v.style(progress_fill_style(p))
         let frac = reader_progress_fraction(props.page_idx, props.total_pages)
         let track_w_est = ui.nonneg_f32(props.viewport_w - edge_pad * 2.0 - chev_size * 2.0 - 132.0)
