@@ -173,7 +173,7 @@ pub fn parse_custom_theme(file: str, path: str, text: str) -> CustomThemeEntry f
     let ink_muted = ui.Color.with_alpha(ink_primary, if is_light { 0.76 } else { 0.74 })
     let glass_top_base = ui.Color.mix_srgb(bg_top, bg_bottom, 0.35)
     let glass_fill_top = ui.Color.with_alpha(glass_top_base, frost_strength)
-    let glass_fill_bottom = ui.Color.with_alpha(bg_bottom, frost_strength - 0.02)
+    let glass_fill_bottom = ui.Color.with_alpha(bg_bottom, clamp_frost(frost_strength - 0.02))
     let glass_fallback = ui.Color.with_alpha(bg_bottom, if is_light { 0.96 } else { 0.94 })
     let glass_rim = ui.Color.with_alpha(ink_primary, if is_light { 0.14 } else { 0.16 })
     let hairline = ui.Color.with_alpha(ink_primary, if is_light { 0.12 } else { 0.10 })
@@ -249,10 +249,10 @@ pub fn discover_custom_themes(dir: str) -> (Vec<CustomThemeEntry>, Vec<ThemeWarn
     let entries: Vec<CustomThemeEntry> = []
     let warnings: Vec<ThemeWarning> = []
     let exists = std.sys.Fs.exists(dir) catch {
-        e => {
+        _ => {
             warnings.push(ThemeWarning {
-                file: dir.clone(),
-                message: "Could not access themes folder: ${e.kind}",
+                file: "Themes folder",
+                message: "Could not access custom themes folder",
             })
             return (entries, warnings)
         }
@@ -261,10 +261,10 @@ pub fn discover_custom_themes(dir: str) -> (Vec<CustomThemeEntry>, Vec<ThemeWarn
         return (entries, warnings)
     }
     let dir_entries = std.sys.Fs.list(dir) catch {
-        e => {
+        _ => {
             warnings.push(ThemeWarning {
-                file: dir.clone(),
-                message: "Could not read themes folder: ${e.kind}",
+                file: "Themes folder",
+                message: "Could not read custom themes folder",
             })
             return (entries, warnings)
         }
@@ -288,7 +288,7 @@ pub fn discover_custom_themes(dir: str) -> (Vec<CustomThemeEntry>, Vec<ThemeWarn
             std.Malformed { .. } => {
                 warnings.push(ThemeWarning {
                     file: item.name.clone(),
-                    message: "Invalid UTF-8 in ${item.name}",
+                    message: "Unreadable text encoding in ${item.name}",
                 })
                 continue
             }

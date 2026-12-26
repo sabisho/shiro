@@ -42,7 +42,9 @@ pub fn cover_card<Msg>(
     let title_lh = FONT_CARD_TITLE * 1.3
     let title_box_h = title_lh * 2.0
 
-    let cover_st = v.style(cover_art_style(p))
+    let cover_base = cover_art_style(p)
+    let cover_st = v.style(cover_base)
+    let cover_img_st = v.style(ui.Style { shadow_blur: 0.0, shadow_dy: 0.0, shadow_alpha: 0.0, ..cover_base })
     let title_st = v.style(text_style(p, FONT_CARD_TITLE, ui.FACE_SEMIBOLD, title_lh, p.ink_primary))
     let meta_st = v.style(tabular_text_style(p, FONT_META, ui.FACE_MEDIUM, FONT_META * 1.25, p.ink_muted))
     let placeholder_st = v.style(ui.Style {
@@ -73,7 +75,7 @@ pub fn cover_card<Msg>(
                 v.shared(series_cover_shared_key(props.series_id))
             }
             if !props.cover_image.is_none() {
-                v.image_styled("art", ui.Size { w, h }, props.cover_image, cover_st)
+                v.image_styled("art", ui.Size { w, h }, props.cover_image, cover_img_st)
             } else {
                 v.spacer_styled("placeholder", .Fixed { pt: w }, .Fixed { pt: h }, placeholder_st)
             }
