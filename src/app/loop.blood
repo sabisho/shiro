@@ -1,0 +1,1029 @@
+namespace shiro
+
+// Full GPU event loop integrating shell, library, detail, reader, switcher, settings,
+// folder picker, local bsqlite store, TOML custom themes, and bounded GPU texture cache.
+
+/// Runtime application state rendered by `draw_app`.
+pub struct AppState {
+    pub palette: ThemePalette
+    pub theme_key: str
+    pub custom_themes: Vec<CustomThemeEntry>
+    pub theme_options: Vec<SettingsThemeOption>
+    pub theme_warnings: Vec<str>
+    pub nav: NavDest
+    pub route: AppRoute
+    pub rail_collapsed: bool
+    pub drawer_open: bool
+    pub viewport_w: f32
+    pub viewport_h: f32
+    pub filter: SeriesFilter
+    pub sort: SeriesSort
+    pub search_query: str
+    pub library_items: Vec<LibraryItem>
+    pub continue_items: Vec<ContinueCardItem>
+    pub total_series: u64
+    pub has_folders: bool
+    pub scan_warnings: Vec<str>
+    // Detail state
+    pub detail_props: DetailViewProps
+    pub detail_chapters: Vec<ChapterRow>
+    // Reader state (cached split titles, authoritative generation counter)
+    pub reader_series_id: i64
+    pub reader_chapter_id: i64
+    pub reader_series_name: str
+    pub reader_volume_label: str
+    pub reader_mode: ReadMode
+    pub reader_rtl: bool
+    pub reader_hud_visible: bool
+    pub reader_page_idx: u64
+    pub reader_page_count: u64
+    pub reader_pages: Vec<PageEntry>
+    pub reader_page_sizes: Vec<PageSize>
+    pub reader_slots: Vec<SpreadSlot>
+    pub reader_source_kind: SourceKind
+    pub reader_source_path: str
+    pub reader_open_cbz: Option<OpenCbz>
+    pub reader_vp: ReaderViewport
+    pub reader_prefetch: PrefetchPlanner
+    pub reader_warning: str
+    // Settings state
+    pub settings_tab: SettingsTab
+    pub adaptive_backdrop_enabled: bool
+    pub motion_setting: MotionSetting
+    pub default_read_mode: ReadMode
+    pub default_rtl: bool
+    pub cover_offset: bool
+    pub auto_scan: bool
+    pub folders: Vec<SettingsFolderItem>
+    pub folder_paths: Vec<FolderRow>
+    pub shortcuts: Vec<ShortcutDef>
+    pub guide_expanded: bool
+    pub settings_confirm_open: bool
+    pub settings_confirm_kind: SettingsConfirmKind
+    pub settings_confirm_label: str
+    // Overlays
+    pub switcher_open: bool
+    pub switcher_query: str
+    pub switcher_index: u64
+    pub switcher_all: Vec<SwitcherItem>
+    pub folder_picker_open: bool
+    pub folder_picker: FolderPickerState
+    pub help_open: bool
+    // Input & GPU texture pool
+    pub key_state: KeyState
+    pub tex_cache: TexCache
+    pub paths: AppPaths
+    pub status_toast: str
+    pub needs_motion_sync: bool
+}
+
+/// Builds a fresh `AppState` populated with defaults and cached single-source shortcuts.
+pub fn AppState.new(move paths: AppPaths) -> AppState {
+    let custom_themes: Vec<CustomThemeEntry> = []
+    let theme_options = build_theme_options(custom_themes)
+    let start_dir = paths.home_dir.clone()
+    AppState {
+        palette: ThemePalette.blood(),
+        theme_key: "blood",
+        custom_themes,
+        theme_options,
+        theme_warnings: [],
+        nav: .Library,
+        route: .Library,
+        rail_collapsed: false,
+        drawer_open: false,
+        viewport_w: 1280.0,
+        viewport_h: 800.0,
+        filter: .All,
+        sort: .TitleAsc,
+        search_query: "",
+        library_items: [],
+        continue_items: [],
+        total_series: 0u64,
+        has_folders: false,
+        scan_warnings: [],
+        detail_props: DetailViewProps {
+            series_id: 0i64,
+            title: "",
+            author: "",
+            year_label: "",
+            volume_count_label: "",
+            summary: "",
+            status_label: "",
+            cover_image: ui.ImageId.none(),
+            adaptive_backdrop: AdaptiveBackdrop.from_palette(ThemePalette.blood()),
+            use_adaptive_backdrop: true,
+            volumes: [],
+            confirm_dialog_open: false,
+            confirm_action: .None,
+            menu_open: false,
+            viewport_w: 1280.0,
+            viewport_h: 800.0,
+        },
+        detail_chapters: [],
+        reader_series_id: 0i64,
+        reader_chapter_id: 0i64,
+        reader_series_name: "",
+        reader_volume_label: "",
+        reader_mode: .Single,
+        reader_rtl: true,
+        reader_hud_visible: true,
+        reader_page_idx: 0u64,
+        reader_page_count: 0u64,
+        reader_pages: [],
+        reader_page_sizes: [],
+        reader_slots: [],
+        reader_source_kind: .Dir,
+        reader_source_path: "",
+        reader_open_cbz: .None,
+        reader_vp: ReaderViewport.default(),
+        reader_prefetch: PrefetchPlanner.new(0u64, .Single),
+        reader_warning: "",
+        settings_tab: .Appearance,
+        adaptive_backdrop_enabled: true,
+        motion_setting: .System,
+        default_read_mode: .Single,
+        default_rtl: true,
+        cover_offset: true,
+        auto_scan: true,
+        folders: [],
+        folder_paths: [],
+        shortcuts: shortcuts_registry(),
+        guide_expanded: false,
+        settings_confirm_open: false,
+        settings_confirm_kind: .None,
+        settings_confirm_label: "",
+        switcher_open: false,
+        switcher_query: "",
+        switcher_index: 0u64,
+        switcher_all: [],
+        folder_picker_open: false,
+        folder_picker: FolderPickerState.new(start_dir),
+        help_open: false,
+        key_state: KeyState { pending_g: false },
+        tex_cache: TexCache.new(),
+        paths,
+        status_toast: "",
+        needs_motion_sync: true,
+    }
+}
+
+/// Reloads custom `.toml` themes from `themes_dir` without crashing on malformed files.
+pub fn reload_custom_themes(mut s: AppState) needs { std.sys.Fs } {
+    let (found, warnings) = discover_custom_themes(s.paths.themes_dir)
+    s.custom_themes = move found
+    s.theme_options = build_theme_options(s.custom_themes)
+    s.theme_warnings.clear()
+    for w in warnings {
+        s.theme_warnings.push("${w.file}: ${w.message}")
+    }
+    s.palette = resolve_palette(s.theme_key, s.custom_themes)
+}
+
+/// Refreshes cached library, continue strip, switcher index, and folders from `LibraryDb`.
+pub fn refresh_library_from_db(mut s: AppState, mut ldb: LibraryDb) needs { std.sys.Fs } fails { bsqlite.Error } {
+    let frows = ldb.list_folders()?
+    s.has_folders = !frows.is_empty()
+    s.folders.clear()
+    for fr in frows {
+        s.folders.push(SettingsFolderItem {
+            id: fr.id,
+            name: folder_leaf_name(fr.path),
+            series_count_label: "",
+        })
+    }
+    s.folder_paths = move frows
+
+    let total = ldb.count_series(s.filter)?
+    s.total_series = if total > 0i64 { total.to_u64() } else { 0u64 }
+
+    let summaries = ldb.query_series_window(s.filter, s.sort, 200i64, 0i64)?
+    s.library_items.clear()
+    s.switcher_all.clear()
+    for row in summaries {
+        let img = s.tex_cache.thumbs.peek("thumb:${row.id}") ?? ui.ImageId.none()
+        let ch_count = if row.chapter_count > 0i64 { row.chapter_count.to_u64() } else { 0u64 }
+        let rd_count = if row.read_count > 0i64 { row.read_count.to_u64() } else { 0u64 }
+        let un_count = if row.unread_count > 0i64 { row.unread_count.to_u64() } else { 0u64 }
+        let prog = if ch_count > 0u64 { rd_count.to_f32() / ch_count.to_f32() } else { 0.0 }
+        s.library_items.push(LibraryItem {
+            id: row.id,
+            title: row.title.clone(),
+            meta_label: "$rd_count / $ch_count",
+            unread_count: un_count,
+            progress: prog,
+            cover_image: img,
+        })
+        s.switcher_all.push(SwitcherItem {
+            id: row.id,
+            title: row.title.clone(),
+            meta_label: "$rd_count / $ch_count",
+            kind_label: "Series",
+        })
+    }
+
+    let cont = ldb.query_continue_reading(6i64)?
+    s.continue_items.clear()
+    for ci in cont {
+        let img = s.tex_cache.thumbs.peek("thumb:${ci.series_id}") ?? ui.ImageId.none()
+        let pg = if ci.last_page > 0i64 { ci.last_page.to_u64() + 1u64 } else { 1u64 }
+        let tot = if ci.page_count > 0i64 { ci.page_count.to_u64() } else { 1u64 }
+        let prog = reader_progress_fraction(pg - 1u64, tot)
+        s.continue_items.push(ContinueCardItem {
+            id: ci.series_id,
+            title: ci.series_title.clone(),
+            meta_label: "p. $pg / $tot",
+            progress: prog,
+            cover_image: img,
+        })
+    }
+}
+
+/// Loads saved user preferences from SQLite `settings` table.
+pub fn load_settings_from_db(mut s: AppState, mut ldb: LibraryDb) needs { std.sys.Fs } fails { bsqlite.Error } {
+    if ldb.get_setting("theme.key")? is .Some(k) {
+        s.theme_key = k
+        s.palette = resolve_palette(s.theme_key, s.custom_themes)
+    }
+    if ldb.get_setting("theme.adaptive_backdrop")? is .Some(v) {
+        s.adaptive_backdrop_enabled = v != "0"
+    }
+    if ldb.get_setting("motion.override")? is .Some(v) {
+        s.motion_setting = motion_from_key(v)
+    }
+    if ldb.get_setting("reader.default_mode")? is .Some(v) {
+        s.default_read_mode = read_mode_from_key(v)
+    }
+    if ldb.get_setting("reader.direction")? is .Some(v) {
+        s.default_rtl = v != "ltr"
+    }
+    if ldb.get_setting("reader.cover_offset")? is .Some(v) {
+        s.cover_offset = v != "0"
+    }
+    if ldb.get_setting("library.auto_scan")? is .Some(v) {
+        s.auto_scan = v != "0"
+    }
+}
+
+/// Loads Series Detail data + cached adaptive backdrop colors from SQLite.
+pub fn open_series_detail(mut s: AppState, mut ldb: LibraryDb, series_id: i64) needs { std.sys.Fs } fails { bsqlite.Error } {
+    let summaries = ldb.query_series_window(.All, .TitleAsc, 500i64, 0i64)?
+    let found_idx: Option<u64> = .None
+    loop (i: u64 = 0u64) {
+        if i >= summaries.len() { break }
+        if summaries[i].id == series_id {
+            found_idx = .Some(i)
+            break
+        }
+        continue(i + 1u64)
+    }
+    let .Some(idx) = found_idx else { return }
+    let chapters = ldb.query_chapters_for_series(series_id)?
+    let vols: Vec<VolumeRowItem> = Vec.with_capacity(chapters.len())
+    for ch in chapters {
+        let tot = if ch.page_count > 0i64 { ch.page_count.to_u64() } else { 1u64 }
+        let lp = if ch.last_page > 0i64 { ch.last_page.to_u64() } else { 0u64 }
+        let pct = if ch.completed {
+            100u64
+        } else if tot > 0u64 {
+            ((lp + 1u64) * 100u64) / tot
+        } else {
+            0u64
+        }
+        vols.push(VolumeRowItem {
+            chapter_id: ch.id,
+            label: ch.title.clone(),
+            subtitle: "",
+            progress_pct: if pct > 100u64 { 100u64 } else { pct },
+            completed: ch.completed,
+            is_new: ch.new_flag,
+        })
+    }
+    let backdrop = match (summaries[idx].accent_top, summaries[idx].accent_bottom) {
+        (.Some(t), .Some(b)) => AdaptiveBackdrop.from_hex_pair(t, b) ?? AdaptiveBackdrop.from_palette(s.palette),
+        _ => AdaptiveBackdrop.from_palette(s.palette),
+    }
+    let cover_img = s.tex_cache.thumbs.peek("thumb:${summaries[idx].id}") ?? ui.ImageId.none()
+    let d_author = match summaries[idx].author {
+        .Some(a) => a.clone(),
+        .None => "",
+    }
+    let d_summary = match summaries[idx].summary {
+        .Some(sm) => sm.clone(),
+        .None => "",
+    }
+    s.detail_props = DetailViewProps {
+        series_id: summaries[idx].id,
+        title: summaries[idx].title.clone(),
+        author: d_author,
+        year_label: "",
+        volume_count_label: "${vols.len()} Volumes",
+        summary: d_summary,
+        status_label: summaries[idx].status.clone(),
+        cover_image: cover_img,
+        adaptive_backdrop: backdrop,
+        use_adaptive_backdrop: s.adaptive_backdrop_enabled,
+        volumes: vols,
+        confirm_dialog_open: false,
+        confirm_action: .None,
+        menu_open: false,
+        viewport_w: s.viewport_w,
+        viewport_h: s.viewport_h,
+    }
+    s.detail_chapters = move chapters
+    s.route = .Detail { series_id }
+}
+
+/// Opens a chapter inside the Reader, caching split-truncation titles and resetting page cache.
+pub fn open_chapter_reader(
+    mut s: AppState,
+    mut sh: ui.Window,
+    chapter_id: i64,
+) needs { std.sys.Fs, ui.WindowHost } {
+    let found_idx: Option<u64> = .None
+    loop (i: u64 = 0u64) {
+        if i >= s.detail_chapters.len() { break }
+        if s.detail_chapters[i].id == chapter_id {
+            found_idx = .Some(i)
+            break
+        }
+        continue(i + 1u64)
+    }
+    let .Some(idx) = found_idx else { return }
+    let ch = s.detail_chapters[idx]
+    let (sname, vlabel) = cache_reader_titles(s.detail_props.title, ch.title)
+    s.reader_series_id = ch.series_id
+    s.reader_chapter_id = ch.id
+    s.reader_series_name = sname
+    s.reader_volume_label = vlabel
+    s.reader_mode = s.default_read_mode
+    s.reader_rtl = s.default_rtl
+    s.reader_hud_visible = true
+    s.reader_source_path = ch.path.clone()
+    s.reader_source_kind = if ch.kind == "cbz" { .Cbz } else { .Dir }
+    s.reader_warning = ""
+    s.reader_open_cbz = .None
+    s.reader_pages.clear()
+    s.reader_page_sizes.clear()
+    s.tex_cache.clear_pages(mut sh)
+    let gen = s.tex_cache.advance_generation()
+
+    if s.reader_source_kind is .Cbz {
+        let opened = OpenCbz.open(ch.path) catch {
+            _ => {
+                s.reader_warning = "Could not open this archive"
+                s.route = .Reader { series_id: ch.series_id, chapter_id: ch.id }
+                return
+            }
+        }
+        let pgs: Vec<PageEntry> = Vec.with_capacity(opened.pages.len())
+        for pg in opened.pages {
+            pgs.push(PageEntry {
+                name: pg.name.clone(),
+                index: pg.index,
+                support: pg.support,
+                zip_index: pg.zip_index,
+            })
+        }
+        if has_unsupported_codec_pages(pgs) {
+            s.reader_warning = "Some pages use an unsupported image format"
+        }
+        s.reader_pages = pgs
+        s.reader_open_cbz = .Some(move opened)
+    } else {
+        let pgs = list_dir_pages(ch.path) catch {
+            _ => {
+                s.reader_warning = "Could not open this chapter folder"
+                s.route = .Reader { series_id: ch.series_id, chapter_id: ch.id }
+                return
+            }
+        }
+        if has_unsupported_codec_pages(pgs) {
+            s.reader_warning = "Some pages use an unsupported image format"
+        }
+        s.reader_pages = pgs
+    }
+
+    let n = s.reader_pages.len()
+    s.reader_page_count = n
+    let start_pg = if ch.last_page > 0i64 { ch.last_page.to_u64() } else { 0u64 }
+    s.reader_page_idx = if n == 0u64 { 0u64 } else if start_pg >= n { n - 1u64 } else { start_pg }
+    for _i in 0u64..n {
+        s.reader_page_sizes.push(PageSize { w: 1200u32, h: 1800u32 })
+    }
+    s.reader_slots = build_spread_layout(s.reader_page_sizes, s.cover_offset)
+    s.reader_prefetch = PrefetchPlanner.new(n, s.reader_mode)
+    s.reader_prefetch.gen = gen
+    s.reader_prefetch.active_page = s.reader_page_idx
+    s.reader_vp = ReaderViewport.default()
+    s.route = .Reader { series_id: ch.series_id, chapter_id: ch.id }
+}
+
+/// Ensures the active reader page is decoded & uploaded into the bounded page LRU pool.
+pub fn ensure_reader_page_texture(
+    mut s: AppState,
+    mut sh: ui.Window,
+    page_idx: u64,
+) needs { std.sys.Fs, ui.WindowHost } {
+    if page_idx >= s.reader_pages.len() {
+        return
+    }
+    let key = "page:${s.reader_chapter_id}:$page_idx"
+    if s.tex_cache.pages.get(key) is .Some(_) {
+        return
+    }
+    let entry = s.reader_pages[page_idx]
+    if !(entry.support is .Supported) {
+        return
+    }
+    let raw_bytes: Vec<u8> = match s.reader_source_kind {
+        .Cbz => {
+            let taken = std.mem.replace(mut s.reader_open_cbz, .None)
+            let .Some(cbz_val) = taken else { return }
+            let rb = cbz_val.read_page(page_idx) catch {
+                _ => {
+                    s.reader_open_cbz = .Some(move cbz_val)
+                    return
+                }
+            }
+            s.reader_open_cbz = .Some(move cbz_val)
+            rb
+        }
+        .Dir => {
+            read_page_bytes(.Dir, s.reader_source_path, entry) catch { _ => return }
+        }
+    }
+    let decoded = decode_page(raw_bytes, 32_000_000u64) catch {
+        _ => {
+            s.reader_warning = "One page could not be decoded"
+            return
+        }
+    }
+    if page_idx < s.reader_page_sizes.len() {
+        s.reader_page_sizes[page_idx] = PageSize { w: decoded.w, h: decoded.h }
+        s.reader_slots = build_spread_layout(s.reader_page_sizes, s.cover_offset)
+    }
+    let img_id = sh.upload_image(decoded.rgba, decoded.w.to_u64(), decoded.h.to_u64())
+    let byte_sz = rgba8_byte_size(decoded.w, decoded.h)
+    let _ = s.tex_cache.put_page_if_current(s.reader_prefetch.gen, key, img_id, decoded.w, decoded.h, byte_sz)
+    s.tex_cache.flush_evictions(mut sh)
+}
+
+/// Persists current reader progress to SQLite (safe no-op if DB write errors).
+pub fn persist_reader_progress(mut s: AppState, mut ldb: LibraryDb) needs { std.sys.Fs } {
+    if s.reader_chapter_id <= 0i64 || s.reader_page_count == 0u64 {
+        return
+    }
+    let done = s.reader_page_idx + 1u64 >= s.reader_page_count
+    let _ = ldb.update_progress(s.reader_chapter_id, s.reader_page_idx.to_i64(), done, 0i64) catch { _ => () }
+}
+
+/// Draws the current `AppState` route into `v`.
+pub fn draw_app(s: AppState, mut v: ui.View<AppMsg>) {
+    let p = s.palette
+    if s.route is .Reader { .. } {
+        let eff_mode = reader_effective_mode(to_reader_view_mode(s.reader_mode), s.viewport_w)
+        let slot = if !s.reader_slots.is_empty() {
+            let si = slot_index_for_page(s.reader_slots, s.reader_page_idx)
+            s.reader_slots[si]
+        } else {
+            SpreadSlot { first: s.reader_page_idx, second: .None, is_solo_wide: false }
+        }
+        let left_key = "page:${s.reader_chapter_id}:${slot.first}"
+        let left_img = s.tex_cache.pages.peek(left_key) ?? ui.ImageId.none()
+        let left_sz = if slot.first < s.reader_page_sizes.len() {
+            s.reader_page_sizes[slot.first]
+        } else {
+            PageSize { w: 1200u32, h: 1800u32 }
+        }
+        let left_slot = ReaderPageSlot {
+            page_idx: slot.first,
+            image: left_img,
+            width: left_sz.w.to_f32(),
+            height: left_sz.h.to_f32(),
+            is_loading: left_img.is_none(),
+        }
+        let right_slot: Option<ReaderPageSlot> = match slot.second {
+            .Some(ridx) => {
+                let rk = "page:${s.reader_chapter_id}:$ridx"
+                let rimg = s.tex_cache.pages.peek(rk) ?? ui.ImageId.none()
+                let rsz = if ridx < s.reader_page_sizes.len() {
+                    s.reader_page_sizes[ridx]
+                } else {
+                    PageSize { w: 1200u32, h: 1800u32 }
+                }
+                .Some(ReaderPageSlot {
+                    page_idx: ridx,
+                    image: rimg,
+                    width: rsz.w.to_f32(),
+                    height: rsz.h.to_f32(),
+                    is_loading: rimg.is_none(),
+                })
+            }
+            .None => .None,
+        }
+        let page_lbl = format_page_counter(slot, s.reader_page_count, s.reader_mode)
+        let rprops = ReaderViewProps {
+            series_name: s.reader_series_name.clone(),
+            volume_label: s.reader_volume_label.clone(),
+            mode: eff_mode,
+            rtl: s.reader_rtl,
+            hud_visible: s.reader_hud_visible,
+            viewport_w: s.viewport_w,
+            viewport_h: s.viewport_h,
+            zoom: s.reader_vp.zoom,
+            pan_x: s.reader_vp.pan_x,
+            pan_y: s.reader_vp.pan_y,
+            page_label: page_lbl,
+            page_idx: s.reader_page_idx,
+            total_pages: if s.reader_page_count > 0u64 { s.reader_page_count } else { 1u64 },
+            left_slot,
+            right_slot,
+            warning_label: s.reader_warning.clone(),
+        }
+        reader_view(
+            mut v,
+            p,
+            rprops,
+            AppMsg.ReaderExit,
+            AppMsg.ReaderToggleHud,
+            AppMsg.ReaderToggleRtl,
+            AppMsg.ReaderToggleSpread,
+            AppMsg.ReaderToggleWebtoon,
+            || AppMsg.ReaderPrev,
+            || AppMsg.ReaderNext,
+        )
+        return
+    }
+
+    let show_search = match s.route {
+        .Library => true,
+        _ => false,
+    }
+    let sp = ShellProps {
+        active: s.nav,
+        viewport_w: s.viewport_w,
+        viewport_h: s.viewport_h,
+        rail_collapsed: s.rail_collapsed,
+        drawer_open: s.drawer_open,
+        show_search_bar: show_search,
+        search_query: s.search_query.clone(),
+        has_modal: s.switcher_open || s.folder_picker_open || s.help_open,
+        has_toast: !s.status_toast.is_empty(),
+        library_count_label: if s.total_series > 0u64 { "${s.total_series}" } else { "" },
+        continue_count_label: if !s.continue_items.is_empty() { "${s.continue_items.len()}" } else { "" },
+        collections_count_label: "",
+    }
+
+    shell_frame(
+        mut v,
+        p,
+        sp,
+        |dest| AppMsg.Nav { dest },
+        AppMsg.ToggleRail,
+        || AppMsg.ToggleDrawer,
+        AppMsg.OpenSwitcher,
+        AppMsg.OpenSwitcher,
+        |mut v| {
+            match s.route {
+                .Library => {
+                    let lib_props = LibraryViewProps {
+                        items: s.library_items.clone(),
+                        continue_items: s.continue_items.clone(),
+                        total_count: s.total_series,
+                        filter_label: filter_label(s.filter),
+                        sort_label: sort_label(s.sort),
+                        search_query: s.search_query.clone(),
+                        scroll_offset: 0.0,
+                        viewport_w: s.viewport_w,
+                        viewport_h: s.viewport_h,
+                        has_folders: s.has_folders,
+                        warnings: s.scan_warnings.clone(),
+                    }
+                    library_view(
+                        mut v,
+                        p,
+                        lib_props,
+                        AppMsg.OpenFolderPicker,
+                        AppMsg.CycleFilter,
+                        AppMsg.CycleSort,
+                        |id| AppMsg.OpenSeries { id },
+                        |id| AppMsg.ResumeSeries { id },
+                    )
+                }
+                .Detail { .. } => {
+                    detail_view(
+                        mut v,
+                        p,
+                        s.detail_props,
+                        AppMsg.Back,
+                        AppMsg.DetailContinue,
+                        AppMsg.DetailToggleMenu,
+                        AppMsg.DetailRequestConfirm { action: .MarkAllRead },
+                        AppMsg.DetailRequestConfirm { action: .ResetProgress },
+                        AppMsg.DetailRequestConfirm { action: .RemoveSeries },
+                        || AppMsg.DetailCancelConfirm,
+                        AppMsg.DetailConfirm,
+                        |chapter_id| AppMsg.OpenChapter { chapter_id },
+                    )
+                }
+                .Settings => {
+                    let set_props = SettingsViewProps {
+                        active_tab: s.settings_tab,
+                        viewport_w: s.viewport_w,
+                        theme_options: s.theme_options.clone(),
+                        active_theme_key: s.theme_key.clone(),
+                        adaptive_backdrop_enabled: s.adaptive_backdrop_enabled,
+                        motion_setting: s.motion_setting,
+                        default_read_mode_label: read_mode_label(s.default_read_mode),
+                        default_rtl: s.default_rtl,
+                        cover_offset: s.cover_offset,
+                        auto_scan: s.auto_scan,
+                        folders: s.folders.clone(),
+                        shortcuts: s.shortcuts.clone(),
+                        theme_warnings: s.theme_warnings.clone(),
+                        guide_expanded: s.guide_expanded,
+                        confirm_dialog_open: s.settings_confirm_open,
+                        confirm_label: s.settings_confirm_label.clone(),
+                        confirm_action_label: if s.settings_confirm_kind is .RemoveFolder { .. } { "Remove" } else { "Reset" },
+                    }
+                    settings_view(
+                        mut v,
+                        p,
+                        set_props,
+                        |tab| AppMsg.SettingsSelectTab { tab },
+                        |key| AppMsg.SettingsSelectTheme { key: key.clone() },
+                        AppMsg.SettingsReloadThemes,
+                        AppMsg.SettingsToggleAdaptive,
+                        |setting| AppMsg.SettingsSelectMotion { setting },
+                        AppMsg.SettingsToggleGuide,
+                        AppMsg.SettingsToggleDefaultMode,
+                        AppMsg.SettingsToggleDefaultRtl,
+                        AppMsg.SettingsToggleCoverOffset,
+                        AppMsg.SettingsToggleAutoScan,
+                        AppMsg.OpenFolderPicker,
+                        |id| AppMsg.SettingsRequestRemoveFolder { id },
+                        AppMsg.SettingsRequestResetAll,
+                        || AppMsg.SettingsCancelConfirm,
+                        AppMsg.SettingsConfirm,
+                    )
+                }
+                .Reader { .. } => (),
+            }
+        },
+    )
+
+    if s.switcher_open {
+        let sw_props = SwitcherProps {
+            open: true,
+            items: s.switcher_all.clone(),
+            query: s.switcher_query.clone(),
+            selected_index: s.switcher_index,
+            viewport_w: s.viewport_w,
+            viewport_h: s.viewport_h,
+        }
+        switcher_modal(
+            mut v,
+            "quick-switcher",
+            p,
+            sw_props,
+            || AppMsg.CloseSwitcher,
+            AppMsg.SwitcherUp,
+            AppMsg.SwitcherDown,
+            |move query| AppMsg.SwitcherQuery { query },
+            |id| AppMsg.SwitcherSelect { id },
+        )
+    }
+
+    if s.folder_picker_open {
+        let fp_props = FolderPickerProps {
+            state: FolderPickerState {
+                current_dir: s.folder_picker.current_dir.clone(),
+                entries: s.folder_picker.entries.clone(),
+                selected_index: s.folder_picker.selected_index,
+                error_notice: s.folder_picker.error_notice.clone(),
+                show_hidden: s.folder_picker.show_hidden,
+            },
+            viewport_w: s.viewport_w,
+            viewport_h: s.viewport_h,
+        }
+        folder_picker_modal(
+            mut v,
+            "folder-picker",
+            p,
+            fp_props,
+            || AppMsg.CloseFolderPicker,
+            AppMsg.FolderPickerParent,
+            AppMsg.FolderPickerConfirm,
+            AppMsg.FolderPickerUp,
+            AppMsg.FolderPickerDown,
+            |name| AppMsg.FolderPickerEnter { name: name.clone() },
+        )
+    }
+}
+
+/// Handles an `AppMsg` against state, DB, and GPU window texture handles.
+pub fn handle_app_msg(
+    mut s: AppState,
+    mut ldb: LibraryDb,
+    mut sh: ui.Window,
+    move msg: AppMsg,
+) needs { std.sys.Fs, ui.WindowHost } {
+    match move msg {
+        .Noop => (),
+        .Nav { dest } => {
+            s.nav = dest
+            s.drawer_open = false
+            match dest {
+                .Settings => s.route = .Settings,
+                .Continue => {
+                    s.filter = .Reading
+                    s.route = .Library
+                    let _ = refresh_library_from_db(mut s, mut ldb) catch { _ => () }
+                }
+                .Collections => {
+                    s.filter = .All
+                    s.route = .Library
+                    let _ = refresh_library_from_db(mut s, mut ldb) catch { _ => () }
+                }
+                .Library => {
+                    s.filter = .All
+                    s.route = .Library
+                    let _ = refresh_library_from_db(mut s, mut ldb) catch { _ => () }
+                }
+            }
+        }
+        .ToggleRail => s.rail_collapsed = !s.rail_collapsed,
+        .ToggleDrawer => s.drawer_open = !s.drawer_open,
+        .OpenSearch => s.switcher_open = true,
+        .OpenSeries { id } => {
+            let _ = open_series_detail(mut s, mut ldb, id) catch { _ => () }
+        }
+        .ResumeSeries { id } => {
+            let _ = open_series_detail(mut s, mut ldb, id) catch { _ => () }
+            if !s.detail_chapters.is_empty() {
+                let first_id = s.detail_chapters[0u64].id
+                open_chapter_reader(mut s, mut sh, first_id)
+                ensure_reader_page_texture(mut s, mut sh, s.reader_page_idx)
+            }
+        }
+        .Back => {
+            s.route = .Library
+            s.detail_props.menu_open = false
+            s.detail_props.confirm_dialog_open = false
+            let _ = refresh_library_from_db(mut s, mut ldb) catch { _ => () }
+        }
+        .CycleFilter => {
+            s.filter = next_filter(s.filter)
+            let _ = refresh_library_from_db(mut s, mut ldb) catch { _ => () }
+        }
+        .CycleSort => {
+            s.sort = next_sort(s.sort)
+            let _ = refresh_library_from_db(mut s, mut ldb) catch { _ => () }
+        }
+        .Rescan => {
+            s.scan_warnings.clear()
+            for fr in s.folder_paths {
+                let report = scan_folder(mut ldb, fr.id, fr.path, 0i64) catch {
+                    _ => {
+                        s.scan_warnings.push("Could not scan a library folder")
+                        continue
+                    }
+                }
+                for w in report.warnings {
+                    s.scan_warnings.push(w.message.clone())
+                }
+            }
+            let _ = refresh_library_from_db(mut s, mut ldb) catch { _ => () }
+        }
+        .OpenFolderPicker => {
+            s.folder_picker_open = true
+            let entries = list_subdirectories(s.folder_picker.current_dir) catch { _ => [] }
+            let cur = s.folder_picker.current_dir.clone()
+            s.folder_picker.set_entries(move cur, move entries)
+        }
+        .CloseFolderPicker => s.folder_picker_open = false,
+        .FolderPickerParent => {
+            if parent_directory(s.folder_picker.current_dir) is .Some(parent) {
+                let entries = list_subdirectories(parent) catch { _ => [] }
+                s.folder_picker.set_entries(move parent, move entries)
+            }
+        }
+        .FolderPickerUp => s.folder_picker.move_selection(-1i64),
+        .FolderPickerDown => s.folder_picker.move_selection(1i64),
+        .FolderPickerEnter { name } => {
+            let next = std.path.join(s.folder_picker.current_dir, name)
+            let entries = list_subdirectories(next) catch { _ => [] }
+            s.folder_picker.set_entries(move next, move entries)
+        }
+        .FolderPickerConfirm => {
+            let chosen = s.folder_picker.current_dir.clone()
+            s.folder_picker_open = false
+            let fid = ldb.add_folder(chosen, 0i64) catch { _ => return }
+            let _ = scan_folder(mut ldb, fid, chosen, 0i64) catch { _ => ScanReport { stats: ScanStats.zero(), warnings: [] } }
+            let _ = refresh_library_from_db(mut s, mut ldb) catch { _ => () }
+        }
+        .OpenSwitcher => {
+            s.switcher_open = true
+            s.switcher_query = ""
+            s.switcher_index = 0u64
+        }
+        .CloseSwitcher => s.switcher_open = false,
+        .SwitcherUp => {
+            if s.switcher_index > 0u64 {
+                s.switcher_index -= 1u64
+            }
+        }
+        .SwitcherDown => s.switcher_index += 1u64,
+        .SwitcherQuery { query } => {
+            s.switcher_query = query
+            s.switcher_index = 0u64
+        }
+        .SwitcherSelect { id } => {
+            s.switcher_open = false
+            let _ = open_series_detail(mut s, mut ldb, id) catch { _ => () }
+        }
+        .DetailContinue => {
+            if !s.detail_chapters.is_empty() {
+                let target_id = s.detail_chapters[0u64].id
+                open_chapter_reader(mut s, mut sh, target_id)
+                ensure_reader_page_texture(mut s, mut sh, s.reader_page_idx)
+            }
+        }
+        .DetailToggleMenu => s.detail_props.menu_open = !s.detail_props.menu_open,
+        .DetailRequestConfirm { action } => {
+            s.detail_props.menu_open = false
+            s.detail_props.confirm_action = action
+            s.detail_props.confirm_dialog_open = true
+        }
+        .DetailCancelConfirm => s.detail_props.confirm_dialog_open = false,
+        .DetailConfirm => {
+            let act = s.detail_props.confirm_action
+            let sid = s.detail_props.series_id
+            s.detail_props.confirm_dialog_open = false
+            match act {
+                .MarkAllRead => { let _ = ldb.mark_series_read(sid, 0i64) catch { _ => () } }
+                .ResetProgress => { let _ = ldb.reset_series_progress(sid) catch { _ => () } }
+                .RemoveSeries => s.route = .Library,
+                .None => (),
+            }
+            let _ = refresh_library_from_db(mut s, mut ldb) catch { _ => () }
+        }
+        .OpenChapter { chapter_id } => {
+            open_chapter_reader(mut s, mut sh, chapter_id)
+            ensure_reader_page_texture(mut s, mut sh, s.reader_page_idx)
+        }
+        .ReaderToggleHud => s.reader_hud_visible = !s.reader_hud_visible,
+        .ReaderToggleRtl => s.reader_rtl = !s.reader_rtl,
+        .ReaderToggleSpread => {
+            s.reader_mode = if s.reader_mode is .Spread { .Single } else { .Spread }
+        }
+        .ReaderToggleWebtoon => {
+            s.reader_mode = if s.reader_mode is .Webtoon { .Single } else { .Webtoon }
+        }
+        .ReaderPrev => {
+            let np = prev_page(s.reader_slots, s.reader_page_idx, s.reader_mode)
+            if np != s.reader_page_idx {
+                s.reader_page_idx = np
+                let gen = s.tex_cache.advance_generation()
+                s.reader_prefetch.gen = gen
+                s.reader_prefetch.active_page = np
+                ensure_reader_page_texture(mut s, mut sh, np)
+                persist_reader_progress(mut s, mut ldb)
+            }
+        }
+        .ReaderNext => {
+            let np = next_page(s.reader_slots, s.reader_page_idx, s.reader_mode)
+            if np != s.reader_page_idx {
+                s.reader_page_idx = np
+                let gen = s.tex_cache.advance_generation()
+                s.reader_prefetch.gen = gen
+                s.reader_prefetch.active_page = np
+                ensure_reader_page_texture(mut s, mut sh, np)
+                persist_reader_progress(mut s, mut ldb)
+            }
+        }
+        .ReaderExit => {
+            persist_reader_progress(mut s, mut ldb)
+            s.tex_cache.clear_pages(mut sh)
+            s.reader_open_cbz = .None
+            s.route = .Detail { series_id: s.reader_series_id }
+            let _ = refresh_library_from_db(mut s, mut ldb) catch { _ => () }
+        }
+        .SettingsSelectTab { tab } => s.settings_tab = tab,
+        .SettingsSelectTheme { key } => {
+            s.theme_key = key.clone()
+            s.palette = resolve_palette(s.theme_key, s.custom_themes)
+            let _ = sh.set_theme(s.palette.ui_theme())
+            let _ = ldb.set_setting("theme.key", key) catch { _ => () }
+        }
+        .SettingsReloadThemes => reload_custom_themes(mut s),
+        .SettingsToggleAdaptive => {
+            s.adaptive_backdrop_enabled = !s.adaptive_backdrop_enabled
+            let _ = ldb.set_setting("theme.adaptive_backdrop", if s.adaptive_backdrop_enabled { "1" } else { "0" }) catch { _ => () }
+        }
+        .SettingsSelectMotion { setting } => {
+            s.motion_setting = setting
+            s.needs_motion_sync = true
+            let _ = ldb.set_setting("motion.override", motion_to_key(setting)) catch { _ => () }
+        }
+        .SettingsToggleDefaultMode => {
+            s.default_read_mode = next_read_mode(s.default_read_mode)
+            let _ = ldb.set_setting("reader.default_mode", read_mode_to_key(s.default_read_mode)) catch { _ => () }
+        }
+        .SettingsToggleDefaultRtl => {
+            s.default_rtl = !s.default_rtl
+            let _ = ldb.set_setting("reader.direction", if s.default_rtl { "rtl" } else { "ltr" }) catch { _ => () }
+        }
+        .SettingsToggleCoverOffset => {
+            s.cover_offset = !s.cover_offset
+            let _ = ldb.set_setting("reader.cover_offset", if s.cover_offset { "1" } else { "0" }) catch { _ => () }
+        }
+        .SettingsToggleAutoScan => {
+            s.auto_scan = !s.auto_scan
+            let _ = ldb.set_setting("library.auto_scan", if s.auto_scan { "1" } else { "0" }) catch { _ => () }
+        }
+        .SettingsToggleGuide => s.guide_expanded = !s.guide_expanded,
+        .SettingsRequestRemoveFolder { id } => {
+            s.settings_confirm_kind = .RemoveFolder { id }
+            s.settings_confirm_label = "Remove this folder from shiro? Your files remain safely on disk."
+            s.settings_confirm_open = true
+        }
+        .SettingsRequestResetAll => {
+            s.settings_confirm_kind = .ResetAllProgress
+            s.settings_confirm_label = "Reset saved reading progress for every series?"
+            s.settings_confirm_open = true
+        }
+        .SettingsCancelConfirm => s.settings_confirm_open = false,
+        .SettingsConfirm => {
+            let kind = s.settings_confirm_kind
+            s.settings_confirm_open = false
+            match kind {
+                .RemoveFolder { id } => { let _ = ldb.remove_folder(id) catch { _ => () } }
+                .ResetAllProgress => {
+                    for item in s.library_items {
+                        let _ = ldb.reset_series_progress(item.id) catch { _ => () }
+                    }
+                }
+                .None => (),
+            }
+            let _ = refresh_library_from_db(mut s, mut ldb) catch { _ => () }
+        }
+        .ToggleHelp => s.help_open = !s.help_open,
+    }
+}
+
+/// Launches the native GPU window, opens local SQLite index, and runs shiro's event loop.
+pub fn run_shiro() -> u8 needs { std.sys.Env, std.sys.Fs, ui.WindowHost } {
+    let paths = resolve_app_paths()
+    let _ = std.sys.Fs.make_dir_all(paths.data_dir) catch { _ => () }
+    let _ = std.sys.Fs.make_dir_all(paths.thumb_dir) catch { _ => () }
+
+    let ldb = LibraryDb.open(paths.db_path) catch { _ => return 3u8 }
+    let state = AppState.new(move paths)
+    reload_custom_themes(mut state)
+    let _ = load_settings_from_db(mut state, mut ldb) catch { _ => () }
+    if contrast_ratio(state.palette.ink_primary, state.palette.glass_fallback) < 4.5 {
+        ldb.close()
+        return 4u8
+    }
+    let _ = refresh_library_from_db(mut state, mut ldb) catch { _ => () }
+
+    let sh = ui.Window.open(state.viewport_w, state.viewport_h, "shiro", state.palette.ui_theme(), ui.SurfaceMode.Standard {})
+    if !sh.is_open() {
+        ldb.close()
+        return 2u8
+    }
+    let scene = ui.Scene.new<AppMsg>(state.viewport_w, state.viewport_h)
+    let (drv, pump) = ui.engine.RunDriver.begin(mut sh, mut scene, 16u64)
+    let done = false
+    loop {
+        match move pump {
+            .Done => break
+            .Draw => {
+                state.viewport_w = scene.draft.width()
+                state.viewport_h = scene.draft.height()
+                state.detail_props.viewport_w = state.viewport_w
+                state.detail_props.viewport_h = state.viewport_h
+                if state.needs_motion_sync {
+                    scene.prefer(state.motion_setting.to_ui_pref(false))
+                    state.needs_motion_sync = false
+                }
+                draw_app(state, mut scene.draft)
+                let (next_d, next_p) = ui.engine.RunDriver.after_draw(move drv, mut sh, mut scene, 16u64)
+                drv = move next_d
+                pump = move next_p
+            }
+            .On { msg } => {
+                handle_app_msg(mut state, mut ldb, mut sh, move msg)
+                pump = .Draw
+            }
+        }
+    }
+    done = true
+    if !done { drv.abort(mut scene) }
+    state.tex_cache.clear_all(mut sh)
+    sh.close()
+    ldb.close()
+    0u8
+}
