@@ -1,0 +1,156 @@
+namespace shiro
+
+// Unified smoked-glass & flat hairline UI primitives derived strictly from `ThemePalette`.
+// Every non-modal frosted overlay uses `surface_slab` / `surface_pill` (`overlay: true, blocks_input: false`).
+// Never nest `glass_panel` or `glass_capsule` inside another glass container.
+
+/// Floating smoked-glass sheet container (`overlay: true, blocks_input: false`).
+pub fn glass_panel<Msg>(
+    mut v: ui.View<Msg>,
+    key: str,
+    p: ThemePalette,
+    radius: f32,
+    b: ui.Box,
+    body: |mut ui.View<Msg>| -> (),
+) {
+    let st = v.style(surface_slab(p, radius))
+    v.col(key, ui.Box { style: st, ..b }, body)
+}
+
+/// Floating smoked-glass capsule container (`overlay: true, blocks_input: false`).
+pub fn glass_capsule<Msg>(
+    mut v: ui.View<Msg>,
+    key: str,
+    p: ThemePalette,
+    b: ui.Box,
+    body: |mut ui.View<Msg>| -> (),
+) {
+    let st = v.style(surface_pill(p))
+    v.row(key, ui.Box { style: st, align: .Center, ..b }, body)
+}
+
+/// Primary capsule call-to-action button (`accent_a -> accent_b`, verified `accent_ink`).
+pub fn primary_cta<Msg>(
+    mut v: ui.View<Msg>,
+    key: str,
+    label: str,
+    p: ThemePalette,
+    move msg: Msg,
+) {
+    let st = v.style(primary_cta_style(p))
+    v.button_styled(key, label, st, move msg)
+}
+
+/// Compact monospace shortcut keycap chip (`/` , `Ctrl+K`, `Esc`).
+pub fn keycap_chip<Msg>(
+    mut v: ui.View<Msg>,
+    key: str,
+    text: str,
+    p: ThemePalette,
+) {
+    let st = v.style(keycap_style(p))
+    v.row(key, ui.Box { w: .Hug, h: .Hug, style: st, align: .Center, justify: .Center }, { mut v =>
+        v.label_styled(text, st)
+    })
+}
+
+/// Flat row separated by an optional bottom `1pt` hairline rule (never nested glass).
+pub fn hairline_row<Msg>(
+    mut v: ui.View<Msg>,
+    key: str,
+    p: ThemePalette,
+    show_divider: bool,
+    b: ui.Box,
+    body: |mut ui.View<Msg>| -> (),
+) {
+    v.col(key, ui.Box { w: b.w, h: .Hug, gap: 0.0 }, { mut v =>
+        v.row("content", ui.Box { w: .Fill, h: .Hug, align: .Center, ..b }, body)
+        if show_divider {
+            let line_st = v.style(hairline_divider_style(p))
+            v.spacer_styled("rule", .Fill, .Fixed { pt: 1.0 }, line_st)
+        }
+    })
+}
+
+/// Clamps a progress fraction into `[0.0, 1.0]`, mapping NaN to `0.0`.
+@budget(max_heap_allocs: 0)
+pub fn clamp_progress(progress: f32) -> f32 {
+    if !std.f32.is_finite(progress) || progress <= 0.0 {
+        0.0
+    } else if progress >= 1.0 {
+        1.0
+    } else {
+        progress
+    }
+}
+
+/// Thin horizontal progress bar with gradient accent fill (clamped `[0.0, 1.0]`).
+pub fn progress_bar<Msg>(
+    mut v: ui.View<Msg>,
+    key: str,
+    p: ThemePalette,
+    progress: f32,
+    width_pt: f32,
+    height_pt: f32,
+) {
+    let track_st = v.style(progress_track_style(p))
+    let fill_st = v.style(progress_fill_style(p))
+    let w = ui.nonneg_f32(width_pt)
+    let h = if height_pt > 0.0 { height_pt } else { 3.0 }
+    let frac = clamp_progress(progress)
+    let fill_w = w * frac
+    v.row(key, ui.Box {
+        w: .Fixed { pt: w },
+        h: .Fixed { pt: h },
+        style: track_st,
+        align: .Center,
+        justify: .Start,
+    }) { mut v =>
+        if fill_w > 0.0 {
+            v.spacer_styled("fill", .Fixed { pt: fill_w }, .Fixed { pt: h }, fill_st)
+        }
+    }
+}
+
+/// Quiet unread count pill rendered strictly when `count > 0`.
+pub fn unread_badge<Msg>(
+    mut v: ui.View<Msg>,
+    key: str,
+    p: ThemePalette,
+    count: u64,
+) {
+    if count == 0u64 {
+        return
+    }
+    let st = v.style(unread_badge_style(p))
+    let txt = if count > 999u64 { "999+" } else { "$count" }
+    v.row(key, ui.Box {
+        w: .Hug,
+        h: .Hug,
+        style: st,
+        align: .Center,
+        justify: .Center,
+    }) { mut v =>
+        v.label_styled(txt, st)
+    }
+}
+
+/// Minimal `shiro` brand mark (`RADIUS_BRAND_MARK` squircle) with crisp monogram.
+pub fn brand_mark<Msg>(
+    mut v: ui.View<Msg>,
+    key: str,
+    p: ThemePalette,
+    size_pt: f32,
+) {
+    let mark_st = v.style(brand_mark_style(p))
+    let glyph_st = v.style(text_style(p, size_pt * 0.56, ui.FACE_BOLD, size_pt * 0.65, p.accent_ink))
+    v.row(key, ui.Box {
+        w: .Fixed { pt: size_pt },
+        h: .Fixed { pt: size_pt },
+        style: mark_st,
+        align: .Center,
+        justify: .Center,
+    }) { mut v =>
+        v.label_styled("白", glyph_st)
+    }
+}

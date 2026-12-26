@@ -1,0 +1,160 @@
+namespace shiro
+
+// Built-in WCAG AA theme presets (DESIGN.md v2 Unified Glass & Control Token Matrix).
+// Zero hardcoded hex literals should appear outside `src/theme.blood` and `src/theme/presets.blood`.
+
+/// Returns the human-readable display name for a built-in theme preset.
+@budget(max_heap_allocs: 0)
+pub fn preset_name(id: PresetId) -> str {
+    match id {
+        .Blood => "Blood"
+        .Gruvbox => "Gruvbox"
+        .TokyoNight => "Tokyo Night"
+        .PinkBliss => "Pink Bliss"
+        .Custom => "Custom"
+    }
+}
+
+/// Returns the built-in `ThemePalette` for `id`. `.Custom` falls back to `Blood`.
+@budget(max_heap_allocs: 0)
+pub fn ThemePalette.for_preset(id: PresetId) -> ThemePalette {
+    match id {
+        .Blood => ThemePalette.blood()
+        .Gruvbox => ThemePalette.gruvbox()
+        .TokyoNight => ThemePalette.tokyo_night()
+        .PinkBliss => ThemePalette.pink_bliss()
+        .Custom => ThemePalette.blood()
+    }
+}
+
+/// Built-in preset: Gruvbox (warm dark).
+@budget(max_heap_allocs: 0)
+pub fn ThemePalette.gruvbox() -> ThemePalette {
+    ThemePalette {
+        is_light: false,
+        bg_top: ui.Color.from_rgb(0x1D2021u32, 1.0),
+        bg_bottom: ui.Color.from_rgb(0x282828u32, 1.0),
+        reader_backdrop: ui.Color.from_rgb(0x1D2021u32, 1.0),
+        accent_a: ui.Color.from_rgb(0xFE8019u32, 1.0),
+        accent_b: ui.Color.from_rgb(0xFABD2Fu32, 1.0),
+        accent_ink: ui.Color.from_rgb(0x1D2021u32, 1.0),
+        accent_glow_a: ui.Color.from_rgb(0xFE8019u32, 1.0),
+        accent_glow_b: ui.Color.from_rgb(0xFABD2Fu32, 1.0),
+        accent_highlight: ui.Color.from_rgb(0xC7CA3Bu32, 1.0),
+        ink_primary: ui.Color.from_rgb(0xEBDBB2u32, 1.0),
+        ink_secondary: ui.Color.from_rgb(0xEBDBB2u32, 0.88),
+        ink_muted: ui.Color.from_rgb(0xEBDBB2u32, 0.76),
+        status_done_bg: ui.Color.from_rgb(0xB8BB26u32, 1.0),
+        status_done_ink: ui.Color.from_rgb(0x1D2021u32, 1.0),
+        status_warning: ui.Color.from_rgb(0xFABD2Fu32, 1.0),
+        dot_reading: ui.Color.from_rgb(0xFABD2Fu32, 1.0),
+        danger_ink: ui.Color.from_rgb(0xFF7866u32, 1.0),
+        danger_border: ui.Color.from_rgb(0xFF7866u32, 0.45),
+        danger_bg: ui.Color.from_rgb(0xFF7866u32, 0.14),
+        glass_fill_top: ui.Color.srgb(44u8, 40u8, 36u8, 0.86),
+        glass_fill_bottom: ui.Color.srgb(27u8, 29u8, 30u8, 0.84),
+        glass_fallback: ui.Color.srgb(30u8, 32u8, 31u8, 0.94),
+        glass_rim: ui.Color.srgb(235u8, 219u8, 178u8, 0.16),
+        glass_spec: ui.Color.srgb(255u8, 244u8, 214u8, 0.24),
+        frost_strength: FROST_DEFAULT,
+        surface_active: ui.Color.srgb(254u8, 128u8, 25u8, 0.20),
+        active_rim: ui.Color.srgb(250u8, 189u8, 47u8, 0.36),
+        switch_off_track: ui.Color.srgb(235u8, 219u8, 178u8, 0.28),
+        switch_thumb: ui.Color.from_rgb(0x1D2021u32, 1.0),
+        scrub_thumb: ui.Color.from_rgb(0xEBDBB2u32, 1.0),
+        focus_ring: ui.Color.from_rgb(0xFABD2Fu32, 1.0),
+        focus_halo: ui.Color.srgb(250u8, 189u8, 47u8, 0.28),
+        hairline: ui.Color.srgb(235u8, 219u8, 178u8, 0.10),
+        menu_bg: ui.Color.from_rgb(0x282828u32, 1.0),
+        menu_ink: ui.Color.from_rgb(0xEBDBB2u32, 1.0),
+        shadow_alpha: 0.34,
+    }
+}
+
+/// Built-in preset: Tokyo Night (cool blueish dark).
+@budget(max_heap_allocs: 0)
+pub fn ThemePalette.tokyo_night() -> ThemePalette {
+    ThemePalette {
+        is_light: false,
+        bg_top: ui.Color.from_rgb(0x16161Eu32, 1.0),
+        bg_bottom: ui.Color.from_rgb(0x1A1B26u32, 1.0),
+        reader_backdrop: ui.Color.from_rgb(0x16161Eu32, 1.0),
+        accent_a: ui.Color.from_rgb(0x7AA2F7u32, 1.0),
+        accent_b: ui.Color.from_rgb(0xBB9AF7u32, 1.0),
+        accent_ink: ui.Color.from_rgb(0x16161Eu32, 1.0),
+        accent_glow_a: ui.Color.from_rgb(0x7AA2F7u32, 1.0),
+        accent_glow_b: ui.Color.from_rgb(0xBB9AF7u32, 1.0),
+        accent_highlight: ui.Color.from_rgb(0x7DCFFFu32, 1.0),
+        ink_primary: ui.Color.from_rgb(0xC0CAF5u32, 1.0),
+        ink_secondary: ui.Color.from_rgb(0xC0CAF5u32, 0.88),
+        ink_muted: ui.Color.from_rgb(0xC0CAF5u32, 0.78),
+        status_done_bg: ui.Color.from_rgb(0x9ECE6Au32, 1.0),
+        status_done_ink: ui.Color.from_rgb(0x16161Eu32, 1.0),
+        status_warning: ui.Color.from_rgb(0x7DCFFFu32, 1.0),
+        dot_reading: ui.Color.from_rgb(0x7AA2F7u32, 1.0),
+        danger_ink: ui.Color.from_rgb(0xFF8AA0u32, 1.0),
+        danger_border: ui.Color.from_rgb(0xFF8AA0u32, 0.45),
+        danger_bg: ui.Color.from_rgb(0xFF8AA0u32, 0.14),
+        glass_fill_top: ui.Color.srgb(30u8, 33u8, 48u8, 0.86),
+        glass_fill_bottom: ui.Color.srgb(20u8, 22u8, 32u8, 0.84),
+        glass_fallback: ui.Color.srgb(22u8, 24u8, 36u8, 0.94),
+        glass_rim: ui.Color.srgb(192u8, 202u8, 245u8, 0.16),
+        glass_spec: ui.Color.srgb(224u8, 232u8, 255u8, 0.24),
+        frost_strength: FROST_DEFAULT,
+        surface_active: ui.Color.srgb(122u8, 162u8, 247u8, 0.20),
+        active_rim: ui.Color.srgb(125u8, 207u8, 255u8, 0.34),
+        switch_off_track: ui.Color.srgb(192u8, 202u8, 245u8, 0.28),
+        switch_thumb: ui.Color.from_rgb(0x16161Eu32, 1.0),
+        scrub_thumb: ui.Color.from_rgb(0xC0CAF5u32, 1.0),
+        focus_ring: ui.Color.from_rgb(0x7DCFFFu32, 1.0),
+        focus_halo: ui.Color.srgb(125u8, 207u8, 255u8, 0.28),
+        hairline: ui.Color.srgb(192u8, 202u8, 245u8, 0.10),
+        menu_bg: ui.Color.from_rgb(0x1F2335u32, 1.0),
+        menu_ink: ui.Color.from_rgb(0xC0CAF5u32, 1.0),
+        shadow_alpha: 0.34,
+    }
+}
+
+/// Built-in preset: Pink Bliss (pastel light).
+@budget(max_heap_allocs: 0)
+pub fn ThemePalette.pink_bliss() -> ThemePalette {
+    ThemePalette {
+        is_light: true,
+        bg_top: ui.Color.from_rgb(0xFFE8E6u32, 1.0),
+        bg_bottom: ui.Color.from_rgb(0xFBEAF4u32, 1.0),
+        reader_backdrop: ui.Color.from_rgb(0xFFF4F5u32, 1.0),
+        accent_a: ui.Color.from_rgb(0xB81D64u32, 1.0),
+        accent_b: ui.Color.from_rgb(0xCC2B74u32, 1.0),
+        accent_ink: ui.Color.from_rgb(0xFFFFFFu32, 1.0),
+        accent_glow_a: ui.Color.from_rgb(0xB81D64u32, 1.0),
+        accent_glow_b: ui.Color.from_rgb(0xD92B7Au32, 1.0),
+        accent_highlight: ui.Color.from_rgb(0x94114Au32, 1.0),
+        ink_primary: ui.Color.from_rgb(0x341A29u32, 1.0),
+        ink_secondary: ui.Color.from_rgb(0x341A29u32, 0.88),
+        ink_muted: ui.Color.from_rgb(0x341A29u32, 0.76),
+        status_done_bg: ui.Color.from_rgb(0x246A50u32, 1.0),
+        status_done_ink: ui.Color.from_rgb(0xFFFFFFu32, 1.0),
+        status_warning: ui.Color.from_rgb(0x94114Au32, 1.0),
+        dot_reading: ui.Color.from_rgb(0xB81D64u32, 1.0),
+        danger_ink: ui.Color.from_rgb(0x9B1638u32, 1.0),
+        danger_border: ui.Color.from_rgb(0x9B1638u32, 0.42),
+        danger_bg: ui.Color.from_rgb(0x9B1638u32, 0.10),
+        glass_fill_top: ui.Color.srgb(255u8, 255u8, 255u8, 0.88),
+        glass_fill_bottom: ui.Color.srgb(255u8, 238u8, 246u8, 0.84),
+        glass_fallback: ui.Color.srgb(255u8, 245u8, 250u8, 0.96),
+        glass_rim: ui.Color.srgb(52u8, 26u8, 41u8, 0.14),
+        glass_spec: ui.Color.srgb(255u8, 255u8, 255u8, 1.0),
+        frost_strength: FROST_DEFAULT,
+        surface_active: ui.Color.srgb(184u8, 29u8, 100u8, 0.13),
+        active_rim: ui.Color.srgb(184u8, 29u8, 100u8, 0.28),
+        switch_off_track: ui.Color.srgb(52u8, 26u8, 41u8, 0.34),
+        switch_thumb: ui.Color.from_rgb(0xFFFFFFu32, 1.0),
+        scrub_thumb: ui.Color.from_rgb(0x341A29u32, 1.0),
+        focus_ring: ui.Color.from_rgb(0xB81D64u32, 1.0),
+        focus_halo: ui.Color.srgb(184u8, 29u8, 100u8, 0.24),
+        hairline: ui.Color.srgb(52u8, 26u8, 41u8, 0.12),
+        menu_bg: ui.Color.from_rgb(0xFFF7F9u32, 1.0),
+        menu_ink: ui.Color.from_rgb(0x341A29u32, 1.0),
+        shadow_alpha: 0.14,
+    }
+}

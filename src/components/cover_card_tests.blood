@@ -1,0 +1,57 @@
+namespace shiro
+
+@derive(Copy, Eq)
+priv enum CoverCardTestMsg {
+    Open { id: i64 }
+}
+
+test "series_cover_shared_key formats stable series-cover tag" {
+    assert series_cover_shared_key(1i64) == "series-cover-1"
+    assert series_cover_shared_key(42i64) == "series-cover-42"
+    assert series_cover_shared_key(1024i64) == "series-cover-1024"
+}
+
+test "cover_height_for_width enforces strict 2:3 aspect ratio" {
+    assert cover_height_for_width(168.0) == 252.0
+    assert cover_height_for_width(148.0) == 222.0
+    assert cover_height_for_width(124.0) == 186.0
+    assert cover_height_for_width(0.0) == 0.0
+}
+
+test "cover_card renders CJK long title, 2:3 jacket, and quiet unread badge only when > 0" {
+    let p = ThemePalette.blood()
+    let sh = ui.Window.headless(p.ui_theme())
+    let scene = ui.Scene.new<CoverCardTestMsg>(800.0, 600.0)
+
+    let with_unread = CoverCardProps {
+        series_id: 7i64,
+        title: "転生したらスライムだった件 — とても長いタイトル検証",
+        meta_label: "21 / 41",
+        cover_image: ui.ImageId.none(),
+        unread_count: 12u64,
+        width_pt: 168.0,
+        enable_shared: true,
+    }
+    let no_unread = CoverCardProps {
+        series_id: 8i64,
+        title: "Vagabond",
+        meta_label: "37 / 37",
+        cover_image: ui.ImageId.none(),
+        unread_count: 0u64,
+        width_pt: 168.0,
+        enable_shared: false,
+    }
+
+    let c1: u64 = 0u64
+    let c2: u64 = 0u64
+    scene.draft.row("grid", ui.Box { w: .Fill, h: .Hug, gap: GRID_GAP }) { mut v =>
+        let before1 = v.node_count()
+        cover_card(mut v, "s-7", p, with_unread, .Open { id: 7i64 })
+        c1 = v.node_count() - before1
+        let before2 = v.node_count()
+        cover_card(mut v, "s-8", p, no_unread, .Open { id: 8i64 })
+        c2 = v.node_count() - before2
+    }
+    assert c1 > c2
+    let _ = sh.is_open()
+}

@@ -1,0 +1,301 @@
+namespace shiro
+
+// Zero-allocation `ui.Style` builders derived strictly from `ThemePalette` and `motion.*` tokens.
+// Every non-modal frosted glass overlay explicitly sets `overlay: true, blocks_input: false`.
+// Never nest frosted glass inside frosted glass; internal pills, tracks, and rows stay flat.
+
+/// Floating smoked-glass sheet style (`overlay: true, blocks_input: false`).
+@budget(max_heap_allocs: 0)
+pub fn surface_slab(p: ThemePalette, radius: f32) -> ui.Style {
+    p.glass_surface(radius)
+}
+
+/// Floating smoked-glass capsule pill style (`overlay: true, blocks_input: false`).
+@budget(max_heap_allocs: 0)
+pub fn surface_pill(p: ThemePalette) -> ui.Style {
+    p.glass_pill()
+}
+
+/// Active selection plate inside a rail, drawer, dock, or Settings pill bar.
+/// Intentionally NOT frosted glass so glass never nests inside glass.
+@budget(max_heap_allocs: 0)
+pub fn active_pill_style(p: ThemePalette) -> ui.Style {
+    ui.Style {
+        bg: .Some(p.surface_active),
+        hover_bg: .Some(p.surface_active),
+        border: .Some(p.active_rim),
+        border_w: 1.0,
+        radius: RADIUS_PILL,
+        corners: .Capsule,
+        color: .Some(p.ink_primary),
+        transition: .Curve(motion.LEAD.enter),
+    }
+}
+
+/// Primary capsule call-to-action button (`accent_a -> accent_b` with verified `accent_ink`).
+@budget(max_heap_allocs: 0)
+pub fn primary_cta_style(p: ThemePalette) -> ui.Style {
+    ui.Style {
+        bg: .Some(p.accent_a),
+        hover_bg: .Some(p.accent_b),
+        pressed_bg: .Some(p.accent_a),
+        gradient: .Some(ui.Gradient {
+            from: p.accent_a,
+            to: p.accent_b,
+            vertical: false,
+            rim_alpha: 0.0,
+        }),
+        color: .Some(p.accent_ink),
+        radius: RADIUS_PILL,
+        corners: .Capsule,
+        font: ui.Font {
+            size_pt: FONT_BODY,
+            face: ui.FACE_SEMIBOLD,
+            explicit_face: true,
+            ..ui.Font.body()
+        },
+        pad: ui.Insets.xy(20.0, 10.0),
+        shadow_blur: 14.0,
+        shadow_dy: 4.0,
+        shadow_alpha: if p.is_light { 0.16 } else { 0.28 },
+    }
+}
+
+/// Borderless ghost button style at rest with quiet hover/pressed tint.
+@budget(max_heap_allocs: 0)
+pub fn ghost_btn_style(p: ThemePalette) -> ui.Style {
+    ui.Style {
+        hover_bg: .Some(p.hairline),
+        pressed_bg: .Some(p.surface_active),
+        color: .Some(p.ink_secondary),
+        hover_color: .Some(p.ink_primary),
+        radius: RADIUS_PILL,
+        corners: .Capsule,
+        font: ui.Font {
+            size_pt: FONT_BODY,
+            face: ui.FACE_MEDIUM,
+            explicit_face: true,
+            ..ui.Font.body()
+        },
+        pad: ui.Insets.xy(12.0, 8.0),
+    }
+}
+
+/// Destructive / danger action button style (always paired with a confirmation dialog).
+@budget(max_heap_allocs: 0)
+pub fn danger_btn_style(p: ThemePalette) -> ui.Style {
+    ui.Style {
+        bg: .Some(p.danger_bg),
+        hover_bg: .Some(ui.Color.scale_alpha(p.danger_ink, 0.22)),
+        pressed_bg: .Some(ui.Color.scale_alpha(p.danger_ink, 0.28)),
+        border: .Some(p.danger_border),
+        border_w: 1.0,
+        color: .Some(p.danger_ink),
+        radius: RADIUS_PILL,
+        corners: .Capsule,
+        font: ui.Font {
+            size_pt: FONT_BODY,
+            face: ui.FACE_SEMIBOLD,
+            explicit_face: true,
+            ..ui.Font.body()
+        },
+        pad: ui.Insets.xy(16.0, 9.0),
+    }
+}
+
+/// Flat `1pt` hairline divider rule used in lists, volume rows, and Settings cards.
+@budget(max_heap_allocs: 0)
+pub fn hairline_divider_style(p: ThemePalette) -> ui.Style {
+    ui.Style {
+        bg: .Some(p.hairline),
+    }
+}
+
+/// Borderless `2:3` squircle cover jacket style.
+/// Never carries borders, tints, glass, or idle `animate: true`.
+@budget(max_heap_allocs: 0)
+pub fn cover_art_style(p: ThemePalette) -> ui.Style {
+    ui.Style {
+        bg: .Some(p.bg_bottom),
+        radius: RADIUS_COVER,
+        corners: .Squircle,
+        clip_children: true,
+        shadow_blur: 18.0,
+        shadow_dy: 8.0,
+        shadow_alpha: p.shadow_alpha,
+        animate: false,
+    }
+}
+
+/// Subtle progress bar track style.
+@budget(max_heap_allocs: 0)
+pub fn progress_track_style(p: ThemePalette) -> ui.Style {
+    ui.Style {
+        bg: .Some(p.hairline),
+        radius: RADIUS_PILL,
+        corners: .Capsule,
+        clip_children: true,
+    }
+}
+
+/// Active reading progress bar fill using the non-text accent glow gradient.
+@budget(max_heap_allocs: 0)
+pub fn progress_fill_style(p: ThemePalette) -> ui.Style {
+    ui.Style {
+        bg: .Some(p.accent_glow_a),
+        gradient: .Some(ui.Gradient {
+            from: p.accent_glow_a,
+            to: p.accent_glow_b,
+            vertical: false,
+            rim_alpha: 0.0,
+        }),
+        radius: RADIUS_PILL,
+        corners: .Capsule,
+    }
+}
+
+/// Compact monospace shortcut keycap chip (`/` , `Ctrl+K`, `Esc`).
+@budget(max_heap_allocs: 0)
+pub fn keycap_style(p: ThemePalette) -> ui.Style {
+    ui.Style {
+        bg: .Some(p.hairline),
+        border: .Some(p.glass_rim),
+        border_w: 1.0,
+        radius: RADIUS_KEYCAP,
+        corners: .Squircle,
+        color: .Some(p.ink_muted),
+        pad: ui.Insets.xy(6.0, 2.0),
+        font: ui.Font {
+            size_pt: FONT_KEYCAP,
+            face: ui.FACE_MONO,
+            explicit_face: true,
+            line_height: FONT_KEYCAP * 1.15,
+            ..ui.Font.body()
+        },
+    }
+}
+
+/// Quiet completed status badge (`status_done_bg` with verified `status_done_ink`).
+@budget(max_heap_allocs: 0)
+pub fn badge_done_style(p: ThemePalette) -> ui.Style {
+    ui.Style {
+        bg: .Some(p.status_done_bg),
+        color: .Some(p.status_done_ink),
+        radius: RADIUS_PILL,
+        corners: .Capsule,
+        pad: ui.Insets.xy(8.0, 2.0),
+        font: ui.Font {
+            size_pt: FONT_META,
+            face: ui.FACE_SEMIBOLD,
+            explicit_face: true,
+            tabular_digits: true,
+            ..ui.Font.body()
+        },
+    }
+}
+
+/// Tiny circular indicator dot for active reading state.
+@budget(max_heap_allocs: 0)
+pub fn dot_reading_style(p: ThemePalette) -> ui.Style {
+    ui.Style {
+        bg: .Some(p.dot_reading),
+        radius: RADIUS_PILL,
+        corners: .Circle,
+    }
+}
+
+/// Builds a tokenized typography style. On dark themes, `size >= FONT_BODY` keeps crisp spacing.
+@budget(max_heap_allocs: 0)
+pub fn text_style(p: ThemePalette, size: f32, face: u8, line_h: f32, ink: ui.Color) -> ui.Style {
+    let _ = p.is_light
+    ui.Style {
+        color: .Some(ink),
+        font: ui.Font {
+            size_pt: size,
+            face,
+            explicit_face: true,
+            line_height: line_h,
+            ..ui.Font.body()
+        },
+    }
+}
+
+/// Builds a tokenized tabular-numeral typography style (`tnum`) for progress and page counts.
+@budget(max_heap_allocs: 0)
+pub fn tabular_text_style(p: ThemePalette, size: f32, face: u8, line_h: f32, ink: ui.Color) -> ui.Style {
+    let _ = p.is_light
+    ui.Style {
+        color: .Some(ink),
+        font: ui.Font {
+            size_pt: size,
+            face,
+            explicit_face: true,
+            line_height: line_h,
+            tabular_digits: true,
+            ..ui.Font.body()
+        },
+    }
+}
+
+/// Quiet unread counter pill anchored to a cover corner only when `unread_count > 0`.
+/// Flat solid high-contrast chip (never nested glass).
+@budget(max_heap_allocs: 0)
+pub fn unread_badge_style(p: ThemePalette) -> ui.Style {
+    ui.Style {
+        bg: .Some(p.glass_fallback),
+        border: .Some(p.glass_rim),
+        border_w: 1.0,
+        radius: RADIUS_PILL,
+        corners: .Capsule,
+        color: .Some(p.ink_primary),
+        pad: ui.Insets.xy(7.0, 2.0),
+        font: ui.Font {
+            size_pt: FONT_META,
+            face: ui.FACE_SEMIBOLD,
+            explicit_face: true,
+            tabular_digits: true,
+            ..ui.Font.body()
+        },
+    }
+}
+
+/// Subtle brand mark tile style (`RADIUS_BRAND_MARK` squircle).
+@budget(max_heap_allocs: 0)
+pub fn brand_mark_style(p: ThemePalette) -> ui.Style {
+    ui.Style {
+        bg: .Some(p.accent_a),
+        gradient: .Some(ui.Gradient {
+            from: p.accent_a,
+            to: p.accent_b,
+            vertical: true,
+            rim_alpha: 0.0,
+        }),
+        radius: RADIUS_BRAND_MARK,
+        corners: .Squircle,
+        color: .Some(p.accent_ink),
+    }
+}
+
+/// Applies a fade+slide view entrance using official `motion.GLIDE.enter` (zero custom springs).
+@budget(max_heap_allocs: 0)
+pub fn view_enter_style(base: ui.Style) -> ui.Style {
+    ui.Style {
+        fade_enter: true,
+        fade_exit: true,
+        enter_dy: 8.0,
+        transition: .Curve(motion.GLIDE.enter),
+        ..base
+    }
+}
+
+/// Applies an auto-hiding HUD fade using official `motion.SWIFT.enter`.
+@budget(max_heap_allocs: 0)
+pub fn hud_fade_style(base: ui.Style, enter_dy: f32) -> ui.Style {
+    ui.Style {
+        fade_enter: true,
+        fade_exit: true,
+        enter_dy,
+        transition: .Curve(motion.SWIFT.enter),
+        ..base
+    }
+}

@@ -1,0 +1,84 @@
+namespace shiro
+
+priv fn solid_rgba(width: u64, height: u64, r: u8, g: u8, b: u8, a: u8) -> Vec<u8> {
+    let n = width * height
+    let buf: Vec<u8> = Vec.with_capacity(n * 4u64)
+    for _ in 0u64..n {
+        buf.push(r)
+        buf.push(g)
+        buf.push(b)
+        buf.push(a)
+    }
+    buf
+}
+
+priv fn dual_tone_rgba(width: u64, height: u64, r0: u8, g0: u8, b0: u8, r1: u8, g1: u8, b1: u8) -> Vec<u8> {
+    let n = width * height
+    let buf: Vec<u8> = Vec.with_capacity(n * 4u64)
+    for i in 0u64..n {
+        if i < (n * 2u64) / 3u64 {
+            buf.push(r0)
+            buf.push(g0)
+            buf.push(b0)
+            buf.push(255u8)
+        } else {
+            buf.push(r1)
+            buf.push(g1)
+            buf.push(b1)
+            buf.push(255u8)
+        }
+    }
+    buf
+}
+
+test "adaptive backdrop handles solid bright cover safely on dark and light themes" {
+    provide { std.tasks.Tasks.Deterministic } {
+        let white_cover = solid_rgba(16u64, 16u64, 255u8, 255u8, 255u8, 255u8)
+        let blood = ThemePalette.blood()
+        let b_dark = extract_adaptive_backdrop(white_cover, 16u64, 16u64, blood)
+        assert contrast_ratio(blood.ink_primary, b_dark.top) >= 4.5
+        assert contrast_ratio(blood.ink_primary, b_dark.bottom) >= 4.5
+
+        let black_cover = solid_rgba(16u64, 16u64, 0u8, 0u8, 0u8, 255u8)
+        let pink = ThemePalette.pink_bliss()
+        let b_light = extract_adaptive_backdrop(black_cover, 16u64, 16u64, pink)
+        assert contrast_ratio(pink.ink_primary, b_light.top) >= 4.5
+        assert contrast_ratio(pink.ink_primary, b_light.bottom) >= 4.5
+    }
+}
+
+test "adaptive backdrop is deterministic and meets AA contrast on dual-tone cover" {
+    provide { std.tasks.Tasks.Deterministic } {
+        let img = dual_tone_rgba(24u64, 24u64, 180u8, 30u8, 60u8, 30u8, 90u8, 160u8)
+        let blood = ThemePalette.blood()
+        let first = extract_adaptive_backdrop(img, 24u64, 24u64, blood)
+        let second = extract_adaptive_backdrop(img, 24u64, 24u64, blood)
+        assert first == second
+        assert contrast_ratio(blood.ink_primary, first.top) >= 4.5
+        assert contrast_ratio(blood.ink_primary, first.bottom) >= 4.5
+
+        let (h_top, h_bot) = first.to_hex_pair()
+        let .Some(restored) = AdaptiveBackdrop.from_hex_pair(h_top, h_bot) else { assert false; return }
+        assert hex_of_color(restored.top) == h_top
+        assert hex_of_color(restored.bottom) == h_bot
+    }
+}
+
+test "adaptive backdrop falls back cleanly on empty or transparent buffers" {
+    provide { std.tasks.Tasks.Deterministic } {
+        let blood = ThemePalette.blood()
+        let empty: Vec<u8> = []
+        assert extract_adaptive_backdrop(empty, 0u64, 0u64, blood) == AdaptiveBackdrop.from_palette(blood)
+
+        let clear = solid_rgba(8u64, 8u64, 255u8, 0u8, 0u8, 0u8)
+        assert extract_adaptive_backdrop(clear, 8u64, 8u64, blood) == AdaptiveBackdrop.from_palette(blood)
+    }
+}
+
+test "adaptive backdrop style uses strictly vertical gradient" {
+    let blood = ThemePalette.blood()
+    let b = AdaptiveBackdrop.from_palette(blood)
+    let st = b.to_style(blood.ink_primary)
+    let .Some(grad) = st.gradient else { assert false; return }
+    assert grad.vertical
+}

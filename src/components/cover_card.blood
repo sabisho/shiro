@@ -1,0 +1,101 @@
+namespace shiro
+
+// Borderless 2:3 squircle manga cover tile (DESIGN.md: 3 signals max).
+// Zero outer card box, zero glass overlay, zero idle `animate: true`.
+
+/// Shared-element transition tag connecting a Library/Continue cover to Series Detail.
+pub fn series_cover_shared_key(id: i64) -> str {
+    "series-cover-$id"
+}
+
+/// Plain value props for a Library grid cover tile.
+pub struct CoverCardProps {
+    pub series_id: i64
+    pub title: str
+    /// Tabular progress text rendered un-truncated on its own row (e.g. `"21 / 41"`).
+    pub meta_label: str
+    pub cover_image: ui.ImageId
+    pub unread_count: u64
+    /// Logical width in points; height is locked strictly to `width * 1.5` (2:3 ratio).
+    pub width_pt: f32 = 168.0
+    /// Optional shared-element registration for the focal Library -> Detail MORPH handoff.
+    pub enable_shared: bool = false
+}
+
+/// Computes the exact 2:3 cover height for a given logical width.
+@budget(max_heap_allocs: 0)
+pub fn cover_height_for_width(width_pt: f32) -> f32 {
+    ui.nonneg_f32(width_pt) * 1.5
+}
+
+/// Renders a single borderless 2:3 cover tile with quiet unread badge (only when > 0),
+/// 2-line CJK-safe `View.text_box` title, and un-truncated tabular progress line below.
+pub fn cover_card<Msg>(
+    mut v: ui.View<Msg>,
+    key: str,
+    p: ThemePalette,
+    props: CoverCardProps,
+    move on_open: Msg,
+) {
+    let w = if props.width_pt > 0.0 { props.width_pt } else { 168.0 }
+    let h = cover_height_for_width(w)
+    let title_lh = FONT_CARD_TITLE * 1.3
+    let title_box_h = title_lh * 2.0
+
+    let cover_st = v.style(cover_art_style(p))
+    let title_st = v.style(text_style(p, FONT_CARD_TITLE, ui.FACE_SEMIBOLD, title_lh, p.ink_primary))
+    let meta_st = v.style(tabular_text_style(p, FONT_META, ui.FACE_MEDIUM, FONT_META * 1.25, p.ink_muted))
+    let placeholder_st = v.style(ui.Style {
+        bg: .Some(p.bg_bottom),
+        gradient: .Some(ui.Gradient {
+            from: p.bg_bottom,
+            to: p.bg_top,
+            vertical: true,
+            rim_alpha: 0.0,
+        }),
+    })
+
+    v.col(key, ui.Box {
+        w: .Fixed { pt: w },
+        h: .Hug,
+        gap: 8.0,
+        align: .Start,
+    }) { mut v =>
+        v.on_click(move on_open)
+        v.stack("cover", ui.Box {
+            w: .Fixed { pt: w },
+            h: .Fixed { pt: h },
+            style: cover_st,
+            align: .Start,
+            justify: .Start,
+        }) { mut v =>
+            if props.enable_shared {
+                v.shared(series_cover_shared_key(props.series_id))
+            }
+            if !props.cover_image.is_none() {
+                v.image_styled("art", ui.Size { w, h }, props.cover_image, cover_st)
+            } else {
+                v.spacer_styled("placeholder", .Fixed { pt: w }, .Fixed { pt: h }, placeholder_st)
+            }
+            if props.unread_count > 0u64 {
+                v.row("badge-slot", ui.Box {
+                    w: .Fill,
+                    h: .Hug,
+                    pad: ui.Insets.all(8.0),
+                    justify: .End,
+                    align: .Start,
+                }) { mut v =>
+                    unread_badge(mut v, "unread", p, props.unread_count)
+                }
+            }
+        }
+        v.text_box(
+            "title",
+            props.title,
+            ui.Sizing.Fixed { pt: w },
+            ui.Sizing.Fixed { pt: title_box_h },
+            title_st,
+        )
+        v.text("meta", props.meta_label, meta_st)
+    }
+}

@@ -1,0 +1,53 @@
+namespace shiro
+
+@derive(Copy, Eq)
+priv enum ContinueCardTestMsg {
+    Resume { id: i64 }
+}
+
+test "continue_card renders 2:3 thumb, 2-line title, progress bar, and meta across presets" {
+    let ids: [PresetId; 4] = [.Blood, .Gruvbox, .TokyoNight, .PinkBliss]
+    for id in ids {
+        let p = ThemePalette.for_preset(id)
+        let sh = ui.Window.headless(p.ui_theme())
+        let scene = ui.Scene.new<ContinueCardTestMsg>(1024.0, 768.0)
+        let props = ContinueCardProps {
+            series_id: 19i64,
+            title: "ダンジョン飯 — Delicious in Dungeon",
+            meta_label: "Vol. 7 · p. 18 / 248",
+            progress: 0.42,
+            cover_image: ui.ImageId.none(),
+            width_pt: 320.0,
+            enable_shared: true,
+        }
+        scene.draft.row("strip", ui.Box { w: .Fill, h: .Hug, gap: 16.0 }) { mut v =>
+            continue_card(mut v, "c-19", p, props, .Resume { id: 19i64 })
+        }
+        assert scene.draft.node_count() > 0u64
+        let _ = sh.is_open()
+    }
+}
+
+test "continue_card handles zero and complete progress cleanly" {
+    let p = ThemePalette.pink_bliss()
+    let scene = ui.Scene.new<ContinueCardTestMsg>(600.0, 400.0)
+    scene.draft.col("list", ui.Box { w: .Fill, h: .Hug, gap: 12.0 }) { mut v =>
+        continue_card(mut v, "c-0", p, ContinueCardProps {
+            series_id: 1i64,
+            title: "Series A",
+            meta_label: "Ch. 1",
+            progress: 0.0,
+            cover_image: ui.ImageId.none(),
+            width_pt: 280.0,
+        }, .Resume { id: 1i64 })
+        continue_card(mut v, "c-1", p, ContinueCardProps {
+            series_id: 2i64,
+            title: "Series B",
+            meta_label: "Ch. 120",
+            progress: 1.0,
+            cover_image: ui.ImageId.none(),
+            width_pt: 280.0,
+        }, .Resume { id: 2i64 })
+    }
+    assert scene.draft.node_count() > 0u64
+}

@@ -1,0 +1,71 @@
+namespace shiro
+
+test "glass styles enforce overlay true, blocks_input false, and bounded frost" {
+    let ids: [PresetId; 4] = [.Blood, .Gruvbox, .TokyoNight, .PinkBliss]
+    for id in ids {
+        let p = ThemePalette.for_preset(id)
+        let slab = surface_slab(p, RADIUS_SLAB)
+        let pill = surface_pill(p)
+        assert slab.overlay && !slab.blocks_input
+        assert slab.glass == .Surface
+        assert slab.corners == .Squircle
+        assert slab.frost >= FROST_MIN && slab.frost <= FROST_MAX
+
+        assert pill.overlay && !pill.blocks_input
+        assert pill.glass == .Pill
+        assert pill.corners == .Capsule
+        assert pill.frost >= FROST_MIN && pill.frost <= FROST_MAX
+    }
+}
+
+test "non-glass child styles never nest frosted glass" {
+    let p = ThemePalette.blood()
+    assert !active_pill_style(p).overlay
+    assert active_pill_style(p).glass == .Flat
+    assert !primary_cta_style(p).overlay
+    assert !ghost_btn_style(p).overlay
+    assert !danger_btn_style(p).overlay
+    assert !hairline_divider_style(p).overlay
+    assert !cover_art_style(p).overlay
+    assert !cover_art_style(p).animate
+    assert !progress_track_style(p).overlay
+    assert !progress_fill_style(p).overlay
+    assert !keycap_style(p).overlay
+    assert !badge_done_style(p).overlay
+    assert !dot_reading_style(p).overlay
+    assert !unread_badge_style(p).overlay
+}
+
+test "style builders use only native motion tokens and crisp typography" {
+    let p = ThemePalette.blood()
+    let act = active_pill_style(p)
+    assert act.transition == .Curve(motion.LEAD.enter)
+
+    let ent = view_enter_style(ui.Style.plain())
+    assert ent.fade_enter && ent.fade_exit
+    assert ent.transition == .Curve(motion.GLIDE.enter)
+
+    let hud = hud_fade_style(surface_pill(p), -8.0)
+    assert hud.overlay && !hud.blocks_input
+    assert hud.transition == .Curve(motion.SWIFT.enter)
+
+    let t = text_style(p, FONT_CARD_TITLE, ui.FACE_SEMIBOLD, FONT_CARD_TITLE * 1.3, p.ink_primary)
+    assert t.font.size_pt == FONT_CARD_TITLE
+    assert t.font.explicit_face
+    assert !t.font.tabular_digits
+
+    let tab = tabular_text_style(p, FONT_META, ui.FACE_MEDIUM, FONT_META * 1.25, p.ink_muted)
+    assert tab.font.tabular_digits
+    assert tab.font.size_pt >= FONT_META
+}
+
+test "cover_art_style is borderless squircle with zero idle animation" {
+    let p = ThemePalette.tokyo_night()
+    let c = cover_art_style(p)
+    assert c.radius == RADIUS_COVER
+    assert c.corners == .Squircle
+    assert c.border_w == 0.0
+    assert c.border.is_none()
+    assert c.clip_children
+    assert !c.animate
+}
