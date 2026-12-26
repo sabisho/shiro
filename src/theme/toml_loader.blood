@@ -1,0 +1,305 @@
+namespace shiro
+
+// Custom `.toml` theme loader using official `pkg/toml` and `pkg/color`.
+// Discovers and validates `~/.config/shiro/themes/*.toml` without ever panicking or crashing.
+
+/// A successfully loaded custom theme from disk.
+pub struct CustomThemeEntry {
+    pub name: str
+    pub path: str
+    pub file: str
+    pub palette: ThemePalette
+}
+
+/// Non-blocking warning produced when a custom `.toml` theme cannot be parsed or validated.
+@derive(Eq, Show)
+pub struct ThemeWarning {
+    pub file: str
+    pub message: str
+}
+
+/// Error kind for single-file custom theme parsing.
+@derive(Eq, Show)
+pub enum ThemeLoadError {
+    Parse { file: str, message: str }
+    InvalidField { file: str, field: str, message: str }
+    MissingField { file: str, field: str }
+}
+
+/// Converts a `ThemeLoadError` into a user-facing `ThemeWarning` naming the file.
+pub fn ThemeLoadError.to_warning(err: ThemeLoadError) -> ThemeWarning {
+    match err {
+        .Parse { file, message } => ThemeWarning {
+            file: file.clone(),
+            message: "Could not parse $file: $message",
+        }
+        .InvalidField { file, field, message } => ThemeWarning {
+            file: file.clone(),
+            message: "Invalid '$field' in $file: $message",
+        }
+        .MissingField { file, field } => ThemeWarning {
+            file: file.clone(),
+            message: "Missing required '$field' in $file",
+        }
+    }
+}
+
+/// Strictly parses a `#RRGGBB` hex string into an opaque linear sRGB `ui.Color`.
+/// Uses `pkg/color`'s `parse_hex` and `from_rgba_u32`.
+@budget(max_heap_allocs: 0)
+pub fn color_from_hex(hex: str) -> Option<ui.Color> {
+    let bytes: [u8] = hex
+    if bytes.len() != 7u64 || bytes[0u64] != '#' {
+        return .None
+    }
+    let packed = color.parse_hex(bytes)?
+    let rgba = color.from_rgba_u32(packed)
+    .Some(ui.Color { r: rgba.r, g: rgba.g, b: rgba.b, a: 1.0 })
+}
+
+/// Formats an opaque linear sRGB `ui.Color` as uppercase `#RRGGBB` hex text.
+pub fn hex_of_color(c: ui.Color) -> str {
+    let rgba = color.Rgba.new(c.r, c.g, c.b, 1.0)
+    let packed = color.to_rgba_u32(rgba)
+    let r = ((packed >> 24) & 0xFFu32).to_u64()
+    let g = ((packed >> 16) & 0xFFu32).to_u64()
+    let b = ((packed >> 8) & 0xFFu32).to_u64()
+    let out = std.bytes.Bytes.with_capacity(7u64)
+    out.push_byte('#')
+    out.push_byte(std.enc.hex_digit_upper(r >> 4))
+    out.push_byte(std.enc.hex_digit_upper(r & 0x0Fu64))
+    out.push_byte(std.enc.hex_digit_upper(g >> 4))
+    out.push_byte(std.enc.hex_digit_upper(g & 0x0Fu64))
+    out.push_byte(std.enc.hex_digit_upper(b >> 4))
+    out.push_byte(std.enc.hex_digit_upper(b & 0x0Fu64))
+    out.to_str() ?? ""
+}
+
+/// Strips a `.toml` suffix from a filename to obtain a fallback display name.
+priv fn file_stem(file: str) -> str {
+    if file.ends_with(".toml") && file.len() > 5u64 {
+        file[0u64..file.len() - 5u64].clone()
+    } else {
+        file.clone()
+    }
+}
+
+priv fn required_hex(doc: toml.Value, file: str, key: str) -> ui.Color fails { ThemeLoadError } {
+    let .Some(raw) = doc.get_str(key) else {
+        if doc.get(key) is .Some(_) {
+            fail .InvalidField { file: file.clone(), field: key.clone(), message: "expected #RRGGBB string" }
+        }
+        fail .MissingField { file: file.clone(), field: key.clone() }
+    }
+    let .Some(c) = color_from_hex(raw) else {
+        fail .InvalidField { file: file.clone(), field: key.clone(), message: "expected #RRGGBB hex color" }
+    }
+    c
+}
+
+priv fn optional_hex(doc: toml.Value, file: str, key: str, fallback: ui.Color) -> ui.Color fails { ThemeLoadError } {
+    let .Some(val) = doc.get(key) else { return fallback }
+    let .Str { v: raw } = val else {
+        fail .InvalidField { file: file.clone(), field: key.clone(), message: "expected #RRGGBB string" }
+    }
+    let .Some(c) = color_from_hex(raw) else {
+        fail .InvalidField { file: file.clone(), field: key.clone(), message: "expected #RRGGBB hex color" }
+    }
+    c
+}
+
+priv fn optional_frost(doc: toml.Value, file: str, fallback: f32) -> f32 fails { ThemeLoadError } {
+    let .Some(val) = doc.get("frost_strength") else { return fallback }
+    let raw: f32 = match val {
+        .Float { v } => v.to_f32()
+        .Int { v } => v.to_f32()
+        _ => fail .InvalidField { file: file.clone(), field: "frost_strength", message: "expected number" }
+    }
+    if !std.f32.is_finite(raw) {
+        fail .InvalidField { file: file.clone(), field: "frost_strength", message: "expected finite number" }
+    }
+    clamp_frost(raw)
+}
+
+/// Picks either pure white or dark ink for maximum WCAG contrast against an accent pair.
+@budget(max_heap_allocs: 0)
+priv fn pick_accent_ink(a: ui.Color, b: ui.Color, fallback_dark: ui.Color) -> ui.Color {
+    let white = ui.Color { r: 1.0, g: 1.0, b: 1.0, a: 1.0 }
+    let cw_a = contrast_ratio(white, a)
+    let cw_b = contrast_ratio(white, b)
+    let cw = if cw_a < cw_b { cw_a } else { cw_b }
+    let cd_a = contrast_ratio(fallback_dark, a)
+    let cd_b = contrast_ratio(fallback_dark, b)
+    let cd = if cd_a < cd_b { cd_a } else { cd_b }
+    if cw >= cd { white } else { fallback_dark }
+}
+
+/// Parses a single custom theme TOML string using `pkg/toml`.
+/// Missing optional keys fall back to `Blood` (`is_light = false`) or `Pink Bliss` (`is_light = true`).
+/// `frost_strength` is clamped to `[0.68, 0.96]`.
+pub fn parse_custom_theme(file: str, path: str, text: str) -> CustomThemeEntry fails { ThemeLoadError } {
+    let doc = toml.parse(text) catch {
+        e => fail .Parse { file: file.clone(), message: e.msg.clone() }
+    }
+    let is_light = match doc.get("is_light") {
+        .None => false
+        .Some(v) => match v {
+            .Bool { v: b } => b
+            _ => fail .InvalidField { file: file.clone(), field: "is_light", message: "expected boolean" }
+        }
+    }
+    let base = if is_light { ThemePalette.pink_bliss() } else { ThemePalette.blood() }
+    let name = match doc.get("name") {
+        .None => file_stem(file)
+        .Some(v) => match v {
+            .Str { v: s } => {
+                let trimmed = s.trim()
+                if trimmed.is_empty() { file_stem(file) } else { trimmed }
+            }
+            _ => fail .InvalidField { file: file.clone(), field: "name", message: "expected string" }
+        }
+    }
+    let bg_top = required_hex(doc, file, "bg_top")?
+    let bg_bottom = required_hex(doc, file, "bg_bottom")?
+    let accent_a = required_hex(doc, file, "accent_a")?
+    let accent_b = required_hex(doc, file, "accent_b")?
+    let accent_highlight = optional_hex(doc, file, "accent_highlight", base.accent_highlight)?
+    let ink_primary = required_hex(doc, file, "ink_primary")?
+    let reader_backdrop = optional_hex(doc, file, "reader_backdrop", base.reader_backdrop)?
+    let frost_strength = optional_frost(doc, file, base.frost_strength)?
+
+    let accent_ink = pick_accent_ink(accent_a, accent_b, bg_top)
+    let ink_secondary = ui.Color.with_alpha(ink_primary, if is_light { 0.88 } else { 0.86 })
+    let ink_muted = ui.Color.with_alpha(ink_primary, if is_light { 0.76 } else { 0.74 })
+    let glass_top_base = ui.Color.mix_srgb(bg_top, bg_bottom, 0.35)
+    let glass_fill_top = ui.Color.with_alpha(glass_top_base, frost_strength)
+    let glass_fill_bottom = ui.Color.with_alpha(bg_bottom, frost_strength - 0.02)
+    let glass_fallback = ui.Color.with_alpha(bg_bottom, if is_light { 0.96 } else { 0.94 })
+    let glass_rim = ui.Color.with_alpha(ink_primary, if is_light { 0.14 } else { 0.16 })
+    let hairline = ui.Color.with_alpha(ink_primary, if is_light { 0.12 } else { 0.10 })
+    let surface_active = ui.Color.with_alpha(accent_a, if is_light { 0.13 } else { 0.20 })
+    let active_rim = ui.Color.with_alpha(accent_b, if is_light { 0.28 } else { 0.34 })
+    let switch_off_track = ui.Color.with_alpha(ink_primary, if is_light { 0.34 } else { 0.28 })
+    let focus_halo = ui.Color.with_alpha(accent_b, if is_light { 0.24 } else { 0.28 })
+
+    let palette = ThemePalette {
+        is_light,
+        bg_top,
+        bg_bottom,
+        reader_backdrop,
+        accent_a,
+        accent_b,
+        accent_ink,
+        accent_glow_a: accent_a,
+        accent_glow_b: accent_b,
+        accent_highlight,
+        ink_primary,
+        ink_secondary,
+        ink_muted,
+        status_done_bg: base.status_done_bg,
+        status_done_ink: base.status_done_ink,
+        status_warning: accent_highlight,
+        dot_reading: accent_b,
+        danger_ink: base.danger_ink,
+        danger_border: base.danger_border,
+        danger_bg: base.danger_bg,
+        glass_fill_top,
+        glass_fill_bottom,
+        glass_fallback,
+        glass_rim,
+        glass_spec: base.glass_spec,
+        frost_strength,
+        surface_active,
+        active_rim,
+        switch_off_track,
+        switch_thumb: base.switch_thumb,
+        scrub_thumb: ink_primary,
+        focus_ring: accent_b,
+        focus_halo,
+        hairline,
+        menu_bg: bg_bottom,
+        menu_ink: ink_primary,
+        shadow_alpha: base.shadow_alpha,
+    }
+    CustomThemeEntry {
+        name,
+        path: path.clone(),
+        file: file.clone(),
+        palette,
+    }
+}
+
+priv fn cmp_entry_name(a: CustomThemeEntry, b: CustomThemeEntry) -> Ordering {
+    if a.name < b.name {
+        .Less
+    } else if a.name > b.name {
+        .Greater
+    } else if a.file < b.file {
+        .Less
+    } else if a.file > b.file {
+        .Greater
+    } else {
+        .Equal
+    }
+}
+
+/// Scans `dir` for `*.toml` custom theme files, returning valid entries and non-blocking warnings.
+/// Missing or unreadable directories return cleanly without crashing.
+pub fn discover_custom_themes(dir: str) -> (Vec<CustomThemeEntry>, Vec<ThemeWarning>) needs { std.sys.Fs } {
+    let entries: Vec<CustomThemeEntry> = []
+    let warnings: Vec<ThemeWarning> = []
+    let exists = std.sys.Fs.exists(dir) catch {
+        e => {
+            warnings.push(ThemeWarning {
+                file: dir.clone(),
+                message: "Could not access themes folder: ${e.kind}",
+            })
+            return (entries, warnings)
+        }
+    }
+    if !exists {
+        return (entries, warnings)
+    }
+    let dir_entries = std.sys.Fs.list(dir) catch {
+        e => {
+            warnings.push(ThemeWarning {
+                file: dir.clone(),
+                message: "Could not read themes folder: ${e.kind}",
+            })
+            return (entries, warnings)
+        }
+    }
+    let flavor = std.path.host_flavor()
+    for item in dir_entries {
+        if item.kind != .File || !item.name.ends_with(".toml") {
+            continue
+        }
+        let full_path = std.path.join_in(flavor, dir, item.name)
+        let text = try {
+            std.sys.Fs.read_text(full_path)?
+        } catch {
+            std.sys.IoError { .. } => {
+                warnings.push(ThemeWarning {
+                    file: item.name.clone(),
+                    message: "Could not read ${item.name}",
+                })
+                continue
+            }
+            std.Malformed { .. } => {
+                warnings.push(ThemeWarning {
+                    file: item.name.clone(),
+                    message: "Invalid UTF-8 in ${item.name}",
+                })
+                continue
+            }
+        }
+        try {
+            let loaded = parse_custom_theme(item.name, full_path, text)?
+            entries.push(move loaded)
+        } catch {
+            err => warnings.push(err.to_warning())
+        }
+    }
+    entries.sort_by(cmp_entry_name)
+    (entries, warnings)
+}

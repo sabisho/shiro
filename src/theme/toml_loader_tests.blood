@@ -1,0 +1,170 @@
+namespace shiro
+
+test "color_from_hex and hex_of_color round-trip strictly" {
+    let .Some(crimson) = color_from_hex("#C01933") else { assert false; return }
+    assert hex_of_color(crimson) == "#C01933"
+
+    let .Some(lower) = color_from_hex("#ff4258") else { assert false; return }
+    assert hex_of_color(lower) == "#FF4258"
+
+    assert color_from_hex("C01933").is_none()
+    assert color_from_hex("#FFF").is_none()
+    assert color_from_hex("#C01933FF").is_none()
+    assert color_from_hex("#ZZZZZZ").is_none()
+    assert color_from_hex(" #C01933").is_none()
+    assert color_from_hex("").is_none()
+}
+
+test "parse_custom_theme loads valid dark theme and clamps frost_strength" {
+    let toml_src = """
+name = "Nordic"
+is_light = false
+bg_top = "#2E3440"
+bg_bottom = "#242933"
+accent_a = "#88C0D0"
+accent_b = "#81A1C1"
+accent_highlight = "#EBCB8B"
+ink_primary = "#ECEFF4"
+reader_backdrop = "#1B1F27"
+frost_strength = 0.25
+"""
+    let entry = try {
+        parse_custom_theme("nordic.toml", "/themes/nordic.toml", toml_src)?
+    } catch {
+        _ => { assert false; return }
+    }
+    assert entry.name == "Nordic"
+    assert !entry.palette.is_light
+    assert entry.palette.frost_strength == FROST_MIN
+    assert hex_of_color(entry.palette.bg_top) == "#2E3440"
+    assert hex_of_color(entry.palette.bg_bottom) == "#242933"
+    assert hex_of_color(entry.palette.accent_a) == "#88C0D0"
+    assert hex_of_color(entry.palette.accent_highlight) == "#EBCB8B"
+    assert hex_of_color(entry.palette.reader_backdrop) == "#1B1F27"
+    assert contrast_ratio(entry.palette.ink_primary, entry.palette.bg_top) >= 4.5
+}
+
+test "parse_custom_theme loads light theme and applies Pink Bliss fallbacks for optional keys" {
+    let toml_src = """
+is_light = true
+bg_top = "#FFF5F7"
+bg_bottom = "#F8E8EE"
+accent_a = "#9E1946"
+accent_b = "#C21E56"
+ink_primary = "#2C1823"
+frost_strength = 1.9
+"""
+    let base = ThemePalette.pink_bliss()
+    let entry = try {
+        parse_custom_theme("sakura.toml", "/themes/sakura.toml", toml_src)?
+    } catch {
+        _ => { assert false; return }
+    }
+    assert entry.name == "sakura"
+    assert entry.palette.is_light
+    assert entry.palette.frost_strength == FROST_MAX
+    assert entry.palette.accent_highlight == base.accent_highlight
+    assert entry.palette.reader_backdrop == base.reader_backdrop
+    assert contrast_ratio(entry.palette.ink_primary, entry.palette.bg_top) >= 4.5
+    assert contrast_ratio(entry.palette.accent_ink, entry.palette.accent_a) >= 4.5
+}
+
+test "parse_custom_theme falls back to Blood optional keys for dark theme" {
+    let toml_src = """
+name = "Obsidian"
+bg_top = "#0F0F12"
+bg_bottom = "#15151A"
+accent_a = "#9E1B32"
+accent_b = "#B5233E"
+ink_primary = "#E8E8EC"
+"""
+    let base = ThemePalette.blood()
+    let entry = try {
+        parse_custom_theme("obsidian.toml", "/themes/obsidian.toml", toml_src)?
+    } catch {
+        _ => { assert false; return }
+    }
+    assert !entry.palette.is_light
+    assert entry.palette.frost_strength == FROST_DEFAULT
+    assert entry.palette.accent_highlight == base.accent_highlight
+    assert entry.palette.reader_backdrop == base.reader_backdrop
+}
+
+test "parse_custom_theme reports invalid hex, missing required key, and malformed TOML" {
+    let bad_hex = """
+name = "BrokenHex"
+bg_top = "not-a-color"
+bg_bottom = "#141012"
+accent_a = "#C01933"
+accent_b = "#D92640"
+ink_primary = "#E6E4E0"
+"""
+    let got_hex = try {
+        let _ = parse_custom_theme("broken_hex.toml", "/t/broken_hex.toml", bad_hex)?
+        false
+    } catch {
+        e => {
+            let w = e.to_warning()
+            w.file == "broken_hex.toml" && w.message.contains("bg_top")
+        }
+    }
+    assert got_hex
+
+    let missing_key = """
+name = "MissingInk"
+bg_top = "#0D0D0D"
+bg_bottom = "#141012"
+accent_a = "#C01933"
+accent_b = "#D92640"
+"""
+    let got_missing = try {
+        let _ = parse_custom_theme("missing.toml", "/t/missing.toml", missing_key)?
+        false
+    } catch {
+        e => {
+            let w = e.to_warning()
+            w.file == "missing.toml" && w.message.contains("ink_primary")
+        }
+    }
+    assert got_missing
+
+    let malformed = "name = [unterminated"
+    let got_malformed = try {
+        let _ = parse_custom_theme("bad.toml", "/t/bad.toml", malformed)?
+        false
+    } catch {
+        e => {
+            let w = e.to_warning()
+            w.file == "bad.toml" && w.message.contains("bad.toml")
+        }
+    }
+    assert got_malformed
+}
+
+test "discover_custom_themes loads valid files and warns on malformed ones using MemFs" {
+    provide { std.sys.MemFs() } {
+        let dir = "/themes"
+        std.sys.Fs.make_dir_all(dir) catch { _ => { assert false; return } }
+        let ok_src = """
+name = "Alpha"
+bg_top = "#111217"
+bg_bottom = "#181A22"
+accent_a = "#B01E38"
+accent_b = "#CF2A46"
+ink_primary = "#E8E8EC"
+"""
+        std.sys.write_text("/themes/alpha.toml", ok_src) catch { _ => { assert false; return } }
+        std.sys.write_text("/themes/broken.toml", "name = \"oops") catch { _ => { assert false; return } }
+        std.sys.write_text("/themes/readme.txt", "ignored") catch { _ => { assert false; return } }
+
+        let (entries, warnings) = discover_custom_themes(dir)
+        assert entries.len() == 1u64
+        assert entries[0u64].name == "Alpha"
+        assert warnings.len() == 1u64
+        assert warnings[0u64].file == "broken.toml"
+
+        let (empty_e, empty_w) = discover_custom_themes("/does-not-exist")
+        assert empty_e.len() == 0u64
+        assert empty_w.len() == 0u64
+    }
+}

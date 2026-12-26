@@ -1,0 +1,193 @@
+namespace shiro
+
+// Adaptive Series Detail backdrop extractor using official `pkg/kmeans` and `pkg/color`.
+// Always contrast-clamped against the active theme's `ink_primary` (WCAG AA >= 4.5:1).
+// Never apply to the Reader canvas — Reader uses pure matte `ThemePalette.reader_backdrop`.
+
+/// Two-stop vertical backdrop gradient extracted from a series cover thumbnail.
+@derive(Copy, Eq)
+pub struct AdaptiveBackdrop {
+    pub top: ui.Color
+    pub bottom: ui.Color
+}
+
+/// Returns the default (non-adaptive) backdrop derived from `palette`.
+@budget(max_heap_allocs: 0)
+pub fn AdaptiveBackdrop.from_palette(p: ThemePalette) -> AdaptiveBackdrop {
+    AdaptiveBackdrop { top: p.bg_top, bottom: p.bg_bottom }
+}
+
+/// Formats both stops as uppercase `#RRGGBB` strings for SQLite caching (`accent_top`, `accent_bottom`).
+pub fn AdaptiveBackdrop.to_hex_pair(b: AdaptiveBackdrop) -> (str, str) {
+    (hex_of_color(b.top), hex_of_color(b.bottom))
+}
+
+/// Restores a cached backdrop from two `#RRGGBB` strings (`series.accent_top`, `series.accent_bottom`).
+@budget(max_heap_allocs: 0)
+pub fn AdaptiveBackdrop.from_hex_pair(top_hex: str, bottom_hex: str) -> Option<AdaptiveBackdrop> {
+    let top = color_from_hex(top_hex)?
+    let bottom = color_from_hex(bottom_hex)?
+    .Some(AdaptiveBackdrop { top, bottom })
+}
+
+/// Builds a vertical axis-aligned `ui.Style` backdrop for Series Detail from `b`.
+@budget(max_heap_allocs: 0)
+pub fn AdaptiveBackdrop.to_style(b: AdaptiveBackdrop, ink_primary: ui.Color) -> ui.Style {
+    ui.Style {
+        bg: .Some(b.top),
+        gradient: .Some(ui.Gradient {
+            from: b.top,
+            to: b.bottom,
+            vertical: true,
+            rim_alpha: 0.0,
+        }),
+        color: .Some(ink_primary),
+    }
+}
+
+/// Contrast-clamps a candidate linear sRGB color toward `base` (and black/white if needed)
+/// so `ink` maintains WCAG AA `>= 4.5:1` contrast against the returned opaque color.
+@budget(max_heap_allocs: 0)
+pub fn clamp_backdrop_contrast(
+    candidate: ui.Color,
+    base: ui.Color,
+    ink: ui.Color,
+    is_light: bool,
+) -> ui.Color {
+    let ink_rgb = color.Rgb.new(ink.r, ink.g, ink.b)
+    // Quiet gallery tint: start with 24% dominant hue blended into 76% theme base.
+    let mix_base = ui.Color {
+        r: candidate.r * 0.24 + base.r * 0.76,
+        g: candidate.g * 0.24 + base.g * 0.76,
+        b: candidate.b * 0.24 + base.b * 0.76,
+        a: 1.0,
+    }
+    let test_rgb = color.Rgb.new(mix_base.r, mix_base.g, mix_base.b)
+    if color.contrast_ratio(ink_rgb, test_rgb) >= 4.5 {
+        return mix_base
+    }
+    // Step further toward the theme base first.
+    loop (i: u64 = 1u64) {
+        if i > 10u64 { break }
+        let t = i.to_f32() * 0.1
+        let stepped = ui.Color {
+            r: mix_base.r * (1.0 - t) + base.r * t,
+            g: mix_base.g * (1.0 - t) + base.g * t,
+            b: mix_base.b * (1.0 - t) + base.b * t,
+            a: 1.0,
+        }
+        let rgb = color.Rgb.new(stepped.r, stepped.g, stepped.b)
+        if color.contrast_ratio(ink_rgb, rgb) >= 4.5 {
+            return stepped
+        }
+        continue(i + 1u64)
+    }
+    // Extreme safety fallback: blend toward black (dark theme) or white (light theme).
+    let pole = if is_light {
+        ui.Color { r: 1.0, g: 1.0, b: 1.0, a: 1.0 }
+    } else {
+        ui.Color { r: 0.0, g: 0.0, b: 0.0, a: 1.0 }
+    }
+    loop (i: u64 = 1u64) {
+        if i > 10u64 { break }
+        let t = i.to_f32() * 0.1
+        let safe = ui.Color {
+            r: base.r * (1.0 - t) + pole.r * t,
+            g: base.g * (1.0 - t) + pole.g * t,
+            b: base.b * (1.0 - t) + pole.b * t,
+            a: 1.0,
+        }
+        let rgb = color.Rgb.new(safe.r, safe.g, safe.b)
+        if color.contrast_ratio(ink_rgb, rgb) >= 4.5 {
+            return safe
+        }
+        continue(i + 1u64)
+    }
+    pole
+}
+
+/// Samples up to `max_samples` opaque linear-RGB pixels from RGBA8 bytes with deterministic striding.
+priv fn sample_rgba_linear(rgba: [u8], width: u64, height: u64, max_samples: u64) -> Vec<f32> {
+    let pixel_count = width * height
+    let need_bytes = pixel_count * 4u64
+    if pixel_count == 0u64 || rgba.len() < need_bytes {
+        return []
+    }
+    let cap_samples = if max_samples == 0u64 { 1u64 } else { max_samples }
+    let stride = if pixel_count > cap_samples { pixel_count / cap_samples } else { 1u64 }
+    let out: Vec<f32> = Vec.with_capacity(std.num.min<u64>(pixel_count / stride + 1u64, cap_samples + 1u64) * 3u64)
+    let p: u64 = 0u64
+    let taken: u64 = 0u64
+    while p < pixel_count && taken < cap_samples {
+        let off = p * 4u64
+        let a = rgba[off + 3u64]
+        if a >= 128u8 {
+            out.push(color.from_srgb_u8(rgba[off]))
+            out.push(color.from_srgb_u8(rgba[off + 1u64]))
+            out.push(color.from_srgb_u8(rgba[off + 2u64]))
+            taken += 1u64
+        }
+        p += stride
+    }
+    out
+}
+
+/// Extracts two deterministic dominant colors from an RGBA8 thumbnail using `pkg/kmeans`,
+/// then clamps both stops against `palette.ink_primary` for WCAG AA (`>= 4.5:1`).
+pub fn extract_adaptive_backdrop(
+    rgba: [u8],
+    width: u64,
+    height: u64,
+    palette: ThemePalette,
+) -> AdaptiveBackdrop needs { std.tasks.Tasks } {
+    let samples = sample_rgba_linear(rgba, width, height, 512u64)
+    let rows = samples.len() / 3u64
+    if rows == 0u64 {
+        return AdaptiveBackdrop.from_palette(palette)
+    }
+    if rows == 1u64 {
+        let single = ui.Color { r: samples[0u64], g: samples[1u64], b: samples[2u64], a: 1.0 }
+        return AdaptiveBackdrop {
+            top: clamp_backdrop_contrast(single, palette.bg_top, palette.ink_primary, palette.is_light),
+            bottom: clamp_backdrop_contrast(single, palette.bg_bottom, palette.ink_primary, palette.is_light),
+        }
+    }
+    let opts = kmeans.Options {
+        k: 2u64,
+        algorithm: .Lloyd,
+        init: .PlusPlus,
+        metric: .Euclidean,
+        max_iter: 12u64,
+        stop: .NoImprovement { threshold: 0.0005 },
+        seed: 42u64,
+        threads: 1u64,
+    }
+    let model = kmeans.fit_f32(samples, 3u64, opts) catch {
+        _ => return AdaptiveBackdrop.from_palette(palette)
+    }
+    if model.centroids.len() < 6u64 || model.counts.len() < 2u64 {
+        return AdaptiveBackdrop.from_palette(palette)
+    }
+    let c0 = ui.Color {
+        r: model.centroids[0u64].to_f32(),
+        g: model.centroids[1u64].to_f32(),
+        b: model.centroids[2u64].to_f32(),
+        a: 1.0,
+    }
+    let c1 = ui.Color {
+        r: model.centroids[3u64].to_f32(),
+        g: model.centroids[4u64].to_f32(),
+        b: model.centroids[5u64].to_f32(),
+        a: 1.0,
+    }
+    let l0 = relative_luminance(c0)
+    let l1 = relative_luminance(c1)
+    let swap = model.counts[1u64] > model.counts[0u64]
+        || (model.counts[1u64] == model.counts[0u64] && l1 < l0)
+    let dom = if swap { c1 } else { c0 }
+    let sec = if swap { c0 } else { c1 }
+    AdaptiveBackdrop {
+        top: clamp_backdrop_contrast(dom, palette.bg_top, palette.ink_primary, palette.is_light),
+        bottom: clamp_backdrop_contrast(sec, palette.bg_bottom, palette.ink_primary, palette.is_light),
+    }
+}

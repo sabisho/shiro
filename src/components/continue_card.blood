@@ -1,0 +1,96 @@
+namespace shiro
+
+// Compact horizontal Continue Reading card (DESIGN.md: 3 signals max).
+// Borderless 2:3 thumb + 2-line CJK-safe title + thin 3pt progress bar + tabular label.
+
+/// Plain value props for a Continue Reading strip item.
+pub struct ContinueCardProps {
+    pub series_id: i64
+    pub title: str
+    /// Un-truncated tabular progress/chapter label (e.g. `"Ch. 92"` or `"Vol. 7 · p. 18 / 248"`).
+    pub meta_label: str
+    /// Reading progress fraction in `[0.0, 1.0]`.
+    pub progress: f32
+    pub cover_image: ui.ImageId
+    /// Total logical width of the horizontal card.
+    pub width_pt: f32 = 300.0
+    /// Optional shared-element registration for the cover thumb.
+    pub enable_shared: bool = false
+}
+
+/// Renders a compact horizontal Continue Reading card (no glass box wrapper, zero idle animation).
+pub fn continue_card<Msg>(
+    mut v: ui.View<Msg>,
+    key: str,
+    p: ThemePalette,
+    props: ContinueCardProps,
+    move on_resume: Msg,
+) {
+    let thumb_w: f32 = 56.0
+    let thumb_h = cover_height_for_width(thumb_w)
+    let card_w = if props.width_pt > thumb_w + 64.0 { props.width_pt } else { 280.0 }
+    let gap_x: f32 = 14.0
+    let text_w = card_w - thumb_w - gap_x
+    let title_lh = FONT_CARD_TITLE * 1.3
+    let title_box_h = title_lh * 2.0
+
+    let card_st = v.style(ui.Style {
+        hover_bg: .Some(p.hairline),
+        radius: RADIUS_CARD,
+        corners: .Squircle,
+        pad: ui.Insets.all(6.0),
+    })
+    let thumb_st = v.style(cover_art_style(p))
+    let title_st = v.style(text_style(p, FONT_CARD_TITLE, ui.FACE_SEMIBOLD, title_lh, p.ink_primary))
+    let meta_st = v.style(tabular_text_style(p, FONT_META, ui.FACE_MEDIUM, FONT_META * 1.25, p.ink_muted))
+    let placeholder_st = v.style(ui.Style {
+        bg: .Some(p.bg_bottom),
+        gradient: .Some(ui.Gradient {
+            from: p.bg_bottom,
+            to: p.bg_top,
+            vertical: true,
+            rim_alpha: 0.0,
+        }),
+    })
+
+    v.row(key, ui.Box {
+        w: .Fixed { pt: card_w },
+        h: .Hug,
+        gap: gap_x,
+        align: .Center,
+        style: card_st,
+    }) { mut v =>
+        v.on_click(move on_resume)
+        v.stack("thumb", ui.Box {
+            w: .Fixed { pt: thumb_w },
+            h: .Fixed { pt: thumb_h },
+            style: thumb_st,
+        }) { mut v =>
+            if props.enable_shared {
+                v.shared(series_cover_shared_key(props.series_id))
+            }
+            if !props.cover_image.is_none() {
+                v.image_styled("art", ui.Size { w: thumb_w, h: thumb_h }, props.cover_image, thumb_st)
+            } else {
+                v.spacer_styled("placeholder", .Fixed { pt: thumb_w }, .Fixed { pt: thumb_h }, placeholder_st)
+            }
+        }
+        v.col("info", ui.Box {
+            w: .Fixed { pt: text_w },
+            h: .Hug,
+            gap: 6.0,
+            align: .Start,
+            justify: .Center,
+        }) { mut v =>
+            v.text_box(
+                "title",
+                props.title,
+                ui.Sizing.Fixed { pt: text_w },
+                ui.Sizing.Fixed { pt: title_box_h },
+                title_st,
+            )
+            progress_bar(mut v, "bar", p, props.progress, text_w, 3.0)
+            v.text("meta", props.meta_label, meta_st)
+        }
+    }
+}
