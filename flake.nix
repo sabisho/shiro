@@ -19,6 +19,7 @@
     devShells = forAllSystems (system: {
       default = blood-nix.lib.${system}.mkDevShell {
         src = ./.;
+        buildInputs = [blood-nix.packages.${system}.blood-ui];
       };
     });
   };
