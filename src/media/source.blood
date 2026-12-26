@@ -169,18 +169,49 @@ pub fn list_dir_pages(dir_path: str) -> Vec<PageEntry> needs { std.sys.Fs } fail
     pages
 }
 
-/// Lists natural-sorted media pages inside a CBZ/ZIP archive buffer.
-/// Ignores `__MACOSX`, directory entries, dotfiles, and non-media files.
-pub fn list_cbz_pages(bytes: [u8]) -> Vec<PageEntry> fails { zip.Error } {
-    let archive = zip.Archive.from_bytes_with(bytes, zip.Options.default())?
+/// Bounded decompression policy for CBZ/ZIP archives to guard against zip bombs.
+pub const CBZ_MAX_ENTRIES: u64 = 4_096
+pub const CBZ_MAX_ARCHIVE_BYTES: u64 = 268_435_456
+pub const CBZ_MAX_ENTRY_BYTES: u64 = 33_554_432
+pub const CBZ_MAX_INFLATED_BYTES: u64 = 268_435_456
+pub const CBZ_MAX_INFLATE_BYTES: u64 = 33_554_432
+pub const CBZ_MAX_METADATA_BYTES: u64 = 1_048_576
+
+/// Returns explicit bounded `zip.Options` for reading CBZ archives safely.
+@budget(max_heap_allocs: 0)
+pub fn cbz_zip_options() -> zip.Options {
+    zip.Options {
+        max_entries: CBZ_MAX_ENTRIES,
+        max_archive_bytes: CBZ_MAX_ARCHIVE_BYTES,
+        max_entry_bytes: CBZ_MAX_ENTRY_BYTES,
+        max_inflated_bytes: CBZ_MAX_INFLATED_BYTES,
+        max_inflate_bytes: CBZ_MAX_INFLATE_BYTES,
+    }
+}
+
+/// Returns tight 1 MiB `zip.Options` specifically for extracting `ComicInfo.xml`.
+@budget(max_heap_allocs: 0)
+pub fn cbz_metadata_options() -> zip.Options {
+    zip.Options {
+        max_entries: CBZ_MAX_ENTRIES,
+        max_archive_bytes: CBZ_MAX_ARCHIVE_BYTES,
+        max_entry_bytes: CBZ_MAX_METADATA_BYTES,
+        max_inflated_bytes: CBZ_MAX_INFLATED_BYTES,
+        max_inflate_bytes: CBZ_MAX_METADATA_BYTES,
+    }
+}
+
+fn collect_archive_pages(archive: zip.Archive) -> (Vec<PageEntry>, u64) {
     let entries = archive.entries()
     let pages: Vec<PageEntry> = Vec.with_capacity(entries.len())
+    let unsupported_count: u64 = 0
     let i: u64 = 0
     while i < entries.len() {
         let ent = entries[i]
         if !is_ignored_archive_entry(ent.path) {
             let sup = classify_image_ext(ent.path)
             if sup != .Ignored {
+                if sup == .UnsupportedCodec { unsupported_count += 1 }
                 pages.push(PageEntry {
                     name: ent.path.clone(),
                     index: 0,
@@ -192,13 +223,21 @@ pub fn list_cbz_pages(bytes: [u8]) -> Vec<PageEntry> fails { zip.Error } {
         i += 1
     }
     sort_and_index_pages(mut pages)
+    (move pages, unsupported_count)
+}
+
+/// Lists natural-sorted media pages inside a CBZ/ZIP archive buffer.
+/// Ignores `__MACOSX`, directory entries, dotfiles, and non-media files.
+pub fn list_cbz_pages(bytes: [u8]) -> Vec<PageEntry> fails { zip.Error } {
+    let archive = zip.Archive.from_bytes_with(bytes, cbz_zip_options())?
+    let (pages, _) = collect_archive_pages(archive)
     pages
 }
 
 /// Finds the optional `ComicInfo.xml` entry index in a CBZ/ZIP archive.
 /// Prefers a root-level `ComicInfo.xml` if multiple nested files exist.
 pub fn find_comic_info_entry(bytes: [u8]) -> Option<u64> {
-    let archive = zip.Archive.from_bytes_with(bytes, zip.Options.default()) catch { _ => return .None }
+    let archive = zip.Archive.from_bytes_with(bytes, cbz_zip_options()) catch { _ => return .None }
     find_comic_info_in_archive(archive)
 }
 
@@ -226,6 +265,75 @@ pub enum SourceReadError {
     Zip(zip.Error),
 }
 
+/// Already-parsed CBZ archive kept open for a chapter session so page turns reuse
+/// the central directory and deflate decode scratch buffer without re-reading disk.
+pub struct OpenCbz {
+    archive: zip.Archive,
+    scratch: zip.DecodeScratch,
+    pages: Vec<PageEntry>,
+}
+
+/// Opens and parses a CBZ archive from disk once with bounded decompression options.
+pub fn OpenCbz.open(path: str) -> OpenCbz needs { std.sys.Fs } fails { SourceReadError } {
+    let raw = std.sys.Fs.read(path) catch { e => fail .Io(e) }
+    OpenCbz.from_bytes(raw.view_of()) catch { e => fail .Zip(e) }
+}
+
+/// Parses a CBZ archive from already-loaded bytes once with bounded decompression options.
+pub fn OpenCbz.from_bytes(bytes: [u8]) -> OpenCbz fails { zip.Error } {
+    let archive = zip.Archive.from_bytes_with(bytes, cbz_zip_options())?
+    let (pages, _) = collect_archive_pages(archive)
+    OpenCbz {
+        archive: move archive,
+        scratch: zip.DecodeScratch.new(),
+        pages: move pages,
+    }
+}
+
+/// Returns the natural-sorted media page entries in the open CBZ.
+pub fn OpenCbz.pages(cbz: OpenCbz) -> [PageEntry] {
+    cbz.pages.view_of()
+}
+
+/// Returns the number of media pages in the open CBZ.
+pub fn OpenCbz.page_count(cbz: OpenCbz) -> u64 {
+    cbz.pages.len()
+}
+
+/// Reads the raw encoded bytes of page `page_index` from the open CBZ.
+pub fn OpenCbz.read_page(mut cbz: OpenCbz, page_index: u64) -> Vec<u8> fails { SourceReadError } {
+    if page_index >= cbz.pages.len() {
+        fail .Zip(.Missing)
+    }
+    let out: Vec<u8> = []
+    let zidx = cbz.pages[page_index].zip_index
+    let _ = cbz.archive.bytes_at_into(zidx, cbz_zip_options(), mut cbz.scratch, mut out) catch { e => fail .Zip(e) }
+    out
+}
+
+/// Decodes page `page_index` into caller-owned `out`, reusing both `cbz.scratch` and `out`.
+pub fn OpenCbz.read_page_into(mut cbz: OpenCbz, page_index: u64, mut out: Vec<u8>) -> u64 fails { SourceReadError } {
+    if page_index >= cbz.pages.len() {
+        fail .Zip(.Missing)
+    }
+    let zidx = cbz.pages[page_index].zip_index
+    cbz.archive.bytes_at_into(zidx, cbz_zip_options(), mut cbz.scratch, mut out) catch { e => fail .Zip(e) }
+}
+
+/// Reads the raw encoded bytes of a specific `PageEntry` from the open CBZ.
+pub fn OpenCbz.read_entry(mut cbz: OpenCbz, entry: PageEntry) -> Vec<u8> fails { SourceReadError } {
+    let out: Vec<u8> = []
+    let _ = cbz.archive.bytes_at_into(entry.zip_index, cbz_zip_options(), mut cbz.scratch, mut out) catch { e => fail .Zip(e) }
+    out
+}
+
+/// Reads one page from an already-loaded CBZ byte buffer with bounded decompression options.
+pub fn read_cbz_page_from_bytes(bytes: [u8], entry: PageEntry) -> Vec<u8> fails { zip.Error } {
+    let opts = cbz_zip_options()
+    let archive = zip.Archive.from_bytes_with(bytes, opts)?
+    archive.bytes_at(entry.zip_index, opts)?
+}
+
 /// Reads the raw encoded bytes of a page from either a directory or a CBZ/ZIP archive.
 pub fn read_page_bytes(source_kind: SourceKind, source_path: str, entry: PageEntry) -> Vec<u8> needs { std.sys.Fs } fails { SourceReadError } {
     match source_kind {
@@ -235,8 +343,7 @@ pub fn read_page_bytes(source_kind: SourceKind, source_path: str, entry: PageEnt
         }
         .Cbz => {
             let raw = std.sys.Fs.read(source_path) catch { e => fail .Io(e) }
-            let archive = zip.Archive.from_bytes_with(raw.view_of(), zip.Options.default()) catch { e => fail .Zip(e) }
-            archive.bytes_at(entry.zip_index, zip.Options.default()) catch { e => fail .Zip(e) }
+            read_cbz_page_from_bytes(raw.view_of(), entry) catch { e => fail .Zip(e) }
         }
     }
 }

@@ -71,6 +71,25 @@ test "decode_thumbnail preserves aspect ratio and downscales large images" {
 
 test "decoder rejects AVIF, JXL, GIF, BMP, and malformed bytes cleanly" {
     let avif: [u8; 12] = [0u8, 0u8, 0u8, 24u8, 102u8, 116u8, 121u8, 112u8, 97u8, 118u8, 105u8, 102u8]
+    let avif_mif1: [u8; 24] = [
+        0u8, 0u8, 0u8, 24u8,
+        102u8, 116u8, 121u8, 112u8,
+        109u8, 105u8, 102u8, 49u8,
+        0u8, 0u8, 0u8, 0u8,
+        109u8, 105u8, 102u8, 49u8,
+        97u8, 118u8, 105u8, 102u8,
+    ]
+    let heic_mif1: [u8; 24] = [
+        0u8, 0u8, 0u8, 24u8,
+        102u8, 116u8, 121u8, 112u8,
+        109u8, 105u8, 102u8, 49u8,
+        0u8, 0u8, 0u8, 0u8,
+        109u8, 105u8, 102u8, 49u8,
+        104u8, 101u8, 105u8, 99u8,
+    ]
+    assert is_avif_magic(avif)
+    assert is_avif_magic(avif_mif1)
+    assert !is_avif_magic(heic_mif1)
     let jxl_cs: [u8; 4] = [0xFFu8, 0x0Au8, 0u8, 0u8]
     let garbage: [u8; 6] = [1u8, 2u8, 3u8, 4u8, 5u8, 6u8]
 

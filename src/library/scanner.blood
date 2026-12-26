@@ -155,6 +155,7 @@ fn ingest_cbz_chapter(
     mut known_series: Map<str, i64>,
     mut seen_chapters: Set<str>,
     mut touched_series: Set<i64>,
+    mut pending_tags: Map<i64, Vec<str>>,
     mut report: ScanReport,
 ) needs { std.sys.Fs } fails { bsqlite.Error } {
     let _ = seen_chapters.insert(cbz_path.clone())
@@ -174,7 +175,7 @@ fn ingest_cbz_chapter(
         })
         return
     } }
-    let archive = zip.Archive.from_bytes_with(raw.view_of(), zip.Options.default()) catch { _ => {
+    let archive = zip.Archive.from_bytes_with(raw.view_of(), cbz_zip_options()) catch { _ => {
         report.stats.errors += 1
         report.warnings.push(ScanWarning {
             kind: .CorruptArchive,
@@ -184,27 +185,7 @@ fn ingest_cbz_chapter(
         return
     } }
 
-    let entries = archive.entries()
-    let pages: Vec<PageEntry> = Vec.with_capacity(entries.len())
-    let unsupported_count: u64 = 0
-    let i: u64 = 0
-    while i < entries.len() {
-        let ent = entries[i]
-        if !is_ignored_archive_entry(ent.path) {
-            let sup = classify_image_ext(ent.path)
-            if sup != .Ignored {
-                if sup == .UnsupportedCodec { unsupported_count += 1 }
-                pages.push(PageEntry {
-                    name: ent.path.clone(),
-                    index: 0,
-                    support: sup,
-                    zip_index: i,
-                })
-            }
-        }
-        i += 1
-    }
-    sort_and_index_pages(mut pages)
+    let (pages, unsupported_count) = collect_archive_pages(archive)
     if unsupported_count > 0 {
         report.stats.unsupported_files += unsupported_count
         report.warnings.push(ScanWarning {
@@ -216,7 +197,7 @@ fn ingest_cbz_chapter(
 
     let ci = ComicInfo.empty()
     if find_comic_info_in_archive(archive) is .Some(ci_idx) {
-        let ci_bytes = archive.bytes_at(ci_idx, zip.Options.default()) catch { _ => [] }
+        let ci_bytes = archive.bytes_at(ci_idx, cbz_metadata_options()) catch { _ => [] }
         if ci_bytes.len() > 0 {
             ci = parse_comic_info(ci_bytes.view_of())
         }
@@ -255,8 +236,8 @@ fn ingest_cbz_chapter(
         known_series.insert(series_path.clone(), sid)
         report.stats.added_series += 1
     }
-    if ci.tags.len() > 0 {
-        ldb.set_series_tags(sid, ci.tags.view_of())?
+    if ci.tags.len() > 0 && !pending_tags.contains(sid) {
+        pending_tags.insert(sid, move ci.tags)
     }
 
     let ch_title = if !ci.title.is_empty() { ci.title.clone() } else { strip_cbz_ext(cbz_name) }
@@ -301,6 +282,7 @@ fn ingest_dir_chapter(
     mut known_series: Map<str, i64>,
     mut seen_chapters: Set<str>,
     mut touched_series: Set<i64>,
+    mut pending_tags: Map<i64, Vec<str>>,
     mut report: ScanReport,
 ) needs { std.sys.Fs } fails { bsqlite.Error } {
     let (mtime, size_bytes) = dir_aggregate_stat(ch_dir_path, entries)
@@ -385,8 +367,8 @@ fn ingest_dir_chapter(
         known_series.insert(series_path.clone(), sid)
         report.stats.added_series += 1
     }
-    if ci.tags.len() > 0 {
-        ldb.set_series_tags(sid, ci.tags.view_of())?
+    if ci.tags.len() > 0 && !pending_tags.contains(sid) {
+        pending_tags.insert(sid, move ci.tags)
     }
 
     let ch_title = if !ci.title.is_empty() { ci.title.clone() } else { ch_name.clone() }
@@ -430,17 +412,14 @@ fn dir_has_images(entries: [std.sys.DirEntry]) -> bool {
 
 /// Incrementally scans a registered library folder into `LibraryDb`.
 /// Diffs chapters by `(mtime, size_bytes)` to skip unchanged CBZ archives and image dirs,
-/// and removes deleted chapters/empty series cleanly inside `folder_id`.
+/// and removes deleted chapters/empty series cleanly inside a single SQLite transaction.
+/// Uses `std.sys.Fs.list` directly rather than `pkg/walk` because `walk.Entry` does not
+/// carry `hidden`/`mtime`/`size_bytes` and shiro stops descending at single-folder series.
 pub fn scan_folder(mut ldb: LibraryDb, folder_id: i64, folder_path: str, now_ms: i64) -> ScanReport needs { std.sys.Fs } fails { bsqlite.Error } {
     let report = ScanReport {
         stats: ScanStats.zero(),
         warnings: [],
     }
-    let existing = load_existing_chapters(mut ldb, folder_id)?
-    let known_series = load_existing_series_paths(mut ldb, folder_id)?
-    let seen_chapters: Set<str> = Set.new()
-    let touched_series: Set<i64> = Set.new()
-
     let top_entries = std.sys.Fs.list(folder_path) catch { _ => {
         report.stats.errors += 1
         report.warnings.push(ScanWarning {
@@ -450,6 +429,15 @@ pub fn scan_folder(mut ldb: LibraryDb, folder_id: i64, folder_path: str, now_ms:
         })
         return report
     } }
+
+    ldb.begin_tx()?
+    errdefer ldb.rollback_tx()
+
+    let existing = load_existing_chapters(mut ldb, folder_id)?
+    let known_series = load_existing_series_paths(mut ldb, folder_id)?
+    let seen_chapters: Set<str> = Set.new()
+    let touched_series: Set<i64> = Set.new()
+    let pending_tags: Map<i64, Vec<str>> = Map.new()
 
     for ent in top_entries {
         if ent.hidden || ent.name.starts_with(".") { continue }
@@ -469,7 +457,7 @@ pub fn scan_folder(mut ldb: LibraryDb, folder_id: i64, folder_path: str, now_ms:
                 ingest_dir_chapter(
                     mut ldb, folder_id, full, ent.name, full, ent.name,
                     sub.view_of(), now_ms, mut existing, mut known_series,
-                    mut seen_chapters, mut touched_series, mut report,
+                    mut seen_chapters, mut touched_series, mut pending_tags, mut report,
                 )?
             } else {
                 // Grouped series folder containing chapter subdirs and/or CBZ archives.
@@ -481,7 +469,7 @@ pub fn scan_folder(mut ldb: LibraryDb, folder_id: i64, folder_path: str, now_ms:
                         ingest_dir_chapter(
                             mut ldb, folder_id, full, ent.name, child_full, child.name,
                             ch_entries.view_of(), now_ms, mut existing, mut known_series,
-                            mut seen_chapters, mut touched_series, mut report,
+                            mut seen_chapters, mut touched_series, mut pending_tags, mut report,
                         )?
                     } else if is_cbz_name(child.name) {
                         let st = std.sys.Fs.stat(child_full) catch { _ => continue }
@@ -489,7 +477,7 @@ pub fn scan_folder(mut ldb: LibraryDb, folder_id: i64, folder_path: str, now_ms:
                         ingest_cbz_chapter(
                             mut ldb, folder_id, full, ent.name, child_full, child.name,
                             mt, st.len.to_i64(), now_ms, mut existing, mut known_series,
-                            mut seen_chapters, mut touched_series, mut report,
+                            mut seen_chapters, mut touched_series, mut pending_tags, mut report,
                         )?
                     }
                 }
@@ -502,7 +490,7 @@ pub fn scan_folder(mut ldb: LibraryDb, folder_id: i64, folder_path: str, now_ms:
             ingest_cbz_chapter(
                 mut ldb, folder_id, full, title, full, ent.name,
                 mt, st.len.to_i64(), now_ms, mut existing, mut known_series,
-                mut seen_chapters, mut touched_series, mut report,
+                mut seen_chapters, mut touched_series, mut pending_tags, mut report,
             )?
         }
     }
@@ -516,6 +504,13 @@ pub fn scan_folder(mut ldb: LibraryDb, folder_id: i64, folder_path: str, now_ms:
                 let _ = touched_series.insert(prev.series_id)
                 report.stats.removed_chapters += 1
             }
+        }
+    }
+
+    // Flush hoisted tag updates once per series instead of per chapter.
+    for sid in pending_tags.keys_view() {
+        if pending_tags.get_view(sid) is .Some(tags) {
+            ldb.set_series_tags(sid, tags.view_of())?
         }
     }
 
@@ -534,5 +529,6 @@ pub fn scan_folder(mut ldb: LibraryDb, folder_id: i64, folder_path: str, now_ms:
     }
 
     ldb.set_folder_last_scan(folder_id, now_ms)?
+    ldb.commit_tx()?
     report
 }

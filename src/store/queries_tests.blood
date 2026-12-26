@@ -53,6 +53,40 @@ test "query_series_window paginates 1500 synthetic series and search_series_fuzz
             let hits = ldb.search_series_fuzzy("vgbnd", 5)?
             assert hits.len() > 0
             assert hits[0].title == "Vagabond"
+
+            let miss = ldb.search_series_fuzzy("zzzzqqqqxxxx", 5)?
+            assert miss.is_empty()
+
+            let recent = ldb.query_series_window(.All, .RecentlyRead, 0, 5)?
+            assert recent.len() == 5
+
+            let s0 = page1[0].id
+            let _ = ldb.upsert_chapter(ChapterUpsert {
+                series_id: s0,
+                path: "/lib/s0/c2.cbz",
+                title: "Ch 2",
+                chapter_num: .Some(2.0),
+                volume_num: .Some(1.0),
+                kind: "cbz",
+                page_count: 10,
+                mtime: 10,
+                size_bytes: 100,
+            })?
+            let _ = ldb.upsert_chapter(ChapterUpsert {
+                series_id: s0,
+                path: "/lib/s0/c1.cbz",
+                title: "Ch 1",
+                chapter_num: .Some(1.0),
+                volume_num: .Some(1.0),
+                kind: "cbz",
+                page_count: 10,
+                mtime: 10,
+                size_bytes: 100,
+            })?
+            let chs = ldb.query_chapters_for_series(s0)?
+            assert chs.len() == 2
+            assert chs[0].title == "Ch 1"
+            assert chs[1].title == "Ch 2"
         } catch { _ => assert false }
     }
 }

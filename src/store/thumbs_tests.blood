@@ -26,6 +26,21 @@ test "thumb cache key is deterministic and save/load/prune work" {
             assert pruned == 1
             assert has_thumb(dir, "/manga/a.cbz", 1234, 5678)
             assert !has_thumb(dir, "/manga/b.cbz", 1111, 2222)
+
+            let px = Vec.with_capacity(4 * 4 * 4)
+            let i: u64 = 0
+            while i < 16 {
+                px.push(180u8)
+                px.push(40u8)
+                px.push(60u8)
+                px.push(255u8)
+                i += 1
+            }
+            let img = DecodedImage { w: 4u32, h: 4u32, rgba: move px }
+            let _ = save_thumb_image_owned(dir, "/manga/owned.cbz", 999, 123, move img)?
+            assert has_thumb(dir, "/manga/owned.cbz", 999, 123)
+            let webp = load_thumb_bytes(dir, "/manga/owned.cbz", 999, 123)
+            assert webp.is_some()
         } catch { _ => assert false }
     }
 }
