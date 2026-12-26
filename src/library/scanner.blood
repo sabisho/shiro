@@ -1,0 +1,538 @@
+namespace shiro
+
+@derive(Copy, Eq, Show)
+pub struct ScanStats {
+    pub added_series: u64,
+    pub added_chapters: u64,
+    pub updated_chapters: u64,
+    pub unchanged_chapters: u64,
+    pub removed_chapters: u64,
+    pub unsupported_files: u64,
+    pub errors: u64,
+}
+
+pub fn ScanStats.zero() -> ScanStats {
+    ScanStats {
+        added_series: 0,
+        added_chapters: 0,
+        updated_chapters: 0,
+        unchanged_chapters: 0,
+        removed_chapters: 0,
+        unsupported_files: 0,
+        errors: 0,
+    }
+}
+
+@derive(Copy, Eq, Show)
+pub enum ScanWarningKind {
+    CorruptArchive,
+    UnsupportedCodec,
+    IoFailure,
+}
+
+pub struct ScanWarning {
+    pub kind: ScanWarningKind,
+    pub path: str,
+    pub message: str,
+}
+
+pub struct ScanReport {
+    pub stats: ScanStats,
+    pub warnings: Vec<ScanWarning>,
+}
+
+struct ExistingChapter {
+    id: i64,
+    series_id: i64,
+    mtime: i64,
+    size_bytes: i64,
+}
+
+fn ascii_lower_copy(s: str) -> str {
+    let out = std.bytes.Bytes.with_capacity(s.len())
+    let i: u64 = 0
+    while i < s.len() {
+        let c = s.byte(i)
+        if c >= 65u8 && c <= 90u8 {
+            out.push_byte(c + 32u8)
+        } else {
+            out.push_byte(c)
+        }
+        i += 1
+    }
+    out.to_str() catch { _ => "" }
+}
+
+@budget(max_heap_allocs: 0)
+fn is_cbz_name(name: str) -> bool {
+    let n = name.len()
+    if n <= 4 { return false }
+    if name.byte(n - 4) != 46u8 { return false }
+    let c1 = ascii_lower(name.byte(n - 3))
+    let c2 = ascii_lower(name.byte(n - 2))
+    let c3 = ascii_lower(name.byte(n - 1))
+    (c1 == 99u8 && c2 == 98u8 && c3 == 122u8) || (c1 == 122u8 && c2 == 105u8 && c3 == 112u8)
+}
+
+fn strip_cbz_ext(name: str) -> str {
+    let n = name.len()
+    if is_cbz_name(name) {
+        return name[0..n - 4].clone()
+    }
+    name.clone()
+}
+
+fn load_existing_chapters(mut ldb: LibraryDb, folder_id: i64) -> Map<str, ExistingChapter> needs { std.sys.Fs } fails { bsqlite.Error } {
+    let rows = ldb.db.query_params(
+        "SELECT c.id, c.series_id, c.path, c.mtime, c.size_bytes FROM chapters c JOIN series s ON s.id = c.series_id WHERE s.folder_id = ?1",
+        [.Int(folder_id)],
+    )?
+    let out: Map<str, ExistingChapter> = Map.new()
+    let i: u64 = 0
+    while i < rows.len() {
+        let .Some(id_v) = rows.cell(i, 0) else { i += 1; continue }
+        let .Some(sid_v) = rows.cell(i, 1) else { i += 1; continue }
+        let .Some(path_v) = rows.cell(i, 2) else { i += 1; continue }
+        let .Some(mt_v) = rows.cell(i, 3) else { i += 1; continue }
+        let .Some(sz_v) = rows.cell(i, 4) else { i += 1; continue }
+        out.insert(
+            val_as_str(path_v),
+            ExistingChapter {
+                id: val_as_i64(id_v),
+                series_id: val_as_i64(sid_v),
+                mtime: val_as_i64(mt_v),
+                size_bytes: val_as_i64(sz_v),
+            },
+        )
+        i += 1
+    }
+    out
+}
+
+fn load_existing_series_paths(mut ldb: LibraryDb, folder_id: i64) -> Map<str, i64> needs { std.sys.Fs } fails { bsqlite.Error } {
+    let rows = ldb.db.query_params(
+        "SELECT id, path FROM series WHERE folder_id = ?1",
+        [.Int(folder_id)],
+    )?
+    let out: Map<str, i64> = Map.new()
+    let i: u64 = 0
+    while i < rows.len() {
+        let .Some(id_v) = rows.cell(i, 0) else { i += 1; continue }
+        let .Some(path_v) = rows.cell(i, 1) else { i += 1; continue }
+        out.insert(val_as_str(path_v), val_as_i64(id_v))
+        i += 1
+    }
+    out
+}
+
+fn dir_aggregate_stat(dir_path: str, entries: [std.sys.DirEntry]) -> (i64, i64) needs { std.sys.Fs } {
+    let max_mt: i64 = 0
+    let total_sz: i64 = 0
+    for ent in entries {
+        if ent.kind == .Dir || ent.hidden || ent.name.starts_with(".") { continue }
+        let sup = classify_image_ext(ent.name)
+        if sup == .Ignored && !is_comic_info_name(ent.name) { continue }
+        let full = std.path.join(dir_path, ent.name)
+        let st = std.sys.Fs.stat(full) catch { _ => continue }
+        let mt = st.modified.ns / 1_000_000
+        if mt > max_mt { max_mt = mt }
+        total_sz += st.len.to_i64()
+    }
+    (max_mt, total_sz)
+}
+
+fn ingest_cbz_chapter(
+    mut ldb: LibraryDb,
+    folder_id: i64,
+    series_path: str,
+    series_title: str,
+    cbz_path: str,
+    cbz_name: str,
+    mtime: i64,
+    size_bytes: i64,
+    now_ms: i64,
+    mut existing: Map<str, ExistingChapter>,
+    mut known_series: Map<str, i64>,
+    mut seen_chapters: Set<str>,
+    mut touched_series: Set<i64>,
+    mut report: ScanReport,
+) needs { std.sys.Fs } fails { bsqlite.Error } {
+    let _ = seen_chapters.insert(cbz_path.clone())
+    if existing.get_view(cbz_path) is .Some(prev) {
+        if prev.mtime == mtime && prev.size_bytes == size_bytes {
+            report.stats.unchanged_chapters += 1
+            return
+        }
+    }
+
+    let raw = std.sys.Fs.read(cbz_path) catch { _ => {
+        report.stats.errors += 1
+        report.warnings.push(ScanWarning {
+            kind: .IoFailure,
+            path: cbz_path.clone(),
+            message: "Unable to read archive",
+        })
+        return
+    } }
+    let archive = zip.Archive.from_bytes_with(raw.view_of(), zip.Options.default()) catch { _ => {
+        report.stats.errors += 1
+        report.warnings.push(ScanWarning {
+            kind: .CorruptArchive,
+            path: cbz_path.clone(),
+            message: "Corrupt or unsupported archive",
+        })
+        return
+    } }
+
+    let entries = archive.entries()
+    let pages: Vec<PageEntry> = Vec.with_capacity(entries.len())
+    let unsupported_count: u64 = 0
+    let i: u64 = 0
+    while i < entries.len() {
+        let ent = entries[i]
+        if !is_ignored_archive_entry(ent.path) {
+            let sup = classify_image_ext(ent.path)
+            if sup != .Ignored {
+                if sup == .UnsupportedCodec { unsupported_count += 1 }
+                pages.push(PageEntry {
+                    name: ent.path.clone(),
+                    index: 0,
+                    support: sup,
+                    zip_index: i,
+                })
+            }
+        }
+        i += 1
+    }
+    sort_and_index_pages(mut pages)
+    if unsupported_count > 0 {
+        report.stats.unsupported_files += unsupported_count
+        report.warnings.push(ScanWarning {
+            kind: .UnsupportedCodec,
+            path: cbz_path.clone(),
+            message: "Contains AVIF/JPEG-XL pages that cannot be decoded yet",
+        })
+    }
+
+    let ci = ComicInfo.empty()
+    if find_comic_info_in_archive(archive) is .Some(ci_idx) {
+        let ci_bytes = archive.bytes_at(ci_idx, zip.Options.default()) catch { _ => [] }
+        if ci_bytes.len() > 0 {
+            ci = parse_comic_info(ci_bytes.view_of())
+        }
+    }
+
+    let final_series_title = if !ci.series.is_empty() { ci.series.clone() } else { series_title.clone() }
+    let cover_entry: Option<str> = .None
+    for p in pages.view_of() {
+        if p.support == .Supported {
+            cover_entry = .Some(p.name.clone())
+            break
+        }
+    }
+    let read_mode: Option<str> = match ci.manga_rtl {
+        .Some(true) => .Some("rtl"),
+        .Some(false) => .Some("ltr"),
+        .None => .None,
+    }
+    let author: Option<str> = if ci.author.is_empty() { .None } else { .Some(ci.author.clone()) }
+    let summary: Option<str> = if ci.summary.is_empty() { .None } else { .Some(ci.summary.clone()) }
+
+    let is_new_series = !known_series.contains(series_path)
+    let sid = ldb.upsert_series(SeriesUpsert {
+        folder_id,
+        path: series_path.clone(),
+        title: final_series_title.clone(),
+        sort_title: ascii_lower_copy(final_series_title),
+        author,
+        summary,
+        read_mode,
+        cover_source: .Some(cbz_path.clone()),
+        cover_entry,
+        added_at: now_ms,
+    })?
+    if is_new_series {
+        known_series.insert(series_path.clone(), sid)
+        report.stats.added_series += 1
+    }
+    if ci.tags.len() > 0 {
+        ldb.set_series_tags(sid, ci.tags.view_of())?
+    }
+
+    let ch_title = if !ci.title.is_empty() { ci.title.clone() } else { strip_cbz_ext(cbz_name) }
+    let ch_num: Option<f64> = match ci.number {
+        .Some(n) => .Some(n),
+        .None => parse_chapter_num(cbz_name),
+    }
+    let vol_num: Option<f64> = match ci.volume {
+        .Some(v) => .Some(v),
+        .None => parse_volume_num(cbz_name),
+    }
+    let was_existing = existing.contains(cbz_path)
+    let _ = ldb.upsert_chapter(ChapterUpsert {
+        series_id: sid,
+        path: cbz_path.clone(),
+        title: ch_title,
+        chapter_num: ch_num,
+        volume_num: vol_num,
+        kind: "cbz",
+        page_count: pages.len().to_i64(),
+        mtime,
+        size_bytes,
+    })?
+    if was_existing {
+        report.stats.updated_chapters += 1
+    } else {
+        report.stats.added_chapters += 1
+    }
+    let _ = touched_series.insert(sid)
+}
+
+fn ingest_dir_chapter(
+    mut ldb: LibraryDb,
+    folder_id: i64,
+    series_path: str,
+    series_title: str,
+    ch_dir_path: str,
+    ch_name: str,
+    entries: [std.sys.DirEntry],
+    now_ms: i64,
+    mut existing: Map<str, ExistingChapter>,
+    mut known_series: Map<str, i64>,
+    mut seen_chapters: Set<str>,
+    mut touched_series: Set<i64>,
+    mut report: ScanReport,
+) needs { std.sys.Fs } fails { bsqlite.Error } {
+    let (mtime, size_bytes) = dir_aggregate_stat(ch_dir_path, entries)
+    let _ = seen_chapters.insert(ch_dir_path.clone())
+    if existing.get_view(ch_dir_path) is .Some(prev) {
+        if prev.mtime == mtime && prev.size_bytes == size_bytes {
+            report.stats.unchanged_chapters += 1
+            return
+        }
+    }
+
+    let pages: Vec<PageEntry> = Vec.with_capacity(entries.len())
+    let unsupported_count: u64 = 0
+    let ci_file: Option<str> = .None
+    for ent in entries {
+        if ent.kind == .Dir || ent.hidden || ent.name.starts_with(".") { continue }
+        if is_comic_info_name(ent.name) {
+            ci_file = .Some(std.path.join(ch_dir_path, ent.name))
+            continue
+        }
+        let sup = classify_image_ext(ent.name)
+        if sup != .Ignored {
+            if sup == .UnsupportedCodec { unsupported_count += 1 }
+            pages.push(PageEntry {
+                name: ent.name.clone(),
+                index: 0,
+                support: sup,
+                zip_index: 0,
+            })
+        }
+    }
+    if pages.is_empty() { return }
+    sort_and_index_pages(mut pages)
+
+    if unsupported_count > 0 {
+        report.stats.unsupported_files += unsupported_count
+        report.warnings.push(ScanWarning {
+            kind: .UnsupportedCodec,
+            path: ch_dir_path.clone(),
+            message: "Contains AVIF/JPEG-XL pages that cannot be decoded yet",
+        })
+    }
+
+    let ci = ComicInfo.empty()
+    if ci_file is .Some(cp) {
+        let raw_ci = std.sys.Fs.read(cp) catch { _ => [] }
+        if raw_ci.len() > 0 {
+            ci = parse_comic_info(raw_ci.view_of())
+        }
+    }
+
+    let final_series_title = if !ci.series.is_empty() { ci.series.clone() } else { series_title.clone() }
+    let cover_source: Option<str> = .None
+    for p in pages.view_of() {
+        if p.support == .Supported {
+            cover_source = .Some(std.path.join(ch_dir_path, p.name))
+            break
+        }
+    }
+    let read_mode: Option<str> = match ci.manga_rtl {
+        .Some(true) => .Some("rtl"),
+        .Some(false) => .Some("ltr"),
+        .None => .None,
+    }
+    let author: Option<str> = if ci.author.is_empty() { .None } else { .Some(ci.author.clone()) }
+    let summary: Option<str> = if ci.summary.is_empty() { .None } else { .Some(ci.summary.clone()) }
+
+    let is_new_series = !known_series.contains(series_path)
+    let sid = ldb.upsert_series(SeriesUpsert {
+        folder_id,
+        path: series_path.clone(),
+        title: final_series_title.clone(),
+        sort_title: ascii_lower_copy(final_series_title),
+        author,
+        summary,
+        read_mode,
+        cover_source,
+        cover_entry: .None,
+        added_at: now_ms,
+    })?
+    if is_new_series {
+        known_series.insert(series_path.clone(), sid)
+        report.stats.added_series += 1
+    }
+    if ci.tags.len() > 0 {
+        ldb.set_series_tags(sid, ci.tags.view_of())?
+    }
+
+    let ch_title = if !ci.title.is_empty() { ci.title.clone() } else { ch_name.clone() }
+    let ch_num: Option<f64> = match ci.number {
+        .Some(n) => .Some(n),
+        .None => parse_chapter_num(ch_name),
+    }
+    let vol_num: Option<f64> = match ci.volume {
+        .Some(v) => .Some(v),
+        .None => parse_volume_num(ch_name),
+    }
+    let was_existing = existing.contains(ch_dir_path)
+    let _ = ldb.upsert_chapter(ChapterUpsert {
+        series_id: sid,
+        path: ch_dir_path.clone(),
+        title: ch_title,
+        chapter_num: ch_num,
+        volume_num: vol_num,
+        kind: "dir",
+        page_count: pages.len().to_i64(),
+        mtime,
+        size_bytes,
+    })?
+    if was_existing {
+        report.stats.updated_chapters += 1
+    } else {
+        report.stats.added_chapters += 1
+    }
+    let _ = touched_series.insert(sid)
+}
+
+fn dir_has_images(entries: [std.sys.DirEntry]) -> bool {
+    for ent in entries {
+        if ent.kind == .Dir || ent.hidden || ent.name.starts_with(".") { continue }
+        if classify_image_ext(ent.name) != .Ignored {
+            return true
+        }
+    }
+    false
+}
+
+/// Incrementally scans a registered library folder into `LibraryDb`.
+/// Diffs chapters by `(mtime, size_bytes)` to skip unchanged CBZ archives and image dirs,
+/// and removes deleted chapters/empty series cleanly inside `folder_id`.
+pub fn scan_folder(mut ldb: LibraryDb, folder_id: i64, folder_path: str, now_ms: i64) -> ScanReport needs { std.sys.Fs } fails { bsqlite.Error } {
+    let report = ScanReport {
+        stats: ScanStats.zero(),
+        warnings: [],
+    }
+    let existing = load_existing_chapters(mut ldb, folder_id)?
+    let known_series = load_existing_series_paths(mut ldb, folder_id)?
+    let seen_chapters: Set<str> = Set.new()
+    let touched_series: Set<i64> = Set.new()
+
+    let top_entries = std.sys.Fs.list(folder_path) catch { _ => {
+        report.stats.errors += 1
+        report.warnings.push(ScanWarning {
+            kind: .IoFailure,
+            path: folder_path.clone(),
+            message: "Unable to list library folder",
+        })
+        return report
+    } }
+
+    for ent in top_entries {
+        if ent.hidden || ent.name.starts_with(".") { continue }
+        let full = std.path.join(folder_path, ent.name)
+        if ent.kind == .Dir {
+            let sub = std.sys.Fs.list(full) catch { _ => {
+                report.stats.errors += 1
+                report.warnings.push(ScanWarning {
+                    kind: .IoFailure,
+                    path: full,
+                    message: "Unable to list series folder",
+                })
+                continue
+            } }
+            if dir_has_images(sub.view_of()) {
+                // Single-folder series containing images directly.
+                ingest_dir_chapter(
+                    mut ldb, folder_id, full, ent.name, full, ent.name,
+                    sub.view_of(), now_ms, mut existing, mut known_series,
+                    mut seen_chapters, mut touched_series, mut report,
+                )?
+            } else {
+                // Grouped series folder containing chapter subdirs and/or CBZ archives.
+                for child in sub {
+                    if child.hidden || child.name.starts_with(".") { continue }
+                    let child_full = std.path.join(full, child.name)
+                    if child.kind == .Dir {
+                        let ch_entries = std.sys.Fs.list(child_full) catch { _ => continue }
+                        ingest_dir_chapter(
+                            mut ldb, folder_id, full, ent.name, child_full, child.name,
+                            ch_entries.view_of(), now_ms, mut existing, mut known_series,
+                            mut seen_chapters, mut touched_series, mut report,
+                        )?
+                    } else if is_cbz_name(child.name) {
+                        let st = std.sys.Fs.stat(child_full) catch { _ => continue }
+                        let mt = st.modified.ns / 1_000_000
+                        ingest_cbz_chapter(
+                            mut ldb, folder_id, full, ent.name, child_full, child.name,
+                            mt, st.len.to_i64(), now_ms, mut existing, mut known_series,
+                            mut seen_chapters, mut touched_series, mut report,
+                        )?
+                    }
+                }
+            }
+        } else if is_cbz_name(ent.name) {
+            // Standalone CBZ directly in the library root -> its own 1-chapter series.
+            let st = std.sys.Fs.stat(full) catch { _ => continue }
+            let mt = st.modified.ns / 1_000_000
+            let title = strip_cbz_ext(ent.name)
+            ingest_cbz_chapter(
+                mut ldb, folder_id, full, title, full, ent.name,
+                mt, st.len.to_i64(), now_ms, mut existing, mut known_series,
+                mut seen_chapters, mut touched_series, mut report,
+            )?
+        }
+    }
+
+    // Remove deleted chapters that were not seen in this scan.
+    let old_keys = existing.keys_view()
+    for path in old_keys {
+        if !seen_chapters.contains(path) {
+            if existing.get_view(path) is .Some(prev) {
+                let _ = ldb.db.exec_params("DELETE FROM chapters WHERE id = ?1", [.Int(prev.id)])?
+                let _ = touched_series.insert(prev.series_id)
+                report.stats.removed_chapters += 1
+            }
+        }
+    }
+
+    // Recompute counts for touched series and drop series left with 0 chapters.
+    for sid in touched_series.items_view() {
+        let cnt_rows = ldb.db.query_params("SELECT COUNT(*) FROM chapters WHERE series_id = ?1", [.Int(sid)])?
+        let c: i64 = match cnt_rows.cell(0, 0) {
+            .Some(v) => val_as_i64(v),
+            .None => 0,
+        }
+        if c == 0 {
+            let _ = ldb.db.exec_params("DELETE FROM series WHERE id = ?1", [.Int(sid)])?
+        } else {
+            ldb.recompute_series_counts(sid)?
+        }
+    }
+
+    ldb.set_folder_last_scan(folder_id, now_ms)?
+    report
+}

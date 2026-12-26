@@ -1,0 +1,44 @@
+namespace shiro
+
+test "natural_cmp handles ASCII case, leading zeros, and multi-digit runs" {
+    assert natural_cmp("ch2", "ch10") == .Less
+    assert natural_cmp("ch10", "ch2") == .Greater
+    assert natural_cmp("Vol 01", "Vol 1") == .Equal
+    assert natural_cmp("chapter 003", "CHAPTER 3") == .Equal
+    assert natural_cmp("a", "b") == .Less
+    assert natural_cmp("abc", "abc") == .Equal
+    assert natural_cmp("abc", "abcd") == .Less
+    assert natural_cmp("page_009.png", "page_010.png") == .Less
+}
+
+test "natural_cmp handles CJK filenames and decimal chapters" {
+    assert natural_cmp("第2話", "第10話") == .Less
+    assert natural_cmp("第01話", "第1話") == .Equal
+    assert natural_cmp("第100話", "第20話") == .Greater
+    assert natural_cmp("Ch 12.5", "Ch 12.10") == .Less
+    assert natural_cmp("Ch 12.5", "Ch 13") == .Less
+    assert natural_cmp("Ch 12", "Ch 12 Extra") == .Less
+}
+
+test "natural_cmp avoids overflow on huge digit strings" {
+    let a = "999999999999999999999999999999"
+    let b = "1000000000000000000000000000000"
+    assert natural_cmp(a, b) == .Less
+    assert natural_cmp(b, a) == .Greater
+    assert natural_cmp("00000000000000000000000000001", "1") == .Equal
+}
+
+test "parse_volume_num and parse_chapter_num extract Latin, CJK, and decimal values" {
+    assert parse_volume_num("Berserk Vol. 01.cbz") == .Some(1.0)
+    assert parse_volume_num("Series v12.cbz") == .Some(12.0)
+    assert parse_volume_num("ワンピース 第05巻.cbz") == .Some(5.0)
+    assert parse_volume_num("One Shot Extra.cbz") == .None
+
+    assert parse_chapter_num("Series Ch. 12.5.cbz") == .Some(12.5)
+    assert parse_chapter_num("Series Vol 02 Ch 014.cbz") == .Some(14.0)
+    assert parse_chapter_num("第2話 始まり.cbz") == .Some(2.0)
+    assert parse_chapter_num("第10話.cbz") == .Some(10.0)
+    assert parse_chapter_num("Series 007.cbz") == .Some(7.0)
+    assert parse_chapter_num("Series Vol. 01.cbz") == .None
+    assert parse_chapter_num("Extra Bonus.cbz") == .None
+}

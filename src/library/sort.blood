@@ -1,0 +1,306 @@
+namespace shiro
+
+@inline
+fn ascii_lower(b: u8) -> u8 {
+    if b >= 65 && b <= 90 { b + 32 } else { b }
+}
+
+@inline
+fn is_ascii_digit(b: u8) -> bool {
+    b >= 48 && b <= 57
+}
+
+@inline
+fn is_ascii_alpha(b: u8) -> bool {
+    (b >= 65 && b <= 90) || (b >= 97 && b <= 122)
+}
+
+@inline
+fn is_ident_char(b: u8) -> bool {
+    is_ascii_alpha(b) || is_ascii_digit(b)
+}
+
+/// Natural numeric + Unicode/CJK collation comparator.
+/// Compares ASCII case-insensitively, treats contiguous ASCII digit runs
+/// numerically without overflow (so `"ch2" < "ch10"`, `"Vol 01" == "Vol 1"`,
+/// and `"第2話" < "第10話"`), and preserves UTF-8 code-point order.
+@budget(max_heap_allocs: 0)
+pub fn natural_cmp(a: str, b: str) -> Ordering {
+    let alen = a.len()
+    let blen = b.len()
+    let i: u64 = 0
+    let j: u64 = 0
+    while i < alen && j < blen {
+        let ca = a.byte(i)
+        let cb = b.byte(j)
+        if is_ascii_digit(ca) && is_ascii_digit(cb) {
+            // Skip leading zeros in both digit runs.
+            let az = i
+            while az < alen && a.byte(az) == 48 { az += 1 }
+            let bz = j
+            while bz < blen && b.byte(bz) == 48 { bz += 1 }
+
+            let ae = az
+            while ae < alen && is_ascii_digit(a.byte(ae)) { ae += 1 }
+            let be = bz
+            while be < blen && is_ascii_digit(b.byte(be)) { be += 1 }
+
+            let adig = ae - az
+            let bdig = be - bz
+            if adig < bdig { return .Less }
+            if adig > bdig { return .Greater }
+
+            // Same count of significant digits: compare digit-by-digit.
+            let k: u64 = 0
+            while k < adig {
+                let da = a.byte(az + k)
+                let db = b.byte(bz + k)
+                if da < db { return .Less }
+                if da > db { return .Greater }
+                k += 1
+            }
+
+            // Numerically equal (e.g. "01" == "1"): keep scanning.
+            i = ae
+            j = be
+        } else {
+            let la = ascii_lower(ca)
+            let lb = ascii_lower(cb)
+            if la < lb { return .Less }
+            if la > lb { return .Greater }
+            i += 1
+            j += 1
+        }
+    }
+    if i < alen { return .Greater }
+    if j < blen { return .Less }
+    .Equal
+}
+
+/// Returns index where file extension begins (excluding `.`) or `name.len()` if none.
+@budget(max_heap_allocs: 0)
+fn stem_end(name: str) -> u64 {
+    let n = name.len()
+    let i = n
+    while i > 0 {
+        i -= 1
+        let c = name.byte(i)
+        if c == 47 || c == 92 {
+            // Hit a path separator before any dot.
+            return n
+        }
+        if c == 46 {
+            // Ignore leading dot (e.g. ".hidden") and very long non-extension suffixes.
+            let ext_len = n - (i + 1)
+            if i == 0 || ext_len == 0 || ext_len > 5 {
+                return n
+            }
+            return i
+        }
+    }
+    n
+}
+
+@budget(max_heap_allocs: 0)
+fn base_start(name: str) -> u64 {
+    let n = name.len()
+    let i = n
+    while i > 0 {
+        i -= 1
+        let c = name.byte(i)
+        if c == 47 || c == 92 {
+            return i + 1
+        }
+    }
+    0
+}
+
+@budget(max_heap_allocs: 0)
+fn matches_ascii_ci(s: str, at: u64, end: u64, needle: str) -> bool {
+    let nlen = needle.len()
+    if at + nlen > end { return false }
+    let k: u64 = 0
+    while k < nlen {
+        if ascii_lower(s.byte(at + k)) != ascii_lower(needle.byte(k)) {
+            return false
+        }
+        k += 1
+    }
+    true
+}
+
+@budget(max_heap_allocs: 0)
+fn matches_bytes_at(s: str, at: u64, end: u64, needle: str) -> bool {
+    let nlen = needle.len()
+    if at + nlen > end { return false }
+    let k: u64 = 0
+    while k < nlen {
+        if s.byte(at + k) != needle.byte(k) {
+            return false
+        }
+        k += 1
+    }
+    true
+}
+
+/// Skips spaces, `_`, `-`, `.`, `:`, `#` separators after a label like `vol` or `ch`.
+@budget(max_heap_allocs: 0)
+fn skip_num_sep(s: str, from: u64, end: u64) -> u64 {
+    let p = from
+    while p < end {
+        let c = s.byte(p)
+        if c == 32 || c == 95 || c == 45 || c == 46 || c == 58 || c == 35 || c == 9 {
+            p += 1
+        } else {
+            break
+        }
+    }
+    p
+}
+
+/// Parses an unsigned decimal integer or float starting at `from`.
+/// Returns `(value, end_index)` or `.None` if no digit starts at `from`.
+@budget(max_heap_allocs: 0)
+fn parse_num_at(s: str, from: u64, end: u64) -> Option<(f64, u64)> {
+    if from >= end || !is_ascii_digit(s.byte(from)) {
+        return .None
+    }
+    let p = from
+    let int_part: f64 = 0.0
+    while p < end && is_ascii_digit(s.byte(p)) {
+        int_part = int_part * 10.0 + (s.byte(p) - 48).to_f64()
+        p += 1
+    }
+    let val = int_part
+    if p + 1 < end && s.byte(p) == 46 && is_ascii_digit(s.byte(p + 1)) {
+        p += 1
+        let frac: f64 = 0.0
+        let scale: f64 = 0.1
+        while p < end && is_ascii_digit(s.byte(p)) {
+            frac = frac + (s.byte(p) - 48).to_f64() * scale
+            scale = scale * 0.1
+            p += 1
+        }
+        val = int_part + frac
+    }
+    .Some((val, p))
+}
+
+/// Checks if a number ending at `num_end` is immediately followed by a CJK suffix (e.g. `巻`, `話`, `章`).
+@budget(max_heap_allocs: 0)
+fn ends_with_suffix(s: str, num_end: u64, end: u64, suffix: str) -> bool {
+    let p = num_end
+    while p < end && s.byte(p) == 32 { p += 1 }
+    matches_bytes_at(s, p, end, suffix)
+}
+
+/// Checks if a number starting at `num_start` is immediately preceded by a CJK/ASCII keyword.
+@budget(max_heap_allocs: 0)
+fn find_labeled_number(s: str, start: u64, end: u64, labels: [str]) -> Option<(f64, u64, u64)> {
+    let i = start
+    while i < end {
+        let prev_ok = if i == start { true } else { !is_ident_char(s.byte(i - 1)) }
+        if prev_ok {
+            let li: u64 = 0
+            while li < labels.len() {
+                let lbl = labels[li]
+                if matches_ascii_ci(s, i, end, lbl) {
+                    let after = i + lbl.len()
+                    let p = skip_num_sep(s, after, end)
+                    // Require separator or digit right after the label so words like "cover" don't match "c".
+                    let sep_ok = p > after || (p < end && is_ascii_digit(s.byte(p)))
+                    if sep_ok {
+                        if parse_num_at(s, p, end) is .Some((val, num_end)) {
+                            return .Some((val, i, num_end))
+                        }
+                    }
+                }
+                li += 1
+            }
+        }
+        i += 1
+    }
+    .None
+}
+
+/// Finds a number followed by a CJK unit suffix (`巻`, `話`, `章`, etc.).
+@budget(max_heap_allocs: 0)
+fn find_suffixed_number(s: str, start: u64, end: u64, suffixes: [str]) -> Option<(f64, u64, u64)> {
+    let i = start
+    while i < end {
+        if is_ascii_digit(s.byte(i)) {
+            if parse_num_at(s, i, end) is .Some((val, num_end)) {
+                let si: u64 = 0
+                while si < suffixes.len() {
+                    let suf = suffixes[si]
+                    if ends_with_suffix(s, num_end, end, suf) {
+                        return .Some((val, i, num_end + suf.len()))
+                    }
+                    si += 1
+                }
+                i = num_end
+                continue
+            }
+        }
+        i += 1
+    }
+    .None
+}
+
+/// Extracts a volume number from a filename or title (e.g. `"Vol. 01"`, `"v2"`, `"第03巻"`).
+@budget(max_heap_allocs: 0)
+pub fn parse_volume_num(name: str) -> Option<f64> {
+    let start = base_start(name)
+    let end = stem_end(name)
+    if find_labeled_number(name, start, end, ["volume", "vol", "v"]) is .Some((val, _s, _e)) {
+        return .Some(val)
+    }
+    if find_suffixed_number(name, start, end, ["巻", "권", "卷"]) is .Some((val, _s, _e)) {
+        return .Some(val)
+    }
+    .None
+}
+
+/// Extracts a chapter number from a filename or title (e.g. `"Ch. 12.5"`, `"c04"`, `"第10話"`).
+/// Falls back to the last standalone numeric token outside any `vol` span.
+@budget(max_heap_allocs: 0)
+pub fn parse_chapter_num(name: str) -> Option<f64> {
+    let start = base_start(name)
+    let end = stem_end(name)
+    if find_labeled_number(name, start, end, ["chapter", "chap", "ch", "c", "#"]) is .Some((val, _s, _e)) {
+        return .Some(val)
+    }
+    if find_suffixed_number(name, start, end, ["話", "话", "章", "화"]) is .Some((val, _s, _e)) {
+        return .Some(val)
+    }
+
+    // Determine optional volume span to avoid mistaking `Vol 01` for chapter 1.
+    let vol_s: u64 = end
+    let vol_e: u64 = end
+    if find_labeled_number(name, start, end, ["volume", "vol", "v"]) is .Some((_v, vs, ve)) {
+        vol_s = vs
+        vol_e = ve
+    } else if find_suffixed_number(name, start, end, ["巻", "권", "卷"]) is .Some((_v, vs, ve)) {
+        vol_s = vs
+        vol_e = ve
+    }
+
+    // Fallback: last standalone numeric token outside the volume span.
+    let last: Option<f64> = .None
+    let i = start
+    while i < end {
+        if i >= vol_s && i < vol_e {
+            i = vol_e
+            continue
+        }
+        if is_ascii_digit(name.byte(i)) {
+            if parse_num_at(name, i, end) is .Some((val, num_end)) {
+                last = .Some(val)
+                i = num_end
+                continue
+            }
+        }
+        i += 1
+    }
+    last
+}
