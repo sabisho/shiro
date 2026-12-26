@@ -1,0 +1,78 @@
+namespace shiro
+
+@budget(max_heap_allocs: 0)
+fn run_plan_window_warm(p: PrefetchPlanner, mut out: Vec<PrefetchJob>) {
+    p.plan_window(mut out)
+}
+
+test "PrefetchPlanner single and spread priority order and bounds clamping" {
+    let p = PrefetchPlanner.new(20u64, .Spread)
+    let out: Vec<PrefetchJob> = Vec.with_capacity(8u64)
+
+    // Middle page: [10, 11, 12, 9, 13, 8]
+    let g1 = p.jump_to(10u64)
+    p.plan_window(mut out)
+    assert out.len() == 6
+    assert out[0] == PrefetchJob { gen: g1, page_idx: 10u64, priority: 0u8 }
+    assert out[1] == PrefetchJob { gen: g1, page_idx: 11u64, priority: 1u8 }
+    assert out[2] == PrefetchJob { gen: g1, page_idx: 12u64, priority: 2u8 }
+    assert out[3] == PrefetchJob { gen: g1, page_idx: 9u64, priority: 3u8 }
+    assert out[4] == PrefetchJob { gen: g1, page_idx: 13u64, priority: 4u8 }
+    assert out[5] == PrefetchJob { gen: g1, page_idx: 8u64, priority: 5u8 }
+
+    // Page 0: no underflow -> [0, 1, 2, 3]
+    let g2 = p.jump_to(0u64)
+    assert !p.is_current(g1)
+    assert p.is_current(g2)
+    p.plan_window(mut out)
+    assert out.len() == 4
+    assert out[0].page_idx == 0u64
+    assert out[1].page_idx == 1u64
+    assert out[2].page_idx == 2u64
+    assert out[3].page_idx == 3u64
+
+    // Last page: clamped & no overflow -> [19, 18, 17]
+    let g3 = p.jump_to(99u64)
+    assert p.active_page == 19u64
+    assert !p.is_current(g2)
+    assert p.is_current(g3)
+    run_plan_window_warm(p, mut out)
+    assert out.len() == 3
+    assert out[0].page_idx == 19u64
+    assert out[1].page_idx == 18u64
+    assert out[2].page_idx == 17u64
+}
+
+test "PrefetchPlanner webtoon window prioritizes 3 ahead and 1 behind" {
+    let p = PrefetchPlanner.new(10u64, .Webtoon)
+    let out: Vec<PrefetchJob> = Vec.with_capacity(8u64)
+
+    let g = p.jump_to(4u64)
+    p.plan_window(mut out)
+    assert out.len() == 5
+    assert out[0] == PrefetchJob { gen: g, page_idx: 4u64, priority: 0u8 }
+    assert out[1] == PrefetchJob { gen: g, page_idx: 5u64, priority: 1u8 }
+    assert out[2] == PrefetchJob { gen: g, page_idx: 6u64, priority: 2u8 }
+    assert out[3] == PrefetchJob { gen: g, page_idx: 7u64, priority: 3u8 }
+    assert out[4] == PrefetchJob { gen: g, page_idx: 3u64, priority: 4u8 }
+}
+
+test "PrefetchPlanner handles empty and single-page chapters without duplicates" {
+    let empty = PrefetchPlanner.new(0u64, .Single)
+    let out: Vec<PrefetchJob> = Vec.with_capacity(8u64)
+    empty.plan_window(mut out)
+    assert out.len() == 0
+
+    let one = PrefetchPlanner.new(1u64, .Spread)
+    one.plan_window(mut out)
+    assert out.len() == 1
+    assert out[0].page_idx == 0u64
+
+    // Warm buffer reuse resets previous entries cleanly.
+    let two = PrefetchPlanner.new(2u64, .Single)
+    let g = two.jump_to(1u64)
+    two.plan_window(mut out)
+    assert out.len() == 2
+    assert out[0] == PrefetchJob { gen: g, page_idx: 1u64, priority: 0u8 }
+    assert out[1] == PrefetchJob { gen: g, page_idx: 0u64, priority: 3u8 }
+}

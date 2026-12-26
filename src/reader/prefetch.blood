@@ -1,0 +1,108 @@
+namespace shiro
+
+/// One scheduled decode/upload job tagged with a generation counter (24 bytes, `Copy`).
+@derive(Copy, Eq, Show)
+pub struct PrefetchJob {
+    pub gen: u64,
+    pub page_idx: u64,
+    pub priority: u8,
+}
+
+/// Tracks the active reader page and monotonic generation counter so stale decode
+/// jobs abort cleanly after rapid page turns or scrubber jumps (32 bytes, `Copy`).
+@derive(Copy, Eq, Show)
+pub struct PrefetchPlanner {
+    pub gen: u64,
+    pub active_page: u64,
+    pub page_count: u64,
+    pub mode: ReadMode,
+}
+
+/// Creates a new planner starting at page 0 with generation 1.
+@budget(max_heap_allocs: 0)
+pub fn PrefetchPlanner.new(page_count: u64, mode: ReadMode) -> PrefetchPlanner {
+    PrefetchPlanner {
+        gen: 1u64,
+        active_page: 0u64,
+        page_count,
+        mode,
+    }
+}
+
+/// Moves the active page (clamped to `0..page_count`) and increments `gen`
+/// so all previously queued jobs become stale. Returns the new generation.
+@budget(max_heap_allocs: 0)
+pub fn PrefetchPlanner.jump_to(mut p: PrefetchPlanner, page_idx: u64) -> u64 {
+    let clamped = if p.page_count == 0u64 {
+        0u64
+    } else if page_idx >= p.page_count {
+        p.page_count - 1u64
+    } else {
+        page_idx
+    }
+    p.active_page = clamped
+    p.gen += 1u64
+    p.gen
+}
+
+/// Returns `true` if `job_gen` matches the planner's current generation.
+@budget(max_heap_allocs: 0)
+pub fn PrefetchPlanner.is_current(p: PrefetchPlanner, job_gen: u64) -> bool {
+    job_gen == p.gen
+}
+
+fn push_unique_prefetch(mut out: Vec<PrefetchJob>, gen: u64, page_idx: u64, priority: u8) {
+    let i: u64 = 0u64
+    while i < out.len() {
+        if out[i].page_idx == page_idx {
+            return
+        }
+        i += 1u64
+    }
+    out.push(PrefetchJob { gen, page_idx, priority })
+}
+
+fn push_ahead(mut out: Vec<PrefetchJob>, gen: u64, active: u64, delta: u64, page_count: u64, priority: u8) {
+    if delta <= (page_count - 1u64) - active {
+        push_unique_prefetch(mut out, gen, active + delta, priority)
+    }
+}
+
+fn push_behind(mut out: Vec<PrefetchJob>, gen: u64, active: u64, delta: u64, priority: u8) {
+    if active >= delta {
+        push_unique_prefetch(mut out, gen, active - delta, priority)
+    }
+}
+
+/// Populates `out` with the prioritized decode window around `p.active_page`.
+/// Reuses `out` via `out.clear()` (zero heap allocations when `out` has capacity >= 6).
+/// - Single/Spread: `[i, i+1, i+2, i-1, i+3, i-2]`
+/// - Webtoon: `[i, i+1, i+2, i+3, i-1]`
+pub fn PrefetchPlanner.plan_window(p: PrefetchPlanner, mut out: Vec<PrefetchJob>) {
+    out.clear()
+    if p.page_count == 0u64 {
+        return
+    }
+    let active = if p.active_page >= p.page_count {
+        p.page_count - 1u64
+    } else {
+        p.active_page
+    }
+    match p.mode {
+        .Single | .Spread => {
+            push_unique_prefetch(mut out, p.gen, active, 0u8)
+            push_ahead(mut out, p.gen, active, 1u64, p.page_count, 1u8)
+            push_ahead(mut out, p.gen, active, 2u64, p.page_count, 2u8)
+            push_behind(mut out, p.gen, active, 1u64, 3u8)
+            push_ahead(mut out, p.gen, active, 3u64, p.page_count, 4u8)
+            push_behind(mut out, p.gen, active, 2u64, 5u8)
+        }
+        .Webtoon => {
+            push_unique_prefetch(mut out, p.gen, active, 0u8)
+            push_ahead(mut out, p.gen, active, 1u64, p.page_count, 1u8)
+            push_ahead(mut out, p.gen, active, 2u64, p.page_count, 2u8)
+            push_ahead(mut out, p.gen, active, 3u64, p.page_count, 3u8)
+            push_behind(mut out, p.gen, active, 1u64, 4u8)
+        }
+    }
+}
