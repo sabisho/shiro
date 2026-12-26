@@ -1,0 +1,117 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-27T02:55:00+05:30",
+  "title": "Design System: shiro",
+  "extensions": {
+    "colorMeta": {
+      "blood-void": { "role": "neutral", "displayName": "Blood Void", "canonical": "#0D0D0D" },
+      "blood-ember": { "role": "neutral", "displayName": "Blood Ember", "canonical": "#141012" },
+      "chrome-glass": { "role": "surface", "displayName": "Floating Chrome Glass", "canonical": "rgba(36, 28, 31, 0.84)" },
+      "chrome-rim": { "role": "border", "displayName": "Chrome Rim", "canonical": "rgba(230, 228, 224, 0.15)" },
+      "focus-ring": { "role": "focus", "displayName": "Focus Ring", "canonical": "#FF4258" },
+      "accent-primary": { "role": "primary", "displayName": "Blood Crimson (AA Text-Safe)", "canonical": "#C01933" },
+      "accent-secondary": { "role": "secondary", "displayName": "Crimson Pulse (AA Text-Safe)", "canonical": "#D92640" },
+      "accent-glow": { "role": "accent", "displayName": "Crimson Glow (Non-Text Bars)", "canonical": "#DC1F3A" },
+      "accent-highlight": { "role": "tertiary", "displayName": "Parchment Gold (AA)", "canonical": "#D8C496" },
+      "ink-primary": { "role": "ink", "displayName": "Bone White", "canonical": "#E6E4E0" },
+      "ink-secondary": { "role": "ink", "displayName": "Bone Secondary", "canonical": "rgba(230, 228, 224, 0.84)" },
+      "ink-muted": { "role": "ink", "displayName": "Bone Muted (AA >= 4.5:1 on Glass)", "canonical": "rgba(230, 228, 224, 0.72)" },
+      "status-complete": { "role": "semantic", "displayName": "Complete Sage", "canonical": "#7FA67C" },
+      "status-warning": { "role": "semantic", "displayName": "Warning Parchment (AA)", "canonical": "#D8C496" },
+      "status-error": { "role": "semantic", "displayName": "Error Coral (AA Text-Safe)", "canonical": "#FF7B8C" },
+      "reader-backdrop": { "role": "surface", "displayName": "Reader Backdrop", "canonical": "#0A0A0A" }
+    },
+    "breakpoints": [
+      { "name": "phone-vertical", "value": "< 640pt (forced single-page Reader, Spread hidden, floating bottom dock)" },
+      { "name": "compact-tablet", "value": "640pt–1179pt (slide-over drawer, Spread toggle visible, defaults Single < 900pt)" },
+      { "name": "wide-desktop", "value": ">= 1180pt (collapsible 220pt left rail, full-width Settings pill bar + single active sheet)" }
+    ],
+    "radii": {
+      "cover": "10pt",
+      "card": "14pt",
+      "sheet": "20pt",
+      "slab": "22pt",
+      "modal": "18pt",
+      "pill": "999pt",
+      "brand-mark": "8pt",
+      "keycap": "6pt"
+    },
+    "bloodThemePresets": ["Blood", "Gruvbox", "Tokyo Night", "Pink Bliss"],
+    "customThemesDir": "~/.config/shiro/themes/*.toml",
+    "tomlThemeKeys": ["name", "is_light", "bg_top", "bg_bottom", "accent_a", "accent_b", "accent_highlight", "ink_primary", "reader_backdrop", "frost_strength"],
+    "glassMaterial": {
+      "frost": 0.84,
+      "maxFrostedPerFrame": 8,
+      "nonModalRequiresBlocksInputFalse": true,
+      "nativeGradient": "ui.Gradient is axis-aligned (vertical: bool); glass sheen uses ui.GlassRim",
+      "crossPlatformNote": "macOS Metal blurs QUAD_FROST (max 8); Windows UI_CAP_GLASS unset & Linux WGSL omits blur — AA contrast holds without blur",
+      "bloodFill": "rgba(36,28,31,0.84) -> rgba(17,14,16,0.82)",
+      "gruvboxFill": "rgba(44,40,36,0.86) -> rgba(27,29,30,0.84)",
+      "tokyoFill": "rgba(30,33,48,0.86) -> rgba(20,22,32,0.84)",
+      "pinkFill": "rgba(255,255,255,0.88) -> rgba(255,238,246,0.84)"
+    },
+    "uiKitMap": {
+      "toggle": "ui.kit.switch",
+      "dropdown": "ui.kit.select",
+      "segmented": "ui.kit.segments",
+      "accordion": "ui.kit.accordion",
+      "dialog": "ui.kit.dialog",
+      "drawer": "ui.kit.drawer",
+      "popover": "ui.kit.popover",
+      "menu": "ui.kit.menu",
+      "toast": "ui.kit.toast_stack",
+      "counter": "ui.kit.Odometer"
+    },
+    "themeContractModule": "src/theme.blood (created in Phase 0)",
+    "adaptiveSeriesBackdrop": "pkg/kmeans + pkg/color -> ui.Gradient (Series Detail only, default ON)",
+    "motion": {
+      "engine": "Blood official ui.motion + pkg/motion closed-form analytical springs (zero custom math)",
+      "focalMoment": "View.shared(\"series-cover-${id}\") Library -> Series Detail cover handoff (ui.motion.MORPH, 0.30s/0.27s, bounce 0.16/0.08)",
+      "tokens": {
+        "hoverAndPress": "ui.motion.INSTANT (0.10s / 0.10s, bounce 0.0)",
+        "slidingPillPlate": "ui.motion.LEAD (0.15s) + ui.motion.TRAIL (0.22s) via ui.kit.segments pattern",
+        "hudAndScrims": "ui.motion.SWIFT (0.20s / 0.15s, bounce 0.0)",
+        "switches": "ui.motion.SNAP + ui.kit.SwitchSize.thumb press stretch (0.25s, bounce 0.0)",
+        "ctaToastsExpand": "ui.motion.POP (0.25s / 0.20s, bounce 0.15 / 0.05)",
+        "viewsDrawerReader": "ui.motion.GLIDE (0.28s / 0.23s, bounce 0.0)",
+        "coverHandoffAndModals": "ui.motion.MORPH (0.30s / 0.27s, bounce 0.16 / 0.08)",
+        "backdropAndAccordion": "ui.motion.SETTLE (0.30s / 0.24s, bounce 0.0)",
+        "sidebarCollapse": "ui.motion.REFLOW via View.spring_size() (0.40s / 0.32s, bounce 0.0)",
+        "overscroll": "ui.engine.rubber / band / unband (Apple RUBBER = 0.55)"
+      },
+      "prefApi": "ui.Session.set_motion(mut s, ui.MotionPref.{Full, Reduced, Instant})",
+      "staticAlways": ["frost blur strength", "idle 1000+ cover tiles", "manga page artwork (default Snap)"]
+    }
+  },
+  "narrative": {
+    "northStar": "Quiet Gallery, Floating Glass",
+    "overview": "shiro removes chrome so manga art dominates every viewport. 2:3 squircle covers float borderless on a calm obsidian-to-ember canvas, while frosted Liquid Glass is reserved strictly for floating bars, Reader auto-hiding HUD, drawer, Quick Switcher modal, and mobile bottom navigation.",
+    "keyCharacteristics": [
+      "Borderless 2:3 squircle cover art floating directly on the matte theme canvas.",
+      "Floating frosted glass strictly on overlays, HUD, modals, and mobile bottom navigation.",
+      "3-tier adaptive shell: wide desktop (>=1180), split/tablet (640–1179), phone/vertical (<640).",
+      "4 WCAG AA themes (Blood default, Gruvbox, Tokyo Night, Pink Bliss) + ~/.config/shiro/themes/*.toml.",
+      "Adaptive Series Detail backdrop via pkg/kmeans + pkg/color; pure matte theme-matched Reader."
+    ],
+    "rules": [
+      { "name": "The Artwork First Rule", "body": "Cover art and manga pages carry zero tint, blur, stickers, or gradient badges at rest.", "section": "colors" },
+      { "name": "The Floating-Only Glass Rule", "body": "Never stack frosted glass inside frosted glass. Glass belongs strictly on floating navigation, overlays, HUD, modals, and the 4 Settings section sheets. Collections & Folders and Series Detail volume rows stay flat hairline rules.", "section": "elevation" },
+      { "name": "The Zero Jargon Rule", "body": "No internal package names, database labels, filesystem paths, or architecture notes in primary UI copy.", "section": "overview" },
+      { "name": "The Tokenized Theme Rule", "body": "Every color, border, scrim, option background, and focus ring reads from ThemePalette.", "section": "colors" }
+    ],
+    "dos": [
+      "Do float 2:3 squircle manga covers borderless on the canvas.",
+      "Do reserve frosted Liquid Glass strictly for floating bars, bottom nav, drawer, Reader HUD, and modals.",
+      "Do enforce WCAG AA (>= 4.5:1) contrast across every theme preset and adaptive cover backdrop.",
+      "Do support all 3 adaptive tiers (>= 1180, 640–1179, < 640) with real navigation and single-page Reader.",
+      "Do use semantic focusable controls (>= 44x44pt on touch) and honor reduced-motion preferences."
+    ],
+    "donts": [
+      "Don't wrap every cover card or volume row inside glowing bordered glass boxes.",
+      "Don't stamp ADAPTIVE GRADIENT, READING, or bright gradient stickers onto cover jackets.",
+      "Don't leak internal package names, raw paths, or spec notes into UI copy.",
+      "Don't hide navigation below 820px without providing a drawer or thumb-zone bottom bar.",
+      "Don't force a 2-page spread on narrow/portrait screens."
+    ]
+  }
+}
