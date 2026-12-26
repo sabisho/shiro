@@ -1,0 +1,531 @@
+namespace shiro
+
+// 3-tier adaptive shell strictly following DESIGN.md:
+// - Desktop (>= 1180pt): collapsible inset floating smoked-glass rail (RAIL_W = 224pt, RAIL_INSET = 14pt)
+//   + full-width clickable glossy search capsule (TOPBAR_H = 48pt, `/` keycap).
+// - Tablet (640-1179pt): circular glossy Menu button + full-width search capsule; inset slide-over drawer.
+// - Phone (< 640pt): floating glossy Bottom Dock (BOTTOM_NAV_H = 64pt, 4 destinations max, >= 44x44pt targets)
+//   + full-width search capsule on browse views (hidden on Detail/Settings).
+// All non-modal frosted surfaces set `overlay: true, blocks_input: false`. Never nest glass inside glass.
+
+pub const COLLAPSED_RAIL_W: f32 = 56.0
+pub const DOCK_INSET: f32 = 12.0
+pub const NAV_DEST_COUNT: u64 = 4u64
+
+/// Primary navigation destinations (capped at 4 to keep Phone bottom dock clean).
+@derive(Copy, Eq, Hash, Show)
+pub enum NavDest {
+    Library
+    Continue
+    Collections
+    Settings
+}
+
+/// Human-friendly label for a navigation destination (zero jargon).
+@budget(max_heap_allocs: 0)
+pub fn NavDest.label(d: NavDest) -> str {
+    match d {
+        .Library => "Library",
+        .Continue => "Continue",
+        .Collections => "Collections",
+        .Settings => "Settings",
+    }
+}
+
+/// Minimal semantic glyph paired with text labels (never icon-only mystery buttons).
+@budget(max_heap_allocs: 0)
+pub fn NavDest.glyph(d: NavDest) -> str {
+    match d {
+        .Library => "▦",
+        .Continue => "▸",
+        .Collections => "▤",
+        .Settings => "⚙",
+    }
+}
+
+/// Indexed accessor for the 4 canonical navigation destinations.
+@budget(max_heap_allocs: 0)
+pub fn nav_dest_at(ix: u64) -> NavDest {
+    match ix {
+        0u64 => .Library,
+        1u64 => .Continue,
+        2u64 => .Collections,
+        _ => .Settings,
+    }
+}
+
+/// Props controlling the 3-tier adaptive shell chrome.
+pub struct ShellProps {
+    pub active: NavDest
+    pub viewport_w: f32
+    pub viewport_h: f32
+    pub rail_collapsed: bool = false
+    pub drawer_open: bool = false
+    /// True on browse views (Library, Continue, Collections); false on Detail/Settings.
+    pub show_search_bar: bool = true
+    pub search_query: str = ""
+    /// True when a modal dialog / Quick Switcher / Folder Picker is mounted.
+    pub has_modal: bool = false
+    /// True when a status toast pill is mounted.
+    pub has_toast: bool = false
+    /// Optional single-source dynamic count badges (empty omits badge).
+    pub library_count_label: str = ""
+    pub continue_count_label: str = ""
+    pub collections_count_label: str = ""
+}
+
+/// Returns the dynamic count label for `dest`, if provided.
+pub fn shell_count_label(props: ShellProps, dest: NavDest) -> str {
+    match dest {
+        .Library => props.library_count_label.clone(),
+        .Continue => props.continue_count_label.clone(),
+        .Collections => props.collections_count_label.clone(),
+        .Settings => "",
+    }
+}
+
+/// Explicitly counts simultaneous frosted overlays so the shell never exceeds `MAX_FROSTED` (8).
+@budget(max_heap_allocs: 0)
+pub fn shell_frosted_overlay_count(props: ShellProps) -> u64 {
+    let tier = viewport_tier(props.viewport_w)
+    let count: u64 = 0u64
+    match tier {
+        .Desktop => {
+            count += 1u64
+            if props.show_search_bar { count += 1u64 }
+        }
+        .Tablet => {
+            count += 1u64
+            if props.show_search_bar { count += 1u64 }
+            if props.drawer_open { count += 1u64 }
+        }
+        .Phone => {
+            count += 1u64
+            if props.show_search_bar { count += 1u64 }
+        }
+    }
+    if props.has_modal { count += 1u64 }
+    if props.has_toast { count += 1u64 }
+    count
+}
+
+/// Returns the logical width available to page content inside the shell.
+@budget(max_heap_allocs: 0)
+pub fn shell_content_width(viewport_w: f32, rail_collapsed: bool) -> f32 {
+    let tier = viewport_tier(viewport_w)
+    match tier {
+        .Desktop => {
+            let rw = if rail_collapsed { COLLAPSED_RAIL_W } else { RAIL_W }
+            ui.nonneg_f32(viewport_w - rw - RAIL_INSET * 2.0 - PAGE_PAD * 2.0)
+        }
+        .Tablet => ui.nonneg_f32(viewport_w - PAGE_PAD * 2.0),
+        .Phone => ui.nonneg_f32(viewport_w - PAGE_PAD_MOBILE * 2.0),
+    }
+}
+
+/// Computes the top content inset reserved for the floating search bar (when visible).
+@budget(max_heap_allocs: 0)
+pub fn shell_content_top_inset(viewport_w: f32, show_search_bar: bool) -> f32 {
+    let tier = viewport_tier(viewport_w)
+    match tier {
+        .Desktop => if show_search_bar { TOPBAR_H + RAIL_INSET * 2.0 } else { PAGE_PAD },
+        .Tablet => if show_search_bar { TOPBAR_H + DRAWER_INSET * 2.0 } else { TOPBAR_H + DRAWER_INSET },
+        .Phone => if show_search_bar { TOPBAR_H + DOCK_INSET * 2.0 } else { PAGE_PAD_MOBILE },
+    }
+}
+
+/// Computes the bottom content inset reserved for the floating Phone bottom dock.
+@budget(max_heap_allocs: 0)
+pub fn shell_content_bottom_inset(viewport_w: f32) -> f32 {
+    match viewport_tier(viewport_w) {
+        .Phone => BOTTOM_NAV_H + DOCK_INSET * 2.0,
+        _ => PAGE_PAD,
+    }
+}
+
+/// Renders one flat navigation item row inside the Desktop rail or Tablet slide-over drawer.
+priv fn shell_nav_row<Msg>(
+    mut v: ui.View<Msg>,
+    key: str,
+    p: ThemePalette,
+    dest: NavDest,
+    active: bool,
+    collapsed: bool,
+    count_label: str,
+    min_h: f32,
+    move on_press: Msg,
+) {
+    let active_st = v.style(active_pill_style(p))
+    let idle_st = v.style(ui.Style {
+        hover_bg: .Some(p.hairline),
+        pressed_bg: .Some(p.surface_active),
+        radius: RADIUS_PILL,
+        corners: .Capsule,
+    })
+    let row_st = if active { active_st } else { idle_st }
+    let ink = if active { p.ink_primary } else { p.ink_secondary }
+    let glyph_st = v.style(text_style(p, FONT_BODY, ui.FACE_SEMIBOLD, FONT_BODY * 1.1, if active { p.accent_highlight } else { ink }))
+    let label_st = v.style(text_style(p, FONT_BODY, if active { ui.FACE_SEMIBOLD } else { ui.FACE_MEDIUM }, FONT_BODY * 1.25, ink))
+    let count_st = v.style(tabular_text_style(p, FONT_META, ui.FACE_MEDIUM, FONT_META * 1.2, p.ink_muted))
+    let pad = if collapsed { ui.Insets.zero() } else { ui.Insets.xy(12.0, 0.0) }
+    let just: ui.Justify = if collapsed { .Center } else { .SpaceBetween }
+
+    let g = v.open_row(key, ui.Box {
+        w: .Fill,
+        h: .Fixed { pt: min_h },
+        style: row_st,
+        pad,
+        gap: 10.0,
+        align: .Center,
+        justify: just,
+    })
+    v.on_click(move on_press)
+    if collapsed {
+        v.label_styled(dest.glyph(), glyph_st)
+    } else {
+        let g_left = v.open_row("left", ui.Box { w: .Hug, h: .Hug, gap: 10.0, align: .Center })
+        v.label_styled(dest.glyph(), glyph_st)
+        v.label_styled(dest.label(), label_st)
+        v.end(move g_left)
+        if !count_label.is_empty() {
+            v.label_styled(count_label, count_st)
+        }
+    }
+    v.end(move g)
+}
+
+/// Renders the pure full-width clickable glossy search capsule (`TOPBAR_H = 48pt`, `blocks_input: false`).
+priv fn shell_search_capsule<Msg>(
+    mut v: ui.View<Msg>,
+    key: str,
+    p: ThemePalette,
+    query: str,
+    tier: ViewportTier,
+    move on_open_search: Msg,
+) {
+    let placeholder_ink = if query.is_empty() { p.ink_muted } else { p.ink_primary }
+    let text_st = v.style(text_style(p, FONT_BODY, ui.FACE_REGULAR, FONT_BODY * 1.2, placeholder_ink))
+    let icon_st = v.style(text_style(p, FONT_BODY, ui.FACE_SEMIBOLD, FONT_BODY * 1.2, p.ink_muted))
+    let pill_st = v.style(surface_pill(p))
+    let display_txt = if query.is_empty() { "Search library" } else { query }
+
+    let g = v.open_row(key, ui.Box {
+        w: .Fill,
+        h: .Fixed { pt: TOPBAR_H },
+        style: pill_st,
+        pad: ui.Insets.xy(16.0, 0.0),
+        gap: 10.0,
+        align: .Center,
+        justify: .SpaceBetween,
+    })
+    v.on_click(move on_open_search)
+    let g_left = v.open_row("left", ui.Box { w: .Fill, h: .Hug, gap: 10.0, align: .Center })
+    v.label_styled("⌕", icon_st)
+    v.text("query-label", display_txt, text_st)
+    v.end(move g_left)
+    if !(tier is .Phone) {
+        keycap_chip(mut v, "slash-hint", "/", p)
+    }
+    v.end(move g)
+}
+
+/// Renders the circular glossy Menu trigger button for Tablet (and optional Phone browse).
+priv fn shell_menu_button<Msg>(
+    mut v: ui.View<Msg>,
+    key: str,
+    p: ThemePalette,
+    move on_toggle_drawer: Msg,
+) {
+    let icon_st = v.style(text_style(p, FONT_SECTION_TITLE, ui.FACE_SEMIBOLD, FONT_SECTION_TITLE * 1.1, p.ink_primary))
+    let pill_st = v.style(surface_pill(p))
+    let g = v.open_row(key, ui.Box {
+        w: .Fixed { pt: TOPBAR_H },
+        h: .Fixed { pt: TOPBAR_H },
+        style: pill_st,
+        align: .Center,
+        justify: .Center,
+    })
+    v.on_click(move on_toggle_drawer)
+    v.label_styled("☰", icon_st)
+    v.end(move g)
+}
+
+/// Renders the 3-tier adaptive `shiro` shell wrapping `body` content.
+/// Non-modal floating glass layers always pass `blocks_input: false`.
+pub fn shell_frame<Msg>(
+    mut v: ui.View<Msg>,
+    p: ThemePalette,
+    props: ShellProps,
+    on_nav: |NavDest| -> Msg,
+    move on_toggle_rail: Msg,
+    on_toggle_drawer: || -> Msg,
+    move on_open_search: Msg,
+    move on_open_switcher: Msg,
+    body: |mut ui.View<Msg>| -> (),
+) {
+    let tier = viewport_tier(props.viewport_w)
+    let backdrop_st = v.style(p.backdrop_style())
+    let rail_w = if props.rail_collapsed { COLLAPSED_RAIL_W } else { RAIL_W }
+    let pad_left: f32 = match tier {
+        .Desktop => rail_w + RAIL_INSET * 2.0,
+        .Tablet => PAGE_PAD,
+        .Phone => PAGE_PAD_MOBILE,
+    }
+    let pad_right: f32 = match tier {
+        .Desktop => PAGE_PAD,
+        .Tablet => PAGE_PAD,
+        .Phone => PAGE_PAD_MOBILE,
+    }
+    let pad_top = shell_content_top_inset(props.viewport_w, props.show_search_bar)
+    let pad_bottom = shell_content_bottom_inset(props.viewport_w)
+
+    let g_root = v.open_stack("shell-root", ui.Box {
+        w: .Fill,
+        h: .Fill,
+        style: backdrop_st,
+        align: .Start,
+        justify: .Start,
+    })
+
+    // Layer 0: main page content
+    v.col("content-slot", ui.Box {
+        w: .Fill,
+        h: .Fill,
+        pad: ui.Insets {
+            left: pad_left,
+            top: pad_top,
+            right: pad_right,
+            bottom: pad_bottom,
+        },
+        align: .Start,
+        justify: .Start,
+    }, body)
+
+    // Layer 1: adaptive floating glass navigation chrome
+    match tier {
+        .Desktop => {
+            // Collapsible inset floating smoked-glass sidebar rail (`blocks_input: false`)
+            let rail_h = ui.nonneg_f32(props.viewport_h - RAIL_INSET * 2.0)
+            let rail_st = v.style(surface_slab(p, RADIUS_SLAB))
+            let brand_st = v.style(text_style(p, FONT_SECTION_TITLE, ui.FACE_BOLD, FONT_SECTION_TITLE * 1.2, p.ink_primary))
+            let ghost_st = v.style(ghost_btn_style(p))
+            let muted_st = v.style(text_style(p, FONT_META, ui.FACE_MEDIUM, FONT_META * 1.2, p.ink_muted))
+            let rule_st = v.style(hairline_divider_style(p))
+
+            let g_anchor = v.open_col("rail-anchor", ui.Box {
+                w: .Fill,
+                h: .Fill,
+                pad: ui.Insets.all(RAIL_INSET),
+                align: .Start,
+                justify: .Start,
+            })
+            let g_rail = v.open_col("rail", ui.Box {
+                w: .Fixed { pt: rail_w },
+                h: .Fixed { pt: rail_h },
+                style: rail_st,
+                pad: ui.Insets.all(if props.rail_collapsed { 8.0 } else { 14.0 }),
+                gap: 10.0,
+                align: if props.rail_collapsed { .Center } else { .Start },
+                justify: .SpaceBetween,
+            })
+            v.spring_size()
+
+            let g_top = v.open_col("rail-top", ui.Box { w: .Fill, h: .Hug, gap: 12.0 })
+            if props.rail_collapsed {
+                let g_bc = v.open_col("brand-collapsed", ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center })
+                brand_mark(mut v, "mark", p, 28.0)
+                v.button_box("expand-btn", "»", .Fixed { pt: 36.0 }, .Fixed { pt: 32.0 }, ghost_st, move on_toggle_rail)
+                v.end(move g_bc)
+            } else {
+                let g_br = v.open_row("brand-row", ui.Box { w: .Fill, h: .Hug, align: .Center, justify: .SpaceBetween })
+                let g_bl = v.open_row("brand-left", ui.Box { w: .Hug, h: .Hug, gap: 10.0, align: .Center })
+                brand_mark(mut v, "mark", p, 28.0)
+                v.label_styled("shiro", brand_st)
+                v.end(move g_bl)
+                v.button_box("collapse-btn", "«", .Fixed { pt: 32.0 }, .Fixed { pt: 32.0 }, ghost_st, move on_toggle_rail)
+                v.end(move g_br)
+            }
+
+            v.spacer_styled("rail-rule", .Fill, .Fixed { pt: 1.0 }, rule_st)
+
+            let g_nav = v.open_col("nav-list", ui.Box { w: .Fill, h: .Hug, gap: 4.0 })
+            loop (i: u64 = 0u64) {
+                if i >= NAV_DEST_COUNT { break }
+                let dest = nav_dest_at(i)
+                let active = props.active == dest
+                let count_lbl = shell_count_label(props, dest)
+                shell_nav_row(mut v, "nav-$i", p, dest, active, props.rail_collapsed, count_lbl, 40.0, on_nav(dest))
+                continue(i + 1u64)
+            }
+            v.end(move g_nav)
+            v.end(move g_top)
+
+            if !props.rail_collapsed {
+                let g_sw = v.open_row("switcher-trigger", ui.Box {
+                    w: .Fill,
+                    h: .Fixed { pt: 38.0 },
+                    style: ghost_st,
+                    pad: ui.Insets.xy(10.0, 0.0),
+                    align: .Center,
+                    justify: .SpaceBetween,
+                })
+                v.on_click(move on_open_switcher)
+                v.label_styled("Quick Switch", muted_st)
+                keycap_chip(mut v, "ctrl-k", "Ctrl+K", p)
+                v.end(move g_sw)
+            }
+            v.end(move g_rail)
+            v.end(move g_anchor)
+
+            if props.show_search_bar {
+                let top_left = rail_w + RAIL_INSET * 2.0
+                let g_tb = v.open_row("topbar-anchor", ui.Box {
+                    w: .Fill,
+                    h: .Hug,
+                    pad: ui.Insets { left: top_left, top: RAIL_INSET, right: PAGE_PAD, bottom: 0.0 },
+                    align: .Center,
+                })
+                shell_search_capsule(mut v, "search-capsule", p, props.search_query, tier, move on_open_search)
+                v.end(move g_tb)
+            }
+        }
+        .Tablet => {
+            let g_tb = v.open_row("topbar-anchor", ui.Box {
+                w: .Fill,
+                h: .Hug,
+                pad: ui.Insets { left: DRAWER_INSET, top: DRAWER_INSET, right: PAGE_PAD, bottom: 0.0 },
+                gap: 12.0,
+                align: .Center,
+            })
+            shell_menu_button(mut v, "menu-btn", p, on_toggle_drawer())
+            if props.show_search_bar {
+                shell_search_capsule(mut v, "search-capsule", p, props.search_query, tier, move on_open_search)
+            }
+            v.end(move g_tb)
+
+            if props.drawer_open {
+                let scrim_st = v.style(ui.Style {
+                    bg: .Some(ui.Color.srgb(0u8, 0u8, 0u8, if p.is_light { 0.28 } else { 0.50 })),
+                    overlay: true,
+                    blocks_input: true,
+                    fade_enter: true,
+                    fade_exit: true,
+                    transition: .Curve(motion.SWIFT.enter),
+                })
+                let drawer_st = v.style(ui.Style {
+                    fade_enter: true,
+                    fade_exit: true,
+                    enter_dy: 0.0,
+                    transition: .Curve(motion.GLIDE.enter),
+                    ..surface_slab(p, RADIUS_SLAB)
+                })
+                let drawer_h = ui.nonneg_f32(props.viewport_h - DRAWER_INSET * 2.0)
+                let brand_st = v.style(text_style(p, FONT_SECTION_TITLE, ui.FACE_BOLD, FONT_SECTION_TITLE * 1.2, p.ink_primary))
+                let ghost_st = v.style(ghost_btn_style(p))
+                let rule_st = v.style(hairline_divider_style(p))
+
+                let g_dl = v.open_stack("drawer-layer", ui.Box {
+                    w: .Fill,
+                    h: .Fill,
+                    style: scrim_st,
+                    pad: ui.Insets.all(DRAWER_INSET),
+                    align: .Start,
+                    justify: .Start,
+                })
+                v.on_key(.Escape, ui.Mods {}, on_toggle_drawer())
+                let g_dr = v.open_col("drawer", ui.Box {
+                    w: .Fixed { pt: RAIL_W },
+                    h: .Fixed { pt: drawer_h },
+                    style: drawer_st,
+                    pad: ui.Insets.all(14.0),
+                    gap: 12.0,
+                    align: .Start,
+                })
+                let g_br = v.open_row("brand-row", ui.Box { w: .Fill, h: .Hug, align: .Center, justify: .SpaceBetween })
+                let g_bl = v.open_row("brand-left", ui.Box { w: .Hug, h: .Hug, gap: 10.0, align: .Center })
+                brand_mark(mut v, "mark", p, 28.0)
+                v.label_styled("shiro", brand_st)
+                v.end(move g_bl)
+                v.button_box("drawer-close", "×", .Fixed { pt: TOUCH_MIN }, .Fixed { pt: TOUCH_MIN }, ghost_st, on_toggle_drawer())
+                v.end(move g_br)
+                v.spacer_styled("drawer-rule", .Fill, .Fixed { pt: 1.0 }, rule_st)
+                let g_nav = v.open_col("nav-list", ui.Box { w: .Fill, h: .Hug, gap: 4.0 })
+                loop (i: u64 = 0u64) {
+                    if i >= NAV_DEST_COUNT { break }
+                    let dest = nav_dest_at(i)
+                    let active = props.active == dest
+                    let count_lbl = shell_count_label(props, dest)
+                    shell_nav_row(mut v, "dnav-$i", p, dest, active, false, count_lbl, TOUCH_MIN, on_nav(dest))
+                    continue(i + 1u64)
+                }
+                v.end(move g_nav)
+                v.end(move g_dr)
+                v.end(move g_dl)
+            }
+        }
+        .Phone => {
+            if props.show_search_bar {
+                let g_tb = v.open_row("topbar-anchor", ui.Box {
+                    w: .Fill,
+                    h: .Hug,
+                    pad: ui.Insets { left: DOCK_INSET, top: DOCK_INSET, right: DOCK_INSET, bottom: 0.0 },
+                    align: .Center,
+                })
+                shell_search_capsule(mut v, "search-capsule", p, props.search_query, tier, move on_open_search)
+                v.end(move g_tb)
+            }
+
+            let active_st = v.style(active_pill_style(p))
+            let idle_st = v.style(ui.Style {
+                hover_bg: .Some(p.hairline),
+                radius: RADIUS_PILL,
+                corners: .Capsule,
+            })
+            let dock_st = v.style(surface_pill(p))
+            let g_da = v.open_col("dock-anchor", ui.Box {
+                w: .Fill,
+                h: .Fill,
+                pad: ui.Insets.all(DOCK_INSET),
+                align: .Center,
+                justify: .End,
+            })
+            let g_dock = v.open_row("bottom-dock", ui.Box {
+                w: .Fill,
+                h: .Fixed { pt: BOTTOM_NAV_H },
+                style: dock_st,
+                pad: ui.Insets.xy(6.0, 6.0),
+                gap: 4.0,
+                align: .Center,
+                justify: .SpaceEvenly,
+            })
+            loop (i: u64 = 0u64) {
+                if i >= NAV_DEST_COUNT { break }
+                let dest = nav_dest_at(i)
+                let active = props.active == dest
+                let item_st = if active { active_st } else { idle_st }
+                let ink = if active { p.ink_primary } else { p.ink_secondary }
+                let glyph_st = v.style(text_style(p, FONT_BODY, ui.FACE_SEMIBOLD, FONT_BODY * 1.1, if active { p.accent_highlight } else { ink }))
+                let lbl_st = v.style(text_style(p, FONT_META, if active { ui.FACE_SEMIBOLD } else { ui.FACE_MEDIUM }, FONT_META * 1.1, ink))
+                let g_item = v.open_col("dock-$i", ui.Box {
+                    w: .Fill,
+                    h: .Fixed { pt: 52.0 },
+                    min_w: TOUCH_MIN,
+                    min_h: TOUCH_MIN,
+                    style: item_st,
+                    gap: 2.0,
+                    align: .Center,
+                    justify: .Center,
+                })
+                v.on_click(on_nav(dest))
+                v.label_styled(dest.glyph(), glyph_st)
+                v.label_styled(dest.label(), lbl_st)
+                v.end(move g_item)
+                continue(i + 1u64)
+            }
+            v.end(move g_dock)
+            v.end(move g_da)
+        }
+    }
+
+    v.end(move g_root)
+}

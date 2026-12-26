@@ -1,0 +1,141 @@
+namespace shiro
+
+@derive(Copy, Eq)
+priv enum DetailTestMsg {
+    Back
+    Continue
+    ToggleMenu
+    ReqMarkAll
+    ReqReset
+    ReqRemove
+    CancelConfirm
+    ConfirmAction
+    OpenChapter { id: i64 }
+}
+
+priv fn dt_cancel() -> DetailTestMsg { .CancelConfirm }
+priv fn dt_open_ch(id: i64) -> DetailTestMsg { .OpenChapter { id } }
+
+priv fn sample_volumes() -> Vec<VolumeRowItem> {
+    [
+        VolumeRowItem {
+            chapter_id: 101i64,
+            label: "Vol. 1".clone(),
+            subtitle: "The Beginning of a Very Long Unbroken Light Novel Chapter Title".clone(),
+            progress_pct: 100u64,
+            completed: true,
+            is_new: false,
+        },
+        VolumeRowItem {
+            chapter_id: 102i64,
+            label: "Vol. 2".clone(),
+            subtitle: "転生したらスライムだった件 第二巻".clone(),
+            progress_pct: 48u64,
+            completed: false,
+            is_new: true,
+        },
+    ]
+}
+
+test "detail_cover_width and detail_hero_font_size adapt smoothly across tiers" {
+    assert detail_cover_width(1440.0) == 260.0
+    assert detail_cover_width(768.0) == 188.0
+    assert detail_cover_width(390.0) == 108.0
+    assert detail_cover_width(320.0) == 108.0
+
+    assert detail_hero_font_size(320.0) == 22.0
+    assert detail_hero_font_size(1440.0) == FONT_DISPLAY
+    let mid = detail_hero_font_size(768.0)
+    assert mid > 22.0 && mid < FONT_DISPLAY
+}
+
+test "detail_view renders adaptive backdrop, overflow menu, and confirm dialog" {
+    let p = ThemePalette.blood()
+    let sh = ui.Window.headless(p.ui_theme())
+    let bg = AdaptiveBackdrop {
+        top: clamp_backdrop_contrast(ui.Color.from_rgb(0xAA2233u32, 1.0), p.bg_top, p.ink_primary, p.is_light),
+        bottom: clamp_backdrop_contrast(ui.Color.from_rgb(0x223355u32, 1.0), p.bg_bottom, p.ink_primary, p.is_light),
+    }
+    assert contrast_ratio(p.ink_primary, bg.top) >= 4.5
+    assert contrast_ratio(p.ink_primary, bg.bottom) >= 4.5
+
+    // Desktop with adaptive backdrop + overflow menu + confirm dialog
+    let scene_d = ui.Scene.new<DetailTestMsg>(1440.0, 900.0)
+    let props_d = DetailViewProps {
+        series_id: 7i64,
+        title: "Full Unabridged Series Title That Must Never Truncate Even When Very Long".clone(),
+        author: "Takehiko Inoue".clone(),
+        year_label: "1998".clone(),
+        volume_count_label: "37 Volumes".clone(),
+        summary: "A quiet editorial synopsis bounded to a comfortable reading measure.".clone(),
+        status_label: "Reading".clone(),
+        cover_image: ui.ImageId.none(),
+        adaptive_backdrop: bg,
+        use_adaptive_backdrop: true,
+        volumes: sample_volumes(),
+        confirm_dialog_open: true,
+        confirm_action: .RemoveSeries,
+        menu_open: true,
+        viewport_w: 1440.0,
+        viewport_h: 900.0,
+    }
+    detail_view(
+        mut scene_d.draft,
+        p,
+        props_d,
+        .Back,
+        .Continue,
+        .ToggleMenu,
+        .ReqMarkAll,
+        .ReqReset,
+        .ReqRemove,
+        dt_cancel,
+        .ConfirmAction,
+        dt_open_ch,
+    )
+    assert scene_d.draft.node_count() > 25u64
+
+    // Ultra-narrow phone (< 380pt) centered hero + left-aligned volume rows
+    let scene_n = ui.Scene.new<DetailTestMsg>(320.0, 640.0)
+    let props_n = DetailViewProps {
+        series_id: 8i64,
+        title: "転生したらスライムだった件".clone(),
+        author: "Fuse".clone(),
+        year_label: "2015".clone(),
+        volume_count_label: "26 Volumes".clone(),
+        summary: "Compact summary.".clone(),
+        status_label: "".clone(),
+        cover_image: ui.ImageId.none(),
+        adaptive_backdrop: AdaptiveBackdrop.from_palette(ThemePalette.pink_bliss()),
+        use_adaptive_backdrop: false,
+        volumes: sample_volumes(),
+        confirm_dialog_open: false,
+        confirm_action: .None,
+        menu_open: false,
+        viewport_w: 320.0,
+        viewport_h: 640.0,
+    }
+    detail_view(
+        mut scene_n.draft,
+        ThemePalette.pink_bliss(),
+        props_n,
+        .Back,
+        .Continue,
+        .ToggleMenu,
+        .ReqMarkAll,
+        .ReqReset,
+        .ReqRemove,
+        dt_cancel,
+        .ConfirmAction,
+        dt_open_ch,
+    )
+    assert scene_n.draft.node_count() > 15u64
+    let _ = sh.is_open()
+}
+
+test "DetailConfirmAction labels carry zero jargon" {
+    assert !DetailConfirmAction.RemoveSeries.body().contains("SQLite")
+    assert !DetailConfirmAction.RemoveSeries.body().contains("pkg/")
+    assert DetailConfirmAction.MarkAllRead.confirm_label() == "Mark All Read"
+    assert DetailConfirmAction.ResetProgress.confirm_label() == "Reset Progress"
+}
