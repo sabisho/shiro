@@ -240,7 +240,8 @@ pub fn library_view<Msg>(
                 progress: ci.progress,
                 cover_image: ci.cover_image,
                 width_pt: c_card_w,
-                enable_shared: true,
+                // Keep shared-element key unique on the Library cover grid when a series appears in both strips.
+                enable_shared: false,
             }
             continue_card(mut v, "cont-$i", p, cp, on_resume_series(ci.id))
             continue(i + 1u64)
@@ -289,9 +290,9 @@ pub fn library_view<Msg>(
         v.label_styled(empty_msg, body_st)
         v.end(move g_fe)
     } else {
-        let top_pad = first_row.to_f32() * row_h
+        let top_pad = if first_row > 0u64 { ui.nonneg_f32(first_row.to_f32() * row_h - gap) } else { 0.0 }
         let bot_rows = if total_rows > end_row { total_rows - end_row } else { 0u64 }
-        let bot_pad = bot_rows.to_f32() * row_h
+        let bot_pad = if bot_rows > 0u64 { ui.nonneg_f32(bot_rows.to_f32() * row_h - gap) } else { 0.0 }
 
         let g_grid = v.open_col("cover-grid", ui.Box {
             w: .Fill,
