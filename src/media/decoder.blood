@@ -1,0 +1,168 @@
+namespace shiro
+
+@derive(Copy, Eq, Show)
+pub enum MediaError {
+    UnsupportedCodec,
+    Malformed,
+    TooLarge { w: u32, h: u32 },
+}
+
+pub struct DecodedImage {
+    pub w: u32,
+    pub h: u32,
+    pub rgba: Vec<u8>,
+}
+
+/// Checks if raw bytes start with an AVIF/HEIF container signature (`ftypavif`/`ftypavis`).
+@budget(max_heap_allocs: 0)
+pub fn is_avif_magic(bytes: [u8]) -> bool {
+    if bytes.len() < 12 { return false }
+    if bytes[4] != 102u8 || bytes[5] != 116u8 || bytes[6] != 121u8 || bytes[7] != 112u8 {
+        return false
+    }
+    let b8 = bytes[8]
+    let b9 = bytes[9]
+    let b10 = bytes[10]
+    let b11 = bytes[11]
+    // "avif" or "avis"
+    if b8 == 97u8 && b9 == 118u8 && b10 == 105u8 && (b11 == 102u8 || b11 == 115u8) {
+        return true
+    }
+    false
+}
+
+/// Checks if raw bytes start with a JPEG-XL codestream or ISOBMFF container signature.
+@budget(max_heap_allocs: 0)
+pub fn is_jxl_magic(bytes: [u8]) -> bool {
+    if bytes.len() >= 2 && bytes[0] == 0xFFu8 && bytes[1] == 0x0Au8 {
+        return true
+    }
+    if bytes.len() >= 12
+        && bytes[0] == 0x00u8 && bytes[1] == 0x00u8 && bytes[2] == 0x00u8 && bytes[3] == 0x0Cu8
+        && bytes[4] == 0x4Au8 && bytes[5] == 0x58u8 && bytes[6] == 0x4Cu8 && bytes[7] == 0x20u8
+        && bytes[8] == 0x0Du8 && bytes[9] == 0x0Au8 && bytes[10] == 0x87u8 && bytes[11] == 0x0Au8
+    {
+        return true
+    }
+    false
+}
+
+@budget(max_heap_allocs: 0)
+fn is_allowed_format(fmt: image.Format) -> bool {
+    match fmt {
+        .Png | .Jpeg | .Webp => true,
+        .Gif | .Bmp | .Qoi | .Ppm => false,
+    }
+}
+
+fn map_image_error(err: image.Error) -> MediaError {
+    match err {
+        .Malformed => .Malformed,
+        .Unsupported => .UnsupportedCodec,
+        .PixelLimit { w, h } => .TooLarge { w, h },
+    }
+}
+
+fn make_caps(max_px: u64) -> image.Caps {
+    let base = image.Caps.default()
+    let capped = if max_px == 0 || max_px > image.MAX_RASTER_PIXELS {
+        base.max_pixels
+    } else {
+        max_px
+    }
+    image.Caps {
+        max_pixels: capped,
+        max_chunks: base.max_chunks,
+    }
+}
+
+/// Probes dimensions of a supported image (PNG/JPEG/WebP) without decoding pixels.
+pub fn probe_dimensions(bytes: [u8]) -> Option<(u32, u32)> {
+    if is_avif_magic(bytes) || is_jxl_magic(bytes) {
+        return .None
+    }
+    let .Some(hdr) = image.probe(bytes, image.Caps.default()) else { return .None }
+    if !is_allowed_format(hdr.format) {
+        return .None
+    }
+    .Some((hdr.w, hdr.h))
+}
+
+/// Decodes a full manga page (PNG, JPEG, or WebP) into RGBA8, checking header caps first.
+pub fn decode_page(bytes: [u8], max_px: u64) -> DecodedImage fails { MediaError } {
+    if is_avif_magic(bytes) || is_jxl_magic(bytes) {
+        fail .UnsupportedCodec
+    }
+    let caps = make_caps(max_px)
+    let hdr = image.inspect(bytes, caps) catch { e => fail map_image_error(e) }
+    if !is_allowed_format(hdr.format) {
+        fail .UnsupportedCodec
+    }
+    let px = hdr.w.to_u64() * hdr.h.to_u64()
+    if px == 0 || px > caps.max_pixels {
+        fail .TooLarge { w: hdr.w, h: hdr.h }
+    }
+    let img = image.decode(bytes, caps) catch { e => fail map_image_error(e) }
+    DecodedImage { w: img.w, h: img.h, rgba: move img.pixels }
+}
+
+/// Computes aspect-preserving fit dimensions within `(max_w, max_h)` without upscaling.
+@budget(max_heap_allocs: 0)
+pub fn fit_thumb_dims(src_w: u32, src_h: u32, max_w: u32, max_h: u32) -> (u32, u32) {
+    if src_w == 0 || src_h == 0 || max_w == 0 || max_h == 0 {
+        return (1u32, 1u32)
+    }
+    if src_w <= max_w && src_h <= max_h {
+        return (src_w, src_h)
+    }
+    let sw = src_w.to_u64()
+    let sh = src_h.to_u64()
+    let mw = max_w.to_u64()
+    let mh = max_h.to_u64()
+    // Compare sw/sh against mw/mh using cross-multiplication to avoid float drift.
+    if sw * mh >= sh * mw {
+        let out_h = (sh * mw) / sw
+        let clamped_h = if out_h == 0 { 1u32 } else { out_h.to_u32() }
+        (max_w, clamped_h)
+    } else {
+        let out_w = (sw * mh) / sh
+        let clamped_w = if out_w == 0 { 1u32 } else { out_w.to_u32() }
+        (clamped_w, max_h)
+    }
+}
+
+/// Picks the smallest power-of-two JPEG DCT scale (in eighths: 1, 2, 4, or 8)
+/// whose output dimensions remain >= `(out_w, out_h)`.
+@budget(max_heap_allocs: 0)
+fn choose_jpeg_scale(src_w: u32, src_h: u32, out_w: u32, out_h: u32) -> u32 {
+    if src_w / 8 >= out_w && src_h / 8 >= out_h { return 1u32 }
+    if src_w / 4 >= out_w && src_h / 4 >= out_h { return 2u32 }
+    if src_w / 2 >= out_w && src_h / 2 >= out_h { return 4u32 }
+    8u32
+}
+
+/// Decodes an image and downscales it preserving aspect ratio to fit within `(target_w, target_h)`.
+/// Uses `image.jpeg_decode_with` scaled DCT decoding when the JPEG header is substantially larger than target.
+pub fn decode_thumbnail(bytes: [u8], target_w: u32, target_h: u32) -> DecodedImage fails { MediaError } {
+    if is_avif_magic(bytes) || is_jxl_magic(bytes) {
+        fail .UnsupportedCodec
+    }
+    let caps = image.Caps.default()
+    let hdr = image.inspect(bytes, caps) catch { e => fail map_image_error(e) }
+    if !is_allowed_format(hdr.format) {
+        fail .UnsupportedCodec
+    }
+    let (out_w, out_h) = fit_thumb_dims(hdr.w, hdr.h, target_w, target_h)
+    let decoded = if hdr.format == .Jpeg {
+        let scale = choose_jpeg_scale(hdr.w, hdr.h, out_w, out_h)
+        let opts = image.JpegOptions { scale, conversion: .Pillow }
+        image.jpeg_decode_with(bytes, caps, opts) catch { e => fail map_image_error(e) }
+    } else {
+        image.decode(bytes, caps) catch { e => fail map_image_error(e) }
+    }
+    if decoded.w == out_w && decoded.h == out_h {
+        return DecodedImage { w: decoded.w, h: decoded.h, rgba: move decoded.pixels }
+    }
+    let resized = image.resize(decoded, out_w, out_h) catch { e => fail map_image_error(e) }
+    DecodedImage { w: resized.w, h: resized.h, rgba: move resized.pixels }
+}

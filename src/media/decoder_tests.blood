@@ -1,0 +1,121 @@
+namespace shiro
+
+fn make_solid_image(w: u32, h: u32, r: u8, g: u8, b: u8, a: u8) -> image.Image {
+    let px = Vec.with_capacity(w.to_u64() * h.to_u64() * 4)
+    let total = w.to_u64() * h.to_u64()
+    let i: u64 = 0
+    while i < total {
+        px.push(r)
+        px.push(g)
+        px.push(b)
+        px.push(a)
+        i += 1
+    }
+    image.Image { w, h, pixels: move px }
+}
+
+test "decode_page decodes PNG and WebP and enforces pixel caps" {
+    let src = make_solid_image(16u32, 24u32, 200u8, 40u8, 60u8, 255u8)
+    let webp_bytes = image.webp_encode(src) catch { _ => {
+        assert false
+        return
+    } }
+    let png_bytes = image.png_encode(src) catch { _ => {
+        assert false
+        return
+    } }
+
+    assert probe_dimensions(png_bytes.view_of()) == .Some((16u32, 24u32))
+    assert probe_dimensions(webp_bytes.view_of()) == .Some((16u32, 24u32))
+
+    let d1 = decode_page(png_bytes.view_of(), 1000) catch { _ => {
+        assert false
+        return
+    } }
+    assert d1.w == 16u32 && d1.h == 24u32
+    assert d1.rgba.len() == 16 * 24 * 4
+    assert d1.rgba[0] == 200u8 && d1.rgba[1] == 40u8
+
+    let d2 = decode_page(webp_bytes.view_of(), 1000) catch { _ => {
+        assert false
+        return
+    } }
+    assert d2.w == 16u32 && d2.h == 24u32
+
+    let too_big = try {
+        let _ = decode_page(png_bytes.view_of(), 100)?
+        false
+    } catch {
+        MediaError.TooLarge { w, h } => w == 16u32 && h == 24u32,
+        _ => false,
+    }
+    assert too_big
+}
+
+test "decode_thumbnail preserves aspect ratio and downscales large images" {
+    let src = make_solid_image(640u32, 960u32, 30u8, 120u8, 200u8, 255u8)
+    let jpg_bytes = image.jpeg_encode_420(src, 85u32) catch { _ => {
+        assert false
+        return
+    } }
+    let thumb = decode_thumbnail(jpg_bytes.view_of(), 320u32, 480u32) catch { _ => {
+        assert false
+        return
+    } }
+    assert thumb.w == 320u32 && thumb.h == 480u32
+    assert thumb.rgba.len() == 320 * 480 * 4
+
+    assert fit_thumb_dims(100u32, 150u32, 320u32, 480u32) == (100u32, 150u32)
+    assert fit_thumb_dims(1200u32, 600u32, 320u32, 480u32) == (320u32, 160u32)
+}
+
+test "decoder rejects AVIF, JXL, GIF, BMP, and malformed bytes cleanly" {
+    let avif: [u8; 12] = [0u8, 0u8, 0u8, 24u8, 102u8, 116u8, 121u8, 112u8, 97u8, 118u8, 105u8, 102u8]
+    let jxl_cs: [u8; 4] = [0xFFu8, 0x0Au8, 0u8, 0u8]
+    let garbage: [u8; 6] = [1u8, 2u8, 3u8, 4u8, 5u8, 6u8]
+
+    let avif_err = try {
+        let _ = decode_page(avif, 1000)?
+        MediaError.Malformed
+    } catch { e => e }
+    assert avif_err == .UnsupportedCodec
+    let jxl_err = try {
+        let _ = decode_page(jxl_cs, 1000)?
+        MediaError.Malformed
+    } catch { e => e }
+    assert jxl_err == .UnsupportedCodec
+    let bad_err = try {
+        let _ = decode_page(garbage, 1000)?
+        MediaError.Malformed
+    } catch { e => e }
+    assert bad_err == .UnsupportedCodec
+
+    let corrupt_png: [u8; 8] = [0x89u8, 0x50u8, 0x4Eu8, 0x47u8, 0x0Du8, 0x0Au8, 0x1Au8, 0x0Au8]
+    let mal_err = try {
+        let _ = decode_page(corrupt_png, 1000)?
+        MediaError.UnsupportedCodec
+    } catch { e => e }
+    assert mal_err == .Malformed
+
+    let src = make_solid_image(4u32, 4u32, 10u8, 20u8, 30u8, 255u8)
+    let gif_bytes = image.gif_encode(src) catch { _ => {
+        assert false
+        return
+    } }
+    let bmp_bytes = image.bmp_encode(src) catch { _ => {
+        assert false
+        return
+    } }
+    assert probe_dimensions(gif_bytes.view_of()) == .None
+    assert probe_dimensions(bmp_bytes.view_of()) == .None
+    let gif_err = try {
+        let _ = decode_page(gif_bytes.view_of(), 1000)?
+        MediaError.Malformed
+    } catch { e => e }
+    assert gif_err == .UnsupportedCodec
+    let bmp_err = try {
+        let _ = decode_page(bmp_bytes.view_of(), 1000)?
+        MediaError.Malformed
+    } catch { e => e }
+    assert bmp_err == .UnsupportedCodec
+}

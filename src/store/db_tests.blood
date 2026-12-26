@@ -1,0 +1,83 @@
+namespace shiro
+
+test "LibraryDb opens in WAL mode with foreign keys and supports CRUD" {
+    provide { std.sys.SystemEnv, std.sys.SystemFs } {
+        let tmp = std.r#test.TempDir.with_prefix("shiro-db-") catch { _ => return }
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let db_path = std.path.join(std.r#test.TempDir.path(tmp), "library.db")
+        try {
+            let ldb = LibraryDb.open(db_path)?
+            defer ldb.close()
+
+            let fid = ldb.add_folder("/manga", 1000)?
+            let folders = ldb.list_folders()?
+            assert folders.len() == 1
+            assert folders[0].path == "/manga"
+
+            let sid = ldb.upsert_series(SeriesUpsert {
+                folder_id: fid,
+                path: "/manga/Berserk",
+                title: "Berserk",
+                sort_title: "berserk",
+                author: .Some("Kentaro Miura"),
+                summary: .Some("Dark fantasy"),
+                read_mode: .Some("rtl"),
+                cover_source: .Some("/manga/Berserk/vol01.cbz"),
+                cover_entry: .Some("001.png"),
+                added_at: 1000,
+            })?
+            let c1 = ldb.upsert_chapter(ChapterUpsert {
+                series_id: sid,
+                path: "/manga/Berserk/vol01.cbz",
+                title: "Vol. 01",
+                chapter_num: .Some(1.0),
+                volume_num: .Some(1.0),
+                kind: "cbz",
+                page_count: 200,
+                mtime: 5000,
+                size_bytes: 12345,
+            })?
+            let _ = ldb.upsert_chapter(ChapterUpsert {
+                series_id: sid,
+                path: "/manga/Berserk/vol02.cbz",
+                title: "Vol. 02",
+                chapter_num: .Some(2.0),
+                volume_num: .Some(2.0),
+                kind: "cbz",
+                page_count: 210,
+                mtime: 6000,
+                size_bytes: 23456,
+            })?
+            ldb.recompute_series_counts(sid)?
+            ldb.update_progress(c1, 42, true, 9000)?
+            ldb.set_series_accents(sid, .Some("#C01933"), .Some("#141012"))?
+
+            let rows = ldb.query_series_window(.Reading, .RecentlyRead, 0, 10)?
+            assert rows.len() == 1
+            assert rows[0].chapter_count == 2
+            assert rows[0].read_count == 1
+            assert rows[0].unread_count == 1
+            assert rows[0].accent_top == .Some("#C01933")
+
+            ldb.set_setting("theme.preset", "blood")?
+            assert ldb.get_setting("theme.preset")? == .Some("blood")
+            ldb.set_setting("theme.preset", "tokyo-night")?
+            assert ldb.get_setting("theme.preset")? == .Some("tokyo-night")
+
+            let col = ldb.create_collection("Favorites")?
+            ldb.add_series_to_collection(sid, col)?
+            let cols = ldb.list_collections()?
+            assert cols.len() == 1
+            assert cols[0].series_count == 1
+
+            ldb.mark_series_read(sid, 10000)?
+            assert ldb.count_series(.Completed)? == 1
+            ldb.reset_series_progress(sid)?
+            assert ldb.count_series(.Unread)? == 1
+
+            // Cascade delete when folder is removed.
+            ldb.remove_folder(fid)?
+            assert ldb.count_series(.All)? == 0
+        } catch { _ => assert false }
+    }
+}

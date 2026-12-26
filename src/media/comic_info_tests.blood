@@ -1,0 +1,54 @@
+namespace shiro
+
+test "parse_comic_info extracts full metadata, entities, tags, and CJK UTF-8" {
+    let raw = """
+<?xml version="1.0" encoding="utf-8"?>
+<ComicInfo>
+  <Title>月の記憶 &amp; 影</Title>
+  <Series>夜の物語</Series>
+  <Writer>山田太郎</Writer>
+  <Penciller>Fallback Artist</Penciller>
+  <Summary>A &lt;quiet&gt; story &#x2014; 日本語テスト.</Summary>
+  <Number>12.5</Number>
+  <Volume>3</Volume>
+  <Year>2024</Year>
+  <Manga>YesAndRightToLeft</Manga>
+  <Genre>Seinen, Mystery</Genre>
+  <Tags>Mystery, Award Winner, Slow Burn</Tags>
+</ComicInfo>
+"""
+    let info = parse_comic_info(std.bytes.of_str(raw).view_of())
+    assert info.title == "月の記憶 & 影"
+    assert info.series == "夜の物語"
+    assert info.author == "山田太郎"
+    assert info.summary == "A <quiet> story — 日本語テスト."
+    assert info.number == .Some(12.5)
+    assert info.volume == .Some(3.0)
+    assert info.year == .Some(2024u32)
+    assert info.manga_rtl == .Some(true)
+    assert info.tags.len() == 4
+    assert info.tags[0] == "Seinen"
+    assert info.tags[1] == "Mystery"
+    assert info.tags[2] == "Award Winner"
+    assert info.tags[3] == "Slow Burn"
+}
+
+test "parse_comic_info uses Penciller fallback and Manga=No" {
+    let raw = "<ComicInfo><Penciller>Kentaro</Penciller><Manga>No</Manga></ComicInfo>"
+    let info = parse_comic_info(std.bytes.of_str(raw).view_of())
+    assert info.author == "Kentaro"
+    assert info.manga_rtl == .Some(false)
+    assert info.title == ""
+    assert info.number == .None
+    assert info.tags.len() == 0
+}
+
+test "parse_comic_info tolerates malformed and empty XML gracefully" {
+    let empty = parse_comic_info([])
+    assert empty.title == "" && empty.author == ""
+
+    let broken = "<ComicInfo><Title>Good Title</Title><Series>Truncated"
+    let info = parse_comic_info(std.bytes.of_str(broken).view_of())
+    assert info.title == "Good Title"
+    assert info.series == "Truncated"
+}

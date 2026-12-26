@@ -1,0 +1,31 @@
+namespace shiro
+
+test "thumb cache key is deterministic and save/load/prune work" {
+    let k1 = thumb_key("/manga/a.cbz", 1234, 5678)
+    let k2 = thumb_key("/manga/a.cbz", 1234, 5678)
+    let k3 = thumb_key("/manga/a.cbz", 1235, 5678)
+    assert k1 == k2
+    assert k1 != k3
+    assert k1.len() == 16
+
+    provide { std.sys.SystemEnv, std.sys.SystemFs } {
+        let tmp = std.r#test.TempDir.with_prefix("shiro-thumb-") catch { _ => return }
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let dir = std.r#test.TempDir.path(tmp)
+        try {
+            assert !has_thumb(dir, "/manga/a.cbz", 1234, 5678)
+            let _ = save_thumb_bytes(dir, "/manga/a.cbz", 1234, 5678, [1u8, 2u8, 3u8])?
+            let _ = save_thumb_bytes(dir, "/manga/b.cbz", 1111, 2222, [4u8, 5u8])?
+            assert has_thumb(dir, "/manga/a.cbz", 1234, 5678)
+            let loaded = load_thumb_bytes(dir, "/manga/a.cbz", 1234, 5678)
+            assert loaded.is_some()
+            let .Some(b) = loaded else { return }
+            assert b.len() == 3 && b[2] == 3u8
+
+            let pruned = prune_orphans(dir, [k1])?
+            assert pruned == 1
+            assert has_thumb(dir, "/manga/a.cbz", 1234, 5678)
+            assert !has_thumb(dir, "/manga/b.cbz", 1111, 2222)
+        } catch { _ => assert false }
+    }
+}

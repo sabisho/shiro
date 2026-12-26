@@ -1,0 +1,58 @@
+namespace shiro
+
+test "query_series_window paginates 1500 synthetic series and search_series_fuzzy ranks" {
+    provide { std.sys.SystemEnv, std.sys.SystemFs } {
+        let tmp = std.r#test.TempDir.with_prefix("shiro-q-") catch { _ => return }
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let db_path = std.path.join(std.r#test.TempDir.path(tmp), "scale.db")
+        try {
+            let ldb = LibraryDb.open(db_path)?
+            defer ldb.close()
+            let fid = ldb.add_folder("/lib", 1)?
+
+            let _ = ldb.db.exec("BEGIN")?
+            let i: i64 = 0
+            while i < 1500 {
+                let title = if i == 42 {
+                    "Vagabond"
+                } else if i == 100 {
+                    "夜の物語"
+                } else {
+                    "Series $i"
+                }
+                let sort_t = if i == 42 {
+                    "vagabond"
+                } else if i == 100 {
+                    "夜の物語"
+                } else {
+                    "series $i"
+                }
+                let _ = ldb.upsert_series(SeriesUpsert {
+                    folder_id: fid,
+                    path: "/lib/s_$i",
+                    title,
+                    sort_title: sort_t,
+                    author: .None,
+                    summary: .None,
+                    read_mode: .None,
+                    cover_source: .None,
+                    cover_entry: .None,
+                    added_at: i,
+                })?
+                i += 1
+            }
+            let _ = ldb.db.exec("COMMIT")?
+
+            assert ldb.count_series(.All)? == 1500
+            let page1 = ldb.query_series_window(.All, .TitleAsc, 0, 50)?
+            let page2 = ldb.query_series_window(.All, .TitleAsc, 50, 50)?
+            assert page1.len() == 50
+            assert page2.len() == 50
+            assert page1[0].id != page2[0].id
+
+            let hits = ldb.search_series_fuzzy("vgbnd", 5)?
+            assert hits.len() > 0
+            assert hits[0].title == "Vagabond"
+        } catch { _ => assert false }
+    }
+}

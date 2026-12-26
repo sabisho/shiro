@@ -1,0 +1,88 @@
+namespace shiro
+
+test "classify_image_ext strictly enforces allowlist and flags avif/jxl" {
+    assert classify_image_ext("001.png") == .Supported
+    assert classify_image_ext("002.JPG") == .Supported
+    assert classify_image_ext("cover.Jpeg") == .Supported
+    assert classify_image_ext("dir/004.WebP") == .Supported
+
+    assert classify_image_ext("005.avif") == .UnsupportedCodec
+    assert classify_image_ext("006.JXL") == .UnsupportedCodec
+
+    assert classify_image_ext("anim.gif") == .Ignored
+    assert classify_image_ext("scan.bmp") == .Ignored
+    assert classify_image_ext("scan.tiff") == .Ignored
+    assert classify_image_ext("raw.qoi") == .Ignored
+    assert classify_image_ext("raw.ppm") == .Ignored
+    assert classify_image_ext("ComicInfo.xml") == .Ignored
+    assert classify_image_ext(".png") == .Ignored
+    assert classify_image_ext("noext") == .Ignored
+}
+
+test "is_ignored_archive_entry filters macOS metadata, dotfiles, and dirs" {
+    assert is_ignored_archive_entry("__MACOSX/._001.png")
+    assert is_ignored_archive_entry("ch1/.DS_Store")
+    assert is_ignored_archive_entry(".hidden.png")
+    assert is_ignored_archive_entry("ch1/")
+    assert !is_ignored_archive_entry("ch1/001.png")
+    assert !is_ignored_archive_entry("第1話/002.webp")
+}
+
+test "list_cbz_pages sorts naturally, ignores macOS junk, and finds ComicInfo.xml" {
+    let ar = zip.Archive.new()
+    try {
+        ar.put("010.png", [1u8, 2u8], .Stored)?
+        ar.put("002.jpg", [3u8, 4u8], .Stored)?
+        ar.put("003.avif", [5u8], .Stored)?
+        ar.put("004.gif", [6u8], .Stored)?
+        ar.put("__MACOSX/._002.jpg", [7u8], .Stored)?
+        ar.put(".hidden.png", [8u8], .Stored)?
+        ar.put("sub/ComicInfo.xml", std.bytes.of_str("<ComicInfo/>").view_of(), .Stored)?
+        ar.put("ComicInfo.xml", std.bytes.of_str("<ComicInfo/>").view_of(), .Stored)?
+    } catch { _ => assert false }
+
+    let data = ar.to_bytes()
+    let pages = list_cbz_pages(data.view_of()) catch { _ => [] }
+    assert pages.len() == 3
+    assert pages[0].name == "002.jpg"
+    assert pages[0].index == 0
+    assert pages[0].support == .Supported
+    assert pages[1].name == "003.avif"
+    assert pages[1].index == 1
+    assert pages[1].support == .UnsupportedCodec
+    assert pages[2].name == "010.png"
+    assert pages[2].index == 2
+    assert has_unsupported_codec_pages(pages.view_of())
+
+    let ci = find_comic_info_entry(data.view_of())
+    assert ci.is_some()
+    let .Some(idx) = ci else { return }
+    assert ar.entries()[idx].path == "ComicInfo.xml"
+}
+
+test "list_dir_pages and read_page_bytes work on TempDir" {
+    provide { std.sys.SystemEnv, std.sys.SystemFs } {
+        let tmp = std.r#test.TempDir.with_prefix("shiro-src-") catch { _ => return }
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let dir = std.r#test.TempDir.path(tmp)
+        let p1 = std.path.join(dir, "page10.png")
+        let p2 = std.path.join(dir, "page2.webp")
+        let p3 = std.path.join(dir, "page3.jxl")
+        let p4 = std.path.join(dir, "ignore.gif")
+        try {
+            std.sys.Fs.write(p1, [10u8, 20u8])?
+            std.sys.Fs.write(p2, [30u8, 40u8, 50u8])?
+            std.sys.Fs.write(p3, [60u8])?
+            std.sys.Fs.write(p4, [70u8])?
+            let pages = list_dir_pages(dir)?
+            assert pages.len() == 3
+            assert pages[0].name == "page2.webp"
+            assert pages[1].name == "page3.jxl"
+            assert pages[1].support == .UnsupportedCodec
+            assert pages[2].name == "page10.png"
+            let b = read_page_bytes(.Dir, dir, pages[0]) catch { _ => [] }
+            assert b.len() == 3
+            assert b[0] == 30u8
+        } catch { _ => assert false }
+    }
+}
