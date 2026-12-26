@@ -65,7 +65,10 @@ CREATE TABLE IF NOT EXISTS settings (
 CREATE INDEX IF NOT EXISTS idx_series_last_read ON series(last_read_at DESC);
 CREATE INDEX IF NOT EXISTS idx_series_status ON series(status);
 CREATE INDEX IF NOT EXISTS idx_series_sort_title ON series(sort_title);
+CREATE INDEX IF NOT EXISTS idx_series_folder_id ON series(folder_id);
+CREATE INDEX IF NOT EXISTS idx_series_added_at ON series(added_at DESC);
 CREATE INDEX IF NOT EXISTS idx_chapters_series_order ON chapters(series_id, volume_num, chapter_num);
+CREATE INDEX IF NOT EXISTS idx_chapters_last_read ON chapters(last_read_at DESC);
 """
 
 const SQL_UPSERT_SERIES: str = "INSERT INTO series (folder_id, path, title, sort_title, author, summary, read_mode, cover_source, cover_entry, added_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10) ON CONFLICT(path) DO UPDATE SET title = excluded.title, sort_title = excluded.sort_title, author = COALESCE(excluded.author, series.author), summary = COALESCE(excluded.summary, series.summary), read_mode = COALESCE(excluded.read_mode, series.read_mode), cover_source = COALESCE(excluded.cover_source, series.cover_source), cover_entry = COALESCE(excluded.cover_entry, series.cover_entry)"
@@ -77,6 +80,16 @@ const SQL_UPSERT_CHAPTER: str = "INSERT INTO chapters (series_id, path, title, c
 const SQL_CHAPTER_ID_BY_PATH: str = "SELECT id FROM chapters WHERE path = ?1"
 
 const SQL_UPDATE_PROGRESS: str = "UPDATE chapters SET last_page = ?1, completed = ?2, new_flag = 0, last_read_at = ?3 WHERE id = ?4"
+
+const SQL_CHAPTER_SERIES: str = "SELECT series_id FROM chapters WHERE id = ?1"
+
+const SQL_RECOMPUTE_STATS: str = "SELECT COUNT(*), COALESCE(SUM(CASE WHEN completed != 0 THEN 1 ELSE 0 END), 0), MAX(last_read_at), COALESCE(SUM(CASE WHEN last_page > 0 OR completed != 0 THEN 1 ELSE 0 END), 0) FROM chapters WHERE series_id = ?1"
+
+const SQL_RECOMPUTE_UPDATE: str = "UPDATE series SET chapter_count = ?1, read_count = ?2, unread_count = ?3, status = ?4, last_read_at = ?5 WHERE id = ?6"
+
+const SQL_DELETE_TAGS: str = "DELETE FROM tags WHERE series_id = ?1"
+
+const SQL_INSERT_TAG: str = "INSERT OR IGNORE INTO tags (series_id, tag) VALUES (?1, ?2)"
 
 const SQL_GET_SETTING: str = "SELECT value FROM settings WHERE key = ?1"
 
@@ -130,6 +143,11 @@ pub linear struct LibraryDb {
     stmt_upsert_chapter: bsqlite.Statement,
     stmt_chapter_id: bsqlite.Statement,
     stmt_update_progress: bsqlite.Statement,
+    stmt_chapter_series: bsqlite.Statement,
+    stmt_recompute_stats: bsqlite.Statement,
+    stmt_recompute_update: bsqlite.Statement,
+    stmt_delete_tags: bsqlite.Statement,
+    stmt_insert_tag: bsqlite.Statement,
     stmt_get_setting: bsqlite.Statement,
     stmt_set_setting: bsqlite.Statement,
     stmt_set_accents: bsqlite.Statement,
@@ -198,6 +216,7 @@ fn finish_stmt(move st: bsqlite.Statement, mut db: bsqlite.Database) needs { std
 }
 
 fn run_stmt_done(mut st: bsqlite.Statement, mut db: bsqlite.Database) needs { std.sys.Fs } fails { bsqlite.Error } {
+    errdefer { let _ = try st.reset(mut db) }
     loop {
         match st.step(mut db)? {
             .Row => continue,
@@ -258,7 +277,67 @@ pub fn LibraryDb.open(path: str) -> LibraryDb needs { std.sys.Fs } fails { bsqli
         db.close()
         fail e
     } }
+    let s_cs = db.prepare(SQL_CHAPTER_SERIES) catch { e => {
+        finish_stmt(move s5, mut db)
+        finish_stmt(move s4, mut db)
+        finish_stmt(move s3, mut db)
+        finish_stmt(move s2, mut db)
+        finish_stmt(move s1, mut db)
+        db.close()
+        fail e
+    } }
+    let s_rs = db.prepare(SQL_RECOMPUTE_STATS) catch { e => {
+        finish_stmt(move s_cs, mut db)
+        finish_stmt(move s5, mut db)
+        finish_stmt(move s4, mut db)
+        finish_stmt(move s3, mut db)
+        finish_stmt(move s2, mut db)
+        finish_stmt(move s1, mut db)
+        db.close()
+        fail e
+    } }
+    let s_ru = db.prepare(SQL_RECOMPUTE_UPDATE) catch { e => {
+        finish_stmt(move s_rs, mut db)
+        finish_stmt(move s_cs, mut db)
+        finish_stmt(move s5, mut db)
+        finish_stmt(move s4, mut db)
+        finish_stmt(move s3, mut db)
+        finish_stmt(move s2, mut db)
+        finish_stmt(move s1, mut db)
+        db.close()
+        fail e
+    } }
+    let s_dt = db.prepare(SQL_DELETE_TAGS) catch { e => {
+        finish_stmt(move s_ru, mut db)
+        finish_stmt(move s_rs, mut db)
+        finish_stmt(move s_cs, mut db)
+        finish_stmt(move s5, mut db)
+        finish_stmt(move s4, mut db)
+        finish_stmt(move s3, mut db)
+        finish_stmt(move s2, mut db)
+        finish_stmt(move s1, mut db)
+        db.close()
+        fail e
+    } }
+    let s_it = db.prepare(SQL_INSERT_TAG) catch { e => {
+        finish_stmt(move s_dt, mut db)
+        finish_stmt(move s_ru, mut db)
+        finish_stmt(move s_rs, mut db)
+        finish_stmt(move s_cs, mut db)
+        finish_stmt(move s5, mut db)
+        finish_stmt(move s4, mut db)
+        finish_stmt(move s3, mut db)
+        finish_stmt(move s2, mut db)
+        finish_stmt(move s1, mut db)
+        db.close()
+        fail e
+    } }
     let s6 = db.prepare(SQL_GET_SETTING) catch { e => {
+        finish_stmt(move s_it, mut db)
+        finish_stmt(move s_dt, mut db)
+        finish_stmt(move s_ru, mut db)
+        finish_stmt(move s_rs, mut db)
+        finish_stmt(move s_cs, mut db)
         finish_stmt(move s5, mut db)
         finish_stmt(move s4, mut db)
         finish_stmt(move s3, mut db)
@@ -269,6 +348,11 @@ pub fn LibraryDb.open(path: str) -> LibraryDb needs { std.sys.Fs } fails { bsqli
     } }
     let s7 = db.prepare(SQL_SET_SETTING) catch { e => {
         finish_stmt(move s6, mut db)
+        finish_stmt(move s_it, mut db)
+        finish_stmt(move s_dt, mut db)
+        finish_stmt(move s_ru, mut db)
+        finish_stmt(move s_rs, mut db)
+        finish_stmt(move s_cs, mut db)
         finish_stmt(move s5, mut db)
         finish_stmt(move s4, mut db)
         finish_stmt(move s3, mut db)
@@ -280,6 +364,11 @@ pub fn LibraryDb.open(path: str) -> LibraryDb needs { std.sys.Fs } fails { bsqli
     let s8 = db.prepare(SQL_SET_ACCENTS) catch { e => {
         finish_stmt(move s7, mut db)
         finish_stmt(move s6, mut db)
+        finish_stmt(move s_it, mut db)
+        finish_stmt(move s_dt, mut db)
+        finish_stmt(move s_ru, mut db)
+        finish_stmt(move s_rs, mut db)
+        finish_stmt(move s_cs, mut db)
         finish_stmt(move s5, mut db)
         finish_stmt(move s4, mut db)
         finish_stmt(move s3, mut db)
@@ -295,6 +384,11 @@ pub fn LibraryDb.open(path: str) -> LibraryDb needs { std.sys.Fs } fails { bsqli
         stmt_upsert_chapter: move s3,
         stmt_chapter_id: move s4,
         stmt_update_progress: move s5,
+        stmt_chapter_series: move s_cs,
+        stmt_recompute_stats: move s_rs,
+        stmt_recompute_update: move s_ru,
+        stmt_delete_tags: move s_dt,
+        stmt_insert_tag: move s_it,
         stmt_get_setting: move s6,
         stmt_set_setting: move s7,
         stmt_set_accents: move s8,
@@ -310,6 +404,11 @@ pub fn LibraryDb.close(move ldb: LibraryDb) needs { std.sys.Fs } {
         stmt_upsert_chapter,
         stmt_chapter_id,
         stmt_update_progress,
+        stmt_chapter_series,
+        stmt_recompute_stats,
+        stmt_recompute_update,
+        stmt_delete_tags,
+        stmt_insert_tag,
         stmt_get_setting,
         stmt_set_setting,
         stmt_set_accents,
@@ -317,12 +416,34 @@ pub fn LibraryDb.close(move ldb: LibraryDb) needs { std.sys.Fs } {
     finish_stmt(move stmt_set_accents, mut db)
     finish_stmt(move stmt_set_setting, mut db)
     finish_stmt(move stmt_get_setting, mut db)
+    finish_stmt(move stmt_insert_tag, mut db)
+    finish_stmt(move stmt_delete_tags, mut db)
+    finish_stmt(move stmt_recompute_update, mut db)
+    finish_stmt(move stmt_recompute_stats, mut db)
+    finish_stmt(move stmt_chapter_series, mut db)
     finish_stmt(move stmt_update_progress, mut db)
     finish_stmt(move stmt_chapter_id, mut db)
     finish_stmt(move stmt_upsert_chapter, mut db)
     finish_stmt(move stmt_series_id, mut db)
     finish_stmt(move stmt_upsert_series, mut db)
     db.close()
+}
+
+/// Begins an explicit SQLite transaction on `ldb`.
+pub fn LibraryDb.begin_tx(mut ldb: LibraryDb) needs { std.sys.Fs } fails { bsqlite.Error } {
+    let _ = ldb.db.exec("BEGIN")?
+}
+
+/// Commits the active SQLite transaction on `ldb`.
+pub fn LibraryDb.commit_tx(mut ldb: LibraryDb) needs { std.sys.Fs } fails { bsqlite.Error } {
+    let _ = ldb.db.exec("COMMIT")?
+}
+
+/// Rolls back the active SQLite transaction on `ldb` if one is currently open.
+pub fn LibraryDb.rollback_tx(mut ldb: LibraryDb) needs { std.sys.Fs } {
+    if ldb.db.is_in_transaction() {
+        let _ = try ldb.db.exec("ROLLBACK")
+    }
 }
 
 pub fn LibraryDb.add_folder(mut ldb: LibraryDb, path: str, added_at: i64) -> i64 needs { std.sys.Fs } fails { bsqlite.Error } {
@@ -396,12 +517,15 @@ pub fn LibraryDb.upsert_series(mut ldb: LibraryDb, s: SeriesUpsert) -> i64 needs
     ldb.stmt_series_id.bind(1u32, bsqlite.OwnedVal.text(s.path))?
     let id: i64 = 0
     let found = false
-    if ldb.stmt_series_id.step(mut ldb.db)? is .Row {
-        let col = ldb.stmt_series_id.column(0u32)?
-        id = val_as_i64(col)
-        found = true
+    {
+        errdefer { let _ = try ldb.stmt_series_id.reset(mut ldb.db) }
+        if ldb.stmt_series_id.step(mut ldb.db)? is .Row {
+            let col = ldb.stmt_series_id.column(0u32)?
+            id = val_as_i64(col)
+            found = true
+        }
+        ldb.stmt_series_id.reset(mut ldb.db)?
     }
-    ldb.stmt_series_id.reset(mut ldb.db)?
     if !found { fail .NotFound }
     id
 }
@@ -423,29 +547,36 @@ pub fn LibraryDb.upsert_chapter(mut ldb: LibraryDb, c: ChapterUpsert) -> i64 nee
     ldb.stmt_chapter_id.bind(1u32, bsqlite.OwnedVal.text(c.path))?
     let id: i64 = 0
     let found = false
-    if ldb.stmt_chapter_id.step(mut ldb.db)? is .Row {
-        let col = ldb.stmt_chapter_id.column(0u32)?
-        id = val_as_i64(col)
-        found = true
+    {
+        errdefer { let _ = try ldb.stmt_chapter_id.reset(mut ldb.db) }
+        if ldb.stmt_chapter_id.step(mut ldb.db)? is .Row {
+            let col = ldb.stmt_chapter_id.column(0u32)?
+            id = val_as_i64(col)
+            found = true
+        }
+        ldb.stmt_chapter_id.reset(mut ldb.db)?
     }
-    ldb.stmt_chapter_id.reset(mut ldb.db)?
     if !found { fail .NotFound }
     id
 }
 
 pub fn LibraryDb.recompute_series_counts(mut ldb: LibraryDb, series_id: i64) needs { std.sys.Fs } fails { bsqlite.Error } {
-    let rows = ldb.db.query_params(
-        "SELECT COUNT(*), COALESCE(SUM(CASE WHEN completed != 0 THEN 1 ELSE 0 END), 0), MAX(last_read_at), COALESCE(SUM(CASE WHEN last_page > 0 OR completed != 0 THEN 1 ELSE 0 END), 0) FROM chapters WHERE series_id = ?1",
-        [.Int(series_id)],
-    )?
+    ldb.stmt_recompute_stats.clear_bindings()?
+    ldb.stmt_recompute_stats.bind(1u32, .Int(series_id))?
     let total: i64 = 0
     let read_c: i64 = 0
     let max_read: Option<i64> = .None
     let touched: i64 = 0
-    if rows.cell(0, 0) is .Some(v) { total = val_as_i64(v) }
-    if rows.cell(0, 1) is .Some(v) { read_c = val_as_i64(v) }
-    if rows.cell(0, 2) is .Some(v) { max_read = val_as_opt_i64(v) }
-    if rows.cell(0, 3) is .Some(v) { touched = val_as_i64(v) }
+    {
+        errdefer { let _ = try ldb.stmt_recompute_stats.reset(mut ldb.db) }
+        if ldb.stmt_recompute_stats.step(mut ldb.db)? is .Row {
+            total = val_as_i64(ldb.stmt_recompute_stats.column(0u32)?)
+            read_c = val_as_i64(ldb.stmt_recompute_stats.column(1u32)?)
+            max_read = val_as_opt_i64(ldb.stmt_recompute_stats.column(2u32)?)
+            touched = val_as_i64(ldb.stmt_recompute_stats.column(3u32)?)
+        }
+        ldb.stmt_recompute_stats.reset(mut ldb.db)?
+    }
     let unread = total - read_c
     let status = if total > 0 && read_c == total {
         "completed"
@@ -458,10 +589,14 @@ pub fn LibraryDb.recompute_series_counts(mut ldb: LibraryDb, series_id: i64) nee
         .Some(ts) => .Int(ts),
         .None => .Null,
     }
-    let _ = ldb.db.exec_params(
-        "UPDATE series SET chapter_count = ?1, read_count = ?2, unread_count = ?3, status = ?4, last_read_at = ?5 WHERE id = ?6",
-        [.Int(total), .Int(read_c), .Int(unread), bsqlite.OwnedVal.text(status), last_val, .Int(series_id)],
-    )?
+    ldb.stmt_recompute_update.clear_bindings()?
+    ldb.stmt_recompute_update.bind(1u32, .Int(total))?
+    ldb.stmt_recompute_update.bind(2u32, .Int(read_c))?
+    ldb.stmt_recompute_update.bind(3u32, .Int(unread))?
+    ldb.stmt_recompute_update.bind(4u32, bsqlite.OwnedVal.text(status))?
+    ldb.stmt_recompute_update.bind(5u32, last_val)?
+    ldb.stmt_recompute_update.bind(6u32, .Int(series_id))?
+    run_stmt_done(mut ldb.stmt_recompute_update, mut ldb.db)?
 }
 
 pub fn LibraryDb.update_progress(mut ldb: LibraryDb, chapter_id: i64, last_page: i64, completed: bool, read_at: i64) needs { std.sys.Fs } fails { bsqlite.Error } {
@@ -472,9 +607,18 @@ pub fn LibraryDb.update_progress(mut ldb: LibraryDb, chapter_id: i64, last_page:
     ldb.stmt_update_progress.bind(4u32, .Int(chapter_id))?
     run_stmt_done(mut ldb.stmt_update_progress, mut ldb.db)?
 
-    let rows = ldb.db.query_params("SELECT series_id FROM chapters WHERE id = ?1", [.Int(chapter_id)])?
-    if rows.cell(0, 0) is .Some(v) {
-        ldb.recompute_series_counts(val_as_i64(v))?
+    ldb.stmt_chapter_series.clear_bindings()?
+    ldb.stmt_chapter_series.bind(1u32, .Int(chapter_id))?
+    let sid: Option<i64> = .None
+    {
+        errdefer { let _ = try ldb.stmt_chapter_series.reset(mut ldb.db) }
+        if ldb.stmt_chapter_series.step(mut ldb.db)? is .Row {
+            sid = .Some(val_as_i64(ldb.stmt_chapter_series.column(0u32)?))
+        }
+        ldb.stmt_chapter_series.reset(mut ldb.db)?
+    }
+    if sid is .Some(s) {
+        ldb.recompute_series_counts(s)?
     }
 }
 
@@ -503,14 +647,16 @@ pub fn LibraryDb.set_series_accents(mut ldb: LibraryDb, series_id: i64, accent_t
 }
 
 pub fn LibraryDb.set_series_tags(mut ldb: LibraryDb, series_id: i64, tags: [str]) needs { std.sys.Fs } fails { bsqlite.Error } {
-    let _ = ldb.db.exec_params("DELETE FROM tags WHERE series_id = ?1", [.Int(series_id)])?
+    ldb.stmt_delete_tags.clear_bindings()?
+    ldb.stmt_delete_tags.bind(1u32, .Int(series_id))?
+    run_stmt_done(mut ldb.stmt_delete_tags, mut ldb.db)?
     for t in tags {
         let trimmed = t.trim()
         if trimmed.is_empty() { continue }
-        let _ = ldb.db.exec_params(
-            "INSERT INTO tags (series_id, tag) VALUES (?1, ?2) ON CONFLICT DO NOTHING",
-            [.Int(series_id), bsqlite.OwnedVal.text(trimmed)],
-        )?
+        ldb.stmt_insert_tag.clear_bindings()?
+        ldb.stmt_insert_tag.bind(1u32, .Int(series_id))?
+        ldb.stmt_insert_tag.bind(2u32, bsqlite.OwnedVal.text(trimmed))?
+        run_stmt_done(mut ldb.stmt_insert_tag, mut ldb.db)?
     }
 }
 
@@ -518,11 +664,14 @@ pub fn LibraryDb.get_setting(mut ldb: LibraryDb, key: str) -> Option<str> needs 
     ldb.stmt_get_setting.clear_bindings()?
     ldb.stmt_get_setting.bind(1u32, bsqlite.OwnedVal.text(key))?
     let out: Option<str> = .None
-    if ldb.stmt_get_setting.step(mut ldb.db)? is .Row {
-        let col = ldb.stmt_get_setting.column(0u32)?
-        out = .Some(val_as_str(col))
+    {
+        errdefer { let _ = try ldb.stmt_get_setting.reset(mut ldb.db) }
+        if ldb.stmt_get_setting.step(mut ldb.db)? is .Row {
+            let col = ldb.stmt_get_setting.column(0u32)?
+            out = .Some(val_as_str(col))
+        }
+        ldb.stmt_get_setting.reset(mut ldb.db)?
     }
-    ldb.stmt_get_setting.reset(mut ldb.db)?
     out
 }
 

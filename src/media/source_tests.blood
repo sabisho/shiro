@@ -58,6 +58,20 @@ test "list_cbz_pages sorts naturally, ignores macOS junk, and finds ComicInfo.xm
     assert ci.is_some()
     let .Some(idx) = ci else { return }
     assert ar.entries()[idx].path == "ComicInfo.xml"
+
+    let cbz = OpenCbz.from_bytes(data.view_of()) catch { _ => {
+        assert false
+        return
+    } }
+    assert cbz.page_count() == 3
+    assert cbz.pages()[0].name == "002.jpg"
+    let p0 = cbz.read_page(0) catch { _ => [] }
+    assert p0.len() == 2 && p0[0] == 3u8 && p0[1] == 4u8
+    let reusable: Vec<u8> = []
+    let n0 = cbz.read_page_into(2, mut reusable) catch { _ => 0 }
+    assert n0 == 2 && reusable.len() == 2 && reusable[0] == 1u8
+    let p0_one = read_cbz_page_from_bytes(data.view_of(), cbz.pages()[0]) catch { _ => [] }
+    assert p0_one.len() == 2 && p0_one[1] == 4u8
 }
 
 test "list_dir_pages and read_page_bytes work on TempDir" {

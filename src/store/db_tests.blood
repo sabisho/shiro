@@ -70,6 +70,26 @@ test "LibraryDb opens in WAL mode with foreign keys and supports CRUD" {
             assert cols.len() == 1
             assert cols[0].series_count == 1
 
+            ldb.set_series_tags(sid, ["Dark Fantasy", "Seinen", "Seinen", "  "])?
+            let tag_rows = ldb.db.query_params("SELECT tag FROM tags WHERE series_id = ?1 ORDER BY tag ASC", [.Int(sid)])?
+            assert tag_rows.len() == 2
+            ldb.set_series_tags(sid, ["Action"])?
+            let tag_rows2 = ldb.db.query_params("SELECT tag FROM tags WHERE series_id = ?1", [.Int(sid)])?
+            assert tag_rows2.len() == 1
+
+            let idx_rows = ldb.db.query("SELECT name FROM sqlite_master WHERE type = 'index' AND name IN ('idx_chapters_last_read', 'idx_series_folder_id', 'idx_series_added_at')")?
+            assert idx_rows.len() == 3
+
+            ldb.begin_tx()?
+            ldb.set_setting("tx.test", "rollback")?
+            ldb.rollback_tx()
+            assert ldb.get_setting("tx.test")? == .None
+
+            ldb.begin_tx()?
+            ldb.set_setting("tx.test", "commit")?
+            ldb.commit_tx()?
+            assert ldb.get_setting("tx.test")? == .Some("commit")
+
             ldb.mark_series_read(sid, 10000)?
             assert ldb.count_series(.Completed)? == 1
             ldb.reset_series_progress(sid)?

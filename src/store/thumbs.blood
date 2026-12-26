@@ -57,11 +57,25 @@ pub fn save_thumb_bytes(cache_dir: str, source_path: str, mtime: i64, size_bytes
 }
 
 /// Encodes a `DecodedImage` as compact WebP and writes it to the disk thumbnail cache.
+/// Note: `pkg/image.webp_encode` borrows an owning `image.Image`; prefer
+/// `save_thumb_image_owned` when transferring ownership to avoid copying the RGBA buffer.
 pub fn save_thumb_image(cache_dir: str, source_path: str, mtime: i64, size_bytes: i64, img: view DecodedImage) -> str needs { std.sys.Fs } fails { std.sys.IoError, MediaError } {
     let tmp_img = image.Image {
         w: img.w,
         h: img.h,
         pixels: img.rgba.clone(),
+    }
+    let encoded = image.webp_encode(tmp_img) catch { _ => fail .Malformed }
+    save_thumb_bytes(cache_dir, source_path, mtime, size_bytes, encoded.view_of())?
+}
+
+/// Encodes an owned `DecodedImage` as compact WebP without cloning its RGBA pixel buffer
+/// and writes it atomically to the disk thumbnail cache.
+pub fn save_thumb_image_owned(cache_dir: str, source_path: str, mtime: i64, size_bytes: i64, move img: DecodedImage) -> str needs { std.sys.Fs } fails { std.sys.IoError, MediaError } {
+    let tmp_img = image.Image {
+        w: img.w,
+        h: img.h,
+        pixels: move img.rgba,
     }
     let encoded = image.webp_encode(tmp_img) catch { _ => fail .Malformed }
     save_thumb_bytes(cache_dir, source_path, mtime, size_bytes, encoded.view_of())?

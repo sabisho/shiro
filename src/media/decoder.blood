@@ -13,7 +13,18 @@ pub struct DecodedImage {
     pub rgba: Vec<u8>,
 }
 
-/// Checks if raw bytes start with an AVIF/HEIF container signature (`ftypavif`/`ftypavis`).
+@budget(max_heap_allocs: 0)
+fn is_avif_brand(b0: u8, b1: u8, b2: u8, b3: u8) -> bool {
+    b0 == 97u8 && b1 == 118u8 && b2 == 105u8 && (b3 == 102u8 || b3 == 115u8)
+}
+
+@budget(max_heap_allocs: 0)
+fn is_mif_brand(b0: u8, b1: u8, b2: u8, b3: u8) -> bool {
+    b0 == 109u8 && (b1 == 105u8 || b1 == 115u8) && b2 == 102u8 && b3 == 49u8
+}
+
+/// Checks if raw bytes start with an AVIF/HEIF container signature
+/// (`ftypavif`/`ftypavis`, or `ftypmif1`/`ftypmsf1` with `avif`/`avis` compatible brand).
 @budget(max_heap_allocs: 0)
 pub fn is_avif_magic(bytes: [u8]) -> bool {
     if bytes.len() < 12 { return false }
@@ -24,9 +35,23 @@ pub fn is_avif_magic(bytes: [u8]) -> bool {
     let b9 = bytes[9]
     let b10 = bytes[10]
     let b11 = bytes[11]
-    // "avif" or "avis"
-    if b8 == 97u8 && b9 == 118u8 && b10 == 105u8 && (b11 == 102u8 || b11 == 115u8) {
+    if is_avif_brand(b8, b9, b10, b11) {
         return true
+    }
+    if is_mif_brand(b8, b9, b10, b11) && bytes.len() >= 20 {
+        let box_sz = (bytes[0].to_u64() << 24)
+            | (bytes[1].to_u64() << 16)
+            | (bytes[2].to_u64() << 8)
+            | bytes[3].to_u64()
+        let limit = if box_sz >= 20 && box_sz < bytes.len() { box_sz } else { bytes.len() }
+        let capped = if limit > 256 { 256u64 } else { limit }
+        let off: u64 = 16
+        while off + 4 <= capped {
+            if is_avif_brand(bytes[off], bytes[off + 1], bytes[off + 2], bytes[off + 3]) {
+                return true
+            }
+            off += 4
+        }
     }
     false
 }

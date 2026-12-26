@@ -17,7 +17,7 @@ test "scan_folder ingests CBZ, ComicInfo, CJK dir, skips unchanged, and removes 
             let ar = zip.Archive.new()
             ar.put("001.webp", [10u8, 20u8], .Stored) catch { _ => assert false }
             ar.put("002.png", [30u8, 40u8], .Stored) catch { _ => assert false }
-            let xml_str = "<ComicInfo><Series>Silent Sky</Series><Title>Arrival</Title><Writer>Sato</Writer><Number>1</Number><Manga>YesAndRightToLeft</Manga></ComicInfo>"
+            let xml_str = "<ComicInfo><Series>Silent Sky</Series><Title>Arrival</Title><Writer>Sato</Writer><Number>1</Number><Tags>Action, Sci-Fi</Tags><Manga>YesAndRightToLeft</Manga></ComicInfo>"
             ar.put("ComicInfo.xml", std.bytes.of_str(xml_str).view_of(), .Stored) catch { _ => assert false }
             let cbz_path = std.path.join(s_dir, "Vol 01.cbz")
             std.sys.Fs.write(cbz_path, ar.to_bytes())?
@@ -35,6 +35,8 @@ test "scan_folder ingests CBZ, ComicInfo, CJK dir, skips unchanged, and removes 
             assert r1.stats.unsupported_files == 1
             assert r1.stats.errors == 1
             assert r1.warnings.len() == 2
+            let tag_rows = ldb.db.query("SELECT tag FROM tags ORDER BY tag ASC")?
+            assert tag_rows.len() == 2
 
             // Incremental re-scan skips unchanged chapters.
             let r2 = scan_folder(mut ldb, fid, lib_dir, 300)?

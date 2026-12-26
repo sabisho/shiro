@@ -93,7 +93,7 @@ fn order_clause(sort: SeriesSort) -> str {
     match sort {
         .TitleAsc => " ORDER BY sort_title ASC, id ASC",
         .TitleDesc => " ORDER BY sort_title DESC, id DESC",
-        .RecentlyRead => " ORDER BY COALESCE(last_read_at, 0) DESC, sort_title ASC",
+        .RecentlyRead => " ORDER BY last_read_at DESC, sort_title ASC",
         .RecentlyAdded => " ORDER BY added_at DESC, id DESC",
         .UnreadFirst => " ORDER BY CASE WHEN unread_count > 0 THEN 0 ELSE 1 END ASC, sort_title ASC",
     }
@@ -223,7 +223,7 @@ pub fn LibraryDb.query_continue_reading(mut ldb: LibraryDb, limit: i64) -> Vec<C
 /// Queries all chapters for a series ordered by volume and chapter number.
 pub fn LibraryDb.query_chapters_for_series(mut ldb: LibraryDb, series_id: i64) -> Vec<ChapterRow> needs { std.sys.Fs } fails { bsqlite.Error } {
     let rows = ldb.db.query_params(
-        "SELECT id, series_id, path, title, chapter_num, volume_num, kind, page_count, mtime, size_bytes, last_page, completed, new_flag, last_read_at FROM chapters WHERE series_id = ?1 ORDER BY COALESCE(volume_num, 0) ASC, COALESCE(chapter_num, 0) ASC, title ASC",
+        "SELECT id, series_id, path, title, chapter_num, volume_num, kind, page_count, mtime, size_bytes, last_page, completed, new_flag, last_read_at FROM chapters WHERE series_id = ?1 ORDER BY volume_num ASC, chapter_num ASC, title ASC",
         [.Int(series_id)],
     )?
     let out: Vec<ChapterRow> = Vec.with_capacity(rows.len())
@@ -265,28 +265,60 @@ pub fn LibraryDb.query_chapters_for_series(mut ldb: LibraryDb, series_id: i64) -
 }
 
 /// Fuzzy-searches series titles using `pkg/fuzzy`'s `Matcher.rank_lines`.
+/// Projects only `(id, title)` during ranking and fetches full `SeriesSummary` rows
+/// only for the top matched IDs to avoid scanning large `summary` TEXT columns.
 pub fn LibraryDb.search_series_fuzzy(mut ldb: LibraryDb, query: str, limit: u64) -> Vec<SeriesSummary> needs { std.sys.Fs } fails { bsqlite.Error } {
     if query.trim().is_empty() {
         return ldb.query_series_window(.All, .RecentlyRead, 0, limit.to_i64())?
     }
-    let rows = ldb.db.query(
-        "SELECT id, folder_id, path, title, sort_title, author, summary, status, read_mode, cover_source, cover_entry, accent_top, accent_bottom, chapter_count, read_count, unread_count, last_read_at FROM series ORDER BY sort_title ASC",
-    )?
+    let rows = ldb.db.query("SELECT id, title FROM series ORDER BY sort_title ASC")?
+    let ids: Vec<i64> = Vec.with_capacity(rows.len())
     let titles: Vec<str> = Vec.with_capacity(rows.len())
     let i: u64 = 0
     while i < rows.len() {
-        let t = match rows.cell(i, 3) {
+        let .Some(id_v) = rows.cell(i, 0) else { i += 1; continue }
+        let t = match rows.cell(i, 1) {
             .Some(v) => val_as_str(v),
             .None => "",
         }
+        ids.push(val_as_i64(id_v))
         titles.push(t)
         i += 1
     }
     let matcher = fuzzy.Matcher.new(.Smart)
     let ranked = matcher.rank_lines(query, titles.view_of(), limit, .Fuzzy)
+    if ranked.is_empty() {
+        return []
+    }
+
+    let sql = SERIES_SELECT_COLS.clone()
+    sql.push(" WHERE id IN (")
+    let params: Vec<bsqlite.OwnedVal> = Vec.with_capacity(ranked.len())
+    let r: u64 = 0
+    while r < ranked.len() {
+        if r > 0 { sql.push(", ") }
+        let p_idx = r + 1
+        sql.push("?$p_idx")
+        params.push(.Int(ids[ranked[r].index]))
+        r += 1
+    }
+    sql.push(")")
+
+    let full_rows = ldb.db.query_params(sql, params.view_of())?
+    let by_id: Map<i64, SeriesSummary> = Map.new()
+    let f: u64 = 0
+    while f < full_rows.len() {
+        if decode_series_row(full_rows, f) is .Some(item) {
+            let sid = item.id
+            by_id.insert(sid, move item)
+        }
+        f += 1
+    }
+
     let out: Vec<SeriesSummary> = Vec.with_capacity(ranked.len())
     for hit in ranked {
-        if decode_series_row(rows, hit.index) is .Some(item) {
+        let sid = ids[hit.index]
+        if by_id.remove(sid) is .Some(item) {
             out.push(move item)
         }
     }
