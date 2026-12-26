@@ -1,0 +1,267 @@
+namespace shiro
+
+@derive(Copy, Eq, Hash, Show)
+pub enum ReadMode {
+    Single,
+    Spread,
+    Webtoon,
+}
+
+@derive(Copy, Eq, Hash, Show)
+pub enum ReadDirection {
+    Rtl,
+    Ltr,
+}
+
+@derive(Copy, Eq, Hash, Show)
+pub enum FitMode {
+    FitWidth,
+    FitHeight,
+    FitScreen,
+    Original,
+}
+
+/// Intrinsic pixel dimensions of a single comic page (8 bytes, `Copy`).
+@derive(Copy, Eq, Show)
+pub struct PageSize {
+    pub w: u32,
+    pub h: u32,
+}
+
+/// One visual spread slot in logical reading order (`first < second` when paired).
+/// In RTL reading mode, the UI renders `first` on the right and `second` on the left;
+/// in LTR mode, `first` renders on the left and `second` on the right.
+/// Size <= 32 bytes (`Copy`).
+@derive(Copy, Eq, Show)
+pub struct SpreadSlot {
+    pub first: u64,
+    pub second: Option<u64>,
+    pub is_solo_wide: bool,
+}
+
+/// Enforces the canonical `640pt` phone seam: viewports narrower than `BP_TABLET`
+/// force `.Spread` down to `.Single` (leaving `.Webtoon` untouched).
+@budget(max_heap_allocs: 0)
+pub fn effective_read_mode(requested: ReadMode, viewport_w: f32) -> ReadMode {
+    if viewport_w < BP_TABLET && requested == .Spread {
+        .Single
+    } else {
+        requested
+    }
+}
+
+/// Returns the default reading mode for a given viewport width (`DESIGN.md`):
+/// `< 900pt` defaults to `.Single`; `>= 900pt` defaults to `.Spread`.
+@budget(max_heap_allocs: 0)
+pub fn default_mode_for_width(viewport_w: f32) -> ReadMode {
+    if viewport_w < BP_READER_SPREAD_DEFAULT {
+        .Single
+    } else {
+        .Spread
+    }
+}
+
+/// Returns `true` when a page is wider than it is tall (double-page art or wide panel).
+@budget(max_heap_allocs: 0)
+pub fn is_landscape(sz: PageSize) -> bool {
+    sz.w > sz.h
+}
+
+/// Builds the logical spread pairing layout for a chapter's pages.
+/// - When `cover_offset` is `true`, page 0 is isolated solo as the front cover.
+/// - Landscape pages (`w > h`) automatically flush any pending single page and render solo.
+/// - Any odd trailing page renders solo (never duplicated).
+pub fn build_spread_layout(pages: [PageSize], cover_offset: bool) -> Vec<SpreadSlot> {
+    let n = pages.len()
+    let out: Vec<SpreadSlot> = Vec.with_capacity(n / 2 + 2)
+    if n == 0 {
+        return out
+    }
+
+    let pending: Option<u64> = .None
+    let i: u64 = 0
+
+    if cover_offset {
+        out.push(SpreadSlot {
+            first: 0u64,
+            second: .None,
+            is_solo_wide: is_landscape(pages[0u64]),
+        })
+        i = 1u64
+    }
+
+    while i < n {
+        if is_landscape(pages[i]) {
+            if pending is .Some(p) {
+                out.push(SpreadSlot {
+                    first: p,
+                    second: .None,
+                    is_solo_wide: false,
+                })
+                pending = .None
+            }
+            out.push(SpreadSlot {
+                first: i,
+                second: .None,
+                is_solo_wide: true,
+            })
+        } else if pending is .Some(p) {
+            out.push(SpreadSlot {
+                first: p,
+                second: .Some(i),
+                is_solo_wide: false,
+            })
+            pending = .None
+        } else {
+            pending = .Some(i)
+        }
+        i += 1u64
+    }
+
+    if pending is .Some(p) {
+        out.push(SpreadSlot {
+            first: p,
+            second: .None,
+            is_solo_wide: false,
+        })
+    }
+
+    out
+}
+
+/// Returns the index of the `SpreadSlot` containing `page_idx` in O(log N) time.
+/// Clamps to `0` when `slots` is empty or `page_idx` precedes the first slot,
+/// and to `slots.len() - 1` when `page_idx` exceeds the last slot.
+@budget(max_heap_allocs: 0)
+pub fn slot_index_for_page(slots: [SpreadSlot], page_idx: u64) -> u64 {
+    let n = slots.len()
+    if n == 0 {
+        return 0u64
+    }
+    let lo: u64 = 0u64
+    let hi: u64 = n
+    while lo < hi {
+        let mid = lo + (hi - lo) / 2u64
+        let s = slots[mid]
+        if page_idx < s.first {
+            hi = mid
+        } else if s.second is .Some(sec) {
+            if page_idx > sec {
+                lo = mid + 1u64
+            } else {
+                return mid
+            }
+        } else if page_idx > s.first {
+            lo = mid + 1u64
+        } else {
+            return mid
+        }
+    }
+    if lo >= n { n - 1u64 } else { lo }
+}
+
+@budget(max_heap_allocs: 0)
+fn max_page_in_slots(slots: [SpreadSlot]) -> u64 {
+    let n = slots.len()
+    if n == 0 {
+        return 0u64
+    }
+    let last = slots[n - 1u64]
+    match last.second {
+        .Some(sec) => if sec > last.first { sec } else { last.first },
+        .None => last.first,
+    }
+}
+
+/// Advances to the next logical page (`.Single`/`.Webtoon`) or next spread slot (`.Spread`).
+@budget(max_heap_allocs: 0)
+pub fn next_page(slots: [SpreadSlot], current_page: u64, mode: ReadMode) -> u64 {
+    let n = slots.len()
+    if n == 0 {
+        return current_page
+    }
+    match mode {
+        .Spread => {
+            let idx = slot_index_for_page(slots, current_page)
+            if idx + 1u64 < n {
+                slots[idx + 1u64].first
+            } else {
+                let s = slots[idx]
+                if current_page > s.first { current_page } else { s.first }
+            }
+        }
+        .Single | .Webtoon => {
+            let max_p = max_page_in_slots(slots)
+            if current_page < max_p { current_page + 1u64 } else { max_p }
+        }
+    }
+}
+
+/// Steps back to the previous logical page (`.Single`/`.Webtoon`) or previous spread slot (`.Spread`).
+@budget(max_heap_allocs: 0)
+pub fn prev_page(slots: [SpreadSlot], current_page: u64, mode: ReadMode) -> u64 {
+    let n = slots.len()
+    if n == 0 {
+        return 0u64
+    }
+    match mode {
+        .Spread => {
+            let idx = slot_index_for_page(slots, current_page)
+            if idx == 0u64 {
+                slots[0u64].first
+            } else {
+                slots[idx - 1u64].first
+            }
+        }
+        .Single | .Webtoon => {
+            if current_page == 0u64 {
+                0u64
+            } else {
+                let max_p = max_page_in_slots(slots)
+                if current_page > max_p { max_p } else { current_page - 1u64 }
+            }
+        }
+    }
+}
+
+/// Formats the 1-indexed HUD page counter:
+/// - Single/Webtoon: `"18 / 224"`
+/// - Spread with 2 pages: `"18–19 / 224"`
+/// - Solo tail/cover/wide in Spread: `"224 / 224"` (never duplicated)
+pub fn format_page_counter(slot: SpreadSlot, total_pages: u64, mode: ReadMode) -> str {
+    if total_pages == 0u64 {
+        return "0 / 0"
+    }
+    let p1 = if slot.first + 1u64 > total_pages { total_pages } else { slot.first + 1u64 }
+    match mode {
+        .Spread => {
+            if !slot.is_solo_wide {
+                if slot.second is .Some(sec) {
+                    if sec != slot.first {
+                        let p2 = if sec + 1u64 > total_pages { total_pages } else { sec + 1u64 }
+                        if p2 != p1 {
+                            return "${p1}–${p2} / ${total_pages}"
+                        }
+                    }
+                }
+            }
+            "${p1} / ${total_pages}"
+        }
+        .Single | .Webtoon => "${p1} / ${total_pages}",
+    }
+}
+
+/// Splits the Reader HUD title pill into `(series_name, suffix)` so the UI renders
+/// two flex children where `series_name` ellipses first and `· Vol. X` never truncates.
+pub fn format_split_title(series_name: str, volume_label: str) -> (str, str) {
+    let name = series_name.trim()
+    let vol = volume_label.trim()
+    if vol.is_empty() {
+        return (name, "")
+    }
+    if vol.starts_with("·") {
+        (name, vol)
+    } else {
+        (name, "· ${vol}")
+    }
+}

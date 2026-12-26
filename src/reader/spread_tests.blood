@@ -1,0 +1,168 @@
+namespace shiro
+
+fn portrait() -> PageSize {
+    PageSize { w: 1200u32, h: 1800u32 }
+}
+
+fn landscape() -> PageSize {
+    PageSize { w: 2400u32, h: 1800u32 }
+}
+
+test "effective_read_mode enforces canonical 640pt seam" {
+    assert effective_read_mode(.Spread, 320.0) == .Single
+    assert effective_read_mode(.Spread, 390.0) == .Single
+    assert effective_read_mode(.Spread, 639.9) == .Single
+    assert effective_read_mode(.Spread, 640.0) == .Spread
+    assert effective_read_mode(.Spread, 1180.0) == .Spread
+    assert effective_read_mode(.Single, 1440.0) == .Single
+    assert effective_read_mode(.Webtoon, 390.0) == .Webtoon
+    assert effective_read_mode(.Webtoon, 1440.0) == .Webtoon
+}
+
+test "default_mode_for_width uses 900pt threshold" {
+    assert default_mode_for_width(390.0) == .Single
+    assert default_mode_for_width(640.0) == .Single
+    assert default_mode_for_width(899.9) == .Single
+    assert default_mode_for_width(900.0) == .Spread
+    assert default_mode_for_width(1440.0) == .Spread
+}
+
+test "is_landscape distinguishes wide, portrait, and square pages" {
+    assert is_landscape(landscape())
+    assert !is_landscape(portrait())
+    assert !is_landscape(PageSize { w: 1000u32, h: 1000u32 })
+}
+
+test "build_spread_layout handles empty, single, even, and odd trailing pages" {
+    let empty_pages: Vec<PageSize> = []
+    assert build_spread_layout(empty_pages, false).len() == 0
+
+    let one = [portrait()]
+    let one_slots = build_spread_layout(one, false)
+    assert one_slots.len() == 1
+    assert one_slots[0] == SpreadSlot { first: 0u64, second: .None, is_solo_wide: false }
+
+    let even = [portrait(), portrait(), portrait(), portrait()]
+    let even_slots = build_spread_layout(even, false)
+    assert even_slots.len() == 2
+    assert even_slots[0] == SpreadSlot { first: 0u64, second: .Some(1u64), is_solo_wide: false }
+    assert even_slots[1] == SpreadSlot { first: 2u64, second: .Some(3u64), is_solo_wide: false }
+
+    let odd = [portrait(), portrait(), portrait()]
+    let odd_slots = build_spread_layout(odd, false)
+    assert odd_slots.len() == 2
+    assert odd_slots[0] == SpreadSlot { first: 0u64, second: .Some(1u64), is_solo_wide: false }
+    assert odd_slots[1] == SpreadSlot { first: 2u64, second: .None, is_solo_wide: false }
+}
+
+test "build_spread_layout respects cover offset on portrait and landscape covers" {
+    let pages = [portrait(), portrait(), portrait(), portrait()]
+    let slots = build_spread_layout(pages, true)
+    assert slots.len() == 3
+    assert slots[0] == SpreadSlot { first: 0u64, second: .None, is_solo_wide: false }
+    assert slots[1] == SpreadSlot { first: 1u64, second: .Some(2u64), is_solo_wide: false }
+    assert slots[2] == SpreadSlot { first: 3u64, second: .None, is_solo_wide: false }
+
+    let wide_cover = [landscape(), portrait(), portrait()]
+    let wc_slots = build_spread_layout(wide_cover, true)
+    assert wc_slots.len() == 2
+    assert wc_slots[0] == SpreadSlot { first: 0u64, second: .None, is_solo_wide: true }
+    assert wc_slots[1] == SpreadSlot { first: 1u64, second: .Some(2u64), is_solo_wide: false }
+}
+
+test "build_spread_layout auto-solos landscape pages and flushes pending pairing" {
+    let pages = [portrait(), landscape(), portrait(), portrait(), landscape(), landscape(), portrait()]
+    let slots = build_spread_layout(pages, false)
+    assert slots.len() == 6
+    // Page 0 flushed solo before wide page 1.
+    assert slots[0] == SpreadSlot { first: 0u64, second: .None, is_solo_wide: false }
+    assert slots[1] == SpreadSlot { first: 1u64, second: .None, is_solo_wide: true }
+    assert slots[2] == SpreadSlot { first: 2u64, second: .Some(3u64), is_solo_wide: false }
+    assert slots[3] == SpreadSlot { first: 4u64, second: .None, is_solo_wide: true }
+    assert slots[4] == SpreadSlot { first: 5u64, second: .None, is_solo_wide: true }
+    assert slots[5] == SpreadSlot { first: 6u64, second: .None, is_solo_wide: false }
+}
+
+test "build_spread_layout trailing portrait after wide page" {
+    let pages = [portrait(), landscape(), portrait(), portrait(), landscape(), portrait()]
+    let slots = build_spread_layout(pages, false)
+    assert slots.len() == 5
+    assert slots[0] == SpreadSlot { first: 0u64, second: .None, is_solo_wide: false }
+    assert slots[1] == SpreadSlot { first: 1u64, second: .None, is_solo_wide: true }
+    assert slots[2] == SpreadSlot { first: 2u64, second: .Some(3u64), is_solo_wide: false }
+    assert slots[3] == SpreadSlot { first: 4u64, second: .None, is_solo_wide: true }
+    assert slots[4] == SpreadSlot { first: 5u64, second: .None, is_solo_wide: false }
+}
+
+test "slot_index_for_page, next_page, and prev_page navigate spreads and singles" {
+    let pages = [portrait(), portrait(), portrait(), portrait(), portrait()]
+    let slots = build_spread_layout(pages, true)
+    // Slots: [0], [1, 2], [3, 4]
+    assert slot_index_for_page(slots, 0u64) == 0u64
+    assert slot_index_for_page(slots, 1u64) == 1u64
+    assert slot_index_for_page(slots, 2u64) == 1u64
+    assert slot_index_for_page(slots, 3u64) == 2u64
+    assert slot_index_for_page(slots, 4u64) == 2u64
+    assert slot_index_for_page(slots, 99u64) == 2u64
+
+    // Spread navigation advances by slot.
+    assert next_page(slots, 0u64, .Spread) == 1u64
+    assert next_page(slots, 1u64, .Spread) == 3u64
+    assert next_page(slots, 2u64, .Spread) == 3u64
+    assert next_page(slots, 3u64, .Spread) == 3u64
+    assert next_page(slots, 4u64, .Spread) == 4u64
+
+    assert prev_page(slots, 4u64, .Spread) == 1u64
+    assert prev_page(slots, 3u64, .Spread) == 1u64
+    assert prev_page(slots, 2u64, .Spread) == 0u64
+    assert prev_page(slots, 1u64, .Spread) == 0u64
+    assert prev_page(slots, 0u64, .Spread) == 0u64
+
+    // Single and Webtoon step by individual page.
+    assert next_page(slots, 0u64, .Single) == 1u64
+    assert next_page(slots, 1u64, .Single) == 2u64
+    assert next_page(slots, 4u64, .Single) == 4u64
+    assert next_page(slots, 2u64, .Webtoon) == 3u64
+    assert prev_page(slots, 3u64, .Single) == 2u64
+    assert prev_page(slots, 0u64, .Single) == 0u64
+    assert prev_page(slots, 1u64, .Webtoon) == 0u64
+}
+
+test "format_page_counter handles single, spread, solo tail, cover, and zero" {
+    let pair = SpreadSlot { first: 17u64, second: .Some(18u64), is_solo_wide: false }
+    assert format_page_counter(pair, 224u64, .Single) == "18 / 224"
+    assert format_page_counter(pair, 224u64, .Webtoon) == "18 / 224"
+    assert format_page_counter(pair, 224u64, .Spread) == "18–19 / 224"
+
+    let tail = SpreadSlot { first: 223u64, second: .None, is_solo_wide: false }
+    assert format_page_counter(tail, 224u64, .Spread) == "224 / 224"
+
+    let cover = SpreadSlot { first: 0u64, second: .None, is_solo_wide: false }
+    assert format_page_counter(cover, 224u64, .Spread) == "1 / 224"
+
+    let wide = SpreadSlot { first: 11u64, second: .None, is_solo_wide: true }
+    assert format_page_counter(wide, 224u64, .Spread) == "12 / 224"
+
+    let dup = SpreadSlot { first: 4u64, second: .Some(4u64), is_solo_wide: false }
+    assert format_page_counter(dup, 10u64, .Spread) == "5 / 10"
+
+    assert format_page_counter(cover, 0u64, .Spread) == "0 / 0"
+}
+
+test "format_split_title keeps series and volume suffix separate" {
+    let (s1, v1) = format_split_title("Vagabond", "Vol. 4")
+    assert s1 == "Vagabond"
+    assert v1 == "· Vol. 4"
+
+    let (s2, v2) = format_split_title("葬送のフリーレン", "第10巻")
+    assert s2 == "葬送のフリーレン"
+    assert v2 == "· 第10巻"
+
+    let (s3, v3) = format_split_title("One Shot", "")
+    assert s3 == "One Shot"
+    assert v3 == ""
+
+    let (s4, v4) = format_split_title("Berserk", "· Vol. 1")
+    assert s4 == "Berserk"
+    assert v4 == "· Vol. 1"
+}
