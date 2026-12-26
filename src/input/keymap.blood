@@ -1,0 +1,213 @@
+namespace shiro
+
+// Single-source keyboard shortcut registry and zero-allocation key resolver.
+// Every view (Settings → Shortcuts, Help Cheat Sheet, keycap hints) reads from
+// `shortcuts_registry()` so shortcut documentation can never drift.
+
+/// Single human-facing keyboard shortcut definition.
+pub struct ShortcutDef {
+    pub keys: str
+    pub action_label: str
+    pub group: str
+}
+
+/// Active input context governing key bindings.
+@derive(Copy, Eq, Hash, Show)
+pub enum InputScope {
+    Library
+    Detail
+    Reader
+    Modal
+}
+
+/// Semantic actions emitted by `resolve_key`.
+@derive(Copy, Eq, Hash, Show)
+pub enum InputAction {
+    None
+    MoveLeft
+    MoveRight
+    MoveUp
+    MoveDown
+    JumpTop
+    JumpBottom
+    OpenSelected
+    Back
+    ToggleRail
+    FocusSearch
+    OpenSwitcher
+    Rescan
+    ToggleHelp
+    NextPage
+    PrevPage
+    ToggleFullscreen
+    ToggleDirection
+    ToggleSpread
+    ToggleHud
+    ZoomIn
+    ZoomOut
+    ZoomReset
+}
+
+/// Minimal Copy chord state for Vim `gg` detection.
+@derive(Copy, Eq, Hash, Show)
+pub struct KeyState {
+    pub pending_g: bool = false
+}
+
+/// Returns the canonical single-source shortcut registry shared by Settings and Help.
+pub fn shortcuts_registry() -> Vec<ShortcutDef> {
+    [
+        ShortcutDef { keys: "h / j / k / l", action_label: "Move selection", group: "Navigation" },
+        ShortcutDef { keys: "gg / G", action_label: "Jump to top or bottom", group: "Navigation" },
+        ShortcutDef { keys: "Enter", action_label: "Open selected item", group: "Navigation" },
+        ShortcutDef { keys: "[", action_label: "Toggle sidebar rail", group: "Navigation" },
+        ShortcutDef { keys: "/", action_label: "Focus search", group: "Navigation" },
+        ShortcutDef { keys: "Ctrl+K", action_label: "Open Quick Switcher", group: "Navigation" },
+        ShortcutDef { keys: "Ctrl+R", action_label: "Rescan library folders", group: "Navigation" },
+        ShortcutDef { keys: "?", action_label: "Show keyboard shortcuts", group: "Navigation" },
+        ShortcutDef { keys: "Esc", action_label: "Go back or close overlay", group: "Navigation" },
+        ShortcutDef { keys: "Space / Arrows", action_label: "Turn page (mirrors in RTL)", group: "Reader" },
+        ShortcutDef { keys: "h / l", action_label: "Previous / Next page (mirrors in RTL)", group: "Reader" },
+        ShortcutDef { keys: "f", action_label: "Toggle fullscreen", group: "Reader" },
+        ShortcutDef { keys: "d", action_label: "Switch reading direction (RTL / LTR)", group: "Reader" },
+        ShortcutDef { keys: "s", action_label: "Toggle Single / Spread view", group: "Reader" },
+        ShortcutDef { keys: "t / Enter", action_label: "Show or hide reading controls", group: "Reader" },
+        ShortcutDef { keys: "+ / - / 0", action_label: "Zoom in, zoom out, or reset zoom", group: "Reader" },
+    ]
+}
+
+/// Resolves a key press within `scope` using zero heap allocations.
+/// Handles the Vim `gg` chord, `G` jump-to-bottom, and RTL horizontal inversion in `Reader`.
+@budget(max_heap_allocs: 0)
+pub fn resolve_key(
+    mut ks: KeyState,
+    scope: InputScope,
+    key: str,
+    ctrl: bool,
+    shift: bool,
+    rtl: bool,
+) -> InputAction {
+    let was_pending_g = ks.pending_g
+    ks.pending_g = false
+
+    // Escape always goes back or closes the active overlay.
+    if key == "Escape" || key == "Esc" {
+        return .Back
+    }
+
+    // Modal scope isolates input from background navigation and reader shortcuts.
+    if scope is .Modal {
+        if key == "ArrowUp" || key == "Up" || (!ctrl && !shift && key == "k") {
+            return .MoveUp
+        }
+        if key == "ArrowDown" || key == "Down" || (!ctrl && !shift && key == "j") {
+            return .MoveDown
+        }
+        if key == "Enter" {
+            return .OpenSelected
+        }
+        return .None
+    }
+
+    // Global Ctrl chords outside modal focus.
+    if ctrl {
+        if key == "k" || key == "K" {
+            return .OpenSwitcher
+        }
+        if key == "r" || key == "R" {
+            return .Rescan
+        }
+        return .None
+    }
+
+    // Vim `gg` chord and `G` jump-to-bottom (shared across Library, Detail, Reader).
+    if key == "G" || (shift && key == "g") {
+        return .JumpBottom
+    }
+    if !shift && key == "g" {
+        if was_pending_g {
+            return .JumpTop
+        }
+        ks.pending_g = true
+        return .None
+    }
+
+    if key == "?" {
+        return .ToggleHelp
+    }
+
+    match scope {
+        .Library => {
+            if key == "h" || key == "ArrowLeft" || key == "Left" {
+                .MoveLeft
+            } else if key == "l" || key == "ArrowRight" || key == "Right" {
+                .MoveRight
+            } else if key == "k" || key == "ArrowUp" || key == "Up" {
+                .MoveUp
+            } else if key == "j" || key == "ArrowDown" || key == "Down" {
+                .MoveDown
+            } else if key == "Enter" {
+                .OpenSelected
+            } else if key == "[" {
+                .ToggleRail
+            } else if key == "/" {
+                .FocusSearch
+            } else {
+                .None
+            }
+        }
+        .Detail => {
+            if key == "k" || key == "ArrowUp" || key == "Up" {
+                .MoveUp
+            } else if key == "j" || key == "ArrowDown" || key == "Down" {
+                .MoveDown
+            } else if key == "Enter" {
+                .OpenSelected
+            } else if key == "[" {
+                .ToggleRail
+            } else if key == "/" {
+                .FocusSearch
+            } else if key == "Backspace" {
+                .Back
+            } else {
+                .None
+            }
+        }
+        .Reader => {
+            if key == "h" || key == "ArrowLeft" || key == "Left" {
+                if rtl { .NextPage } else { .PrevPage }
+            } else if key == "l" || key == "ArrowRight" || key == "Right" {
+                if rtl { .PrevPage } else { .NextPage }
+            } else if key == "Space" || key == " " {
+                if shift { .PrevPage } else { .NextPage }
+            } else if key == "PageDown" {
+                .NextPage
+            } else if key == "PageUp" {
+                .PrevPage
+            } else if key == "j" || key == "ArrowDown" || key == "Down" {
+                .MoveDown
+            } else if key == "k" || key == "ArrowUp" || key == "Up" {
+                .MoveUp
+            } else if key == "f" || key == "F" {
+                .ToggleFullscreen
+            } else if key == "d" || key == "D" {
+                .ToggleDirection
+            } else if key == "s" || key == "S" {
+                .ToggleSpread
+            } else if key == "t" || key == "T" || key == "Enter" {
+                .ToggleHud
+            } else if key == "+" || key == "=" {
+                .ZoomIn
+            } else if key == "-" || key == "_" {
+                .ZoomOut
+            } else if key == "0" {
+                .ZoomReset
+            } else if key == "Backspace" {
+                .Back
+            } else {
+                .None
+            }
+        }
+        .Modal => .None,
+    }
+}
