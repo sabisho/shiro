@@ -4,18 +4,6 @@ namespace shiro
 // Every non-modal frosted overlay uses `surface_slab` / `surface_pill` (`overlay: true, blocks_input: false`).
 // Never nest glass inside another glass container.
 
-/// Primary capsule call-to-action button (`accent_a -> accent_b`, verified `accent_ink`).
-pub fn primary_cta<Msg>(
-    mut v: ui.View<Msg>,
-    key: str,
-    label: str,
-    p: ThemePalette,
-    move msg: Msg,
-) {
-    let st = v.style(primary_cta_style(p))
-    v.button_styled(key, label, st, move msg)
-}
-
 /// Compact monospace shortcut keycap chip (`/` , `Ctrl+K`, `Esc`).
 pub fn keycap_chip<Msg>(
     mut v: ui.View<Msg>,
