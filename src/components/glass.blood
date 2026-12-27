@@ -19,67 +19,6 @@ pub fn sliding_plate_tracks(lead: f32, trail: f32, count: u64) -> [ui.GridTrack;
     ]
 }
 
-/// Modal smoked-glass keyboard shortcuts cheat sheet reading from single-source `shortcuts`.
-pub fn help_modal<Msg>(
-    mut v: ui.View<Msg>,
-    key: str,
-    p: ThemePalette,
-    shortcuts: [ShortcutDef],
-    viewport_w: f32,
-    on_close: || -> Msg from {},
-) {
-    let is_phone = viewport_tier(viewport_w) is .Phone
-    let avail = ui.nonneg_f32(viewport_w - 32.0)
-    let modal_w = if avail < 520.0 { avail } else { 520.0 }
-    let modal_pad: f32 = if is_phone { 16.0 } else { 20.0 }
-    let inner_w = ui.nonneg_f32(modal_w - modal_pad * 2.0)
-    let btn_h: f32 = if is_phone { TOUCH_MIN } else { 34.0 }
-    let title_st = v.style(text_style(p, FONT_SECTION_TITLE, ui.FACE_SEMIBOLD, FONT_SECTION_TITLE * 1.25, p.ink_primary))
-    let grp_st = v.style(text_style(p, FONT_META, ui.FACE_SEMIBOLD, FONT_META * 1.25, p.accent_highlight))
-    let body_st = v.style(text_style(p, FONT_BODY, ui.FACE_REGULAR, FONT_BODY * 1.35, p.ink_primary))
-    let ghost_st = v.style(ghost_btn_style(p))
-    let rule_st = v.style(hairline_divider_style(p))
-
-    let (g_scrim, g_anchor, g_dlg) = open_modal_shell(mut v, key, p, modal_w, modal_pad, 16.0, true, on_close)
-    let g_hdr = v.open_row("hdr", ui.Box { w: .Fixed { pt: inner_w }, h: .Hug, align: .Center, justify: .SpaceBetween })
-    v.label_styled("Keyboard Shortcuts", title_st)
-    v.button_box("close-help", "Close", .Hug, .Fixed { pt: btn_h }, ghost_st, on_close())
-    v.end(move g_hdr)
-    let scroll_max_h = ui.nonneg_f32(v.height() - 128.0)
-    let g_scroll = v.open_scroll("help-scroll", ui.Box { w: .Fixed { pt: inner_w }, h: .Hug, max_h: scroll_max_h, gap: 0.0 })
-    let last_grp = ""
-    loop (i: u64 = 0u64) {
-        if i >= shortcuts.len() { break }
-        let sc = shortcuts[i]
-        if sc.group != last_grp {
-            let g_gh = v.open_row("hgrp-$i", ui.Box {
-                w: .Fill,
-                h: .Hug,
-                pad: ui.Insets { left: 0.0, top: if i == 0u64 { 4.0 } else { 12.0 }, right: 0.0, bottom: 4.0 },
-            })
-            v.label_styled(sc.group, grp_st)
-            v.end(move g_gh)
-            last_grp = sc.group.clone()
-        }
-        let g_r = v.open_row("hrow-$i", ui.Box {
-            w: .Fill,
-            min_h: 36.0,
-            gap: 12.0,
-            align: .Center,
-            justify: .SpaceBetween,
-        })
-        v.text("action", sc.action_label, body_st)
-        keycap_chip(mut v, "key", sc.keys, p)
-        v.end(move g_r)
-        if i + 1u64 < shortcuts.len() {
-            v.rect("rule", ui.Box { w: .Fill, h: .Fixed { pt: 1.0 }, style: rule_st })
-        }
-        continue(i + 1u64)
-    }
-    v.end(move g_scroll)
-    close_modal_shell(mut v, move g_scrim, move g_anchor, move g_dlg)
-}
-
 /// ThemePalette-styled select trigger button (`menu_surface_style()`, `focus_ring` when open).
 pub fn themed_select_trigger<Msg>(
     mut v: ui.View<Msg>,
