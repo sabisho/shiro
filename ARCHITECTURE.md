@@ -129,9 +129,27 @@ bloody-read/
     │   ├── adaptive.blood     # pkg/kmeans + pkg/color dominant 2-color gradient extractor
     │   └── styles.blood       # Derived ui.Style helpers (Glass.Surface, Pill, Rim, Gradient, Squircle)
     ├── components/
-    │   ├── glass.blood        # Shared modal, confirm, toast, select, progress, sliding_plate_tracks
-    │   ├── cover_card.blood   # Borderless squircle 2:3 cover tile + quiet unread count + 2-line title
+    │   ├── button.blood       # Text CTA button (`primary_cta`)
+    │   ├── icon_button.blood  # Circular icon buttons (`open_glass_circle`, `open_circle_ghost_btn`)
+    │   ├── scrim.blood        # Shared full-viewport blocking scrim (`blocking_scrim`)
+    │   ├── keycap.blood       # Monospace shortcut keycap chip (`keycap_chip`)
+    │   ├── brand_mark.blood   # `shiro` emblem tile (`brand_mark`)
+    │   ├── badge.blood        # Quiet corner unread counter (`unread_badge`)
+    │   ├── progress_bar.blood # Clamped horizontal gradient progress bar (`progress_bar`)
+    │   ├── switch.blood       # ThemePalette toggle switch (`ui.kit.REGULAR_SWITCH` geometry)
+    │   ├── cover_frame.blood  # Shared 2:3/hero cover jacket (image or placeholder + badge)
+    │   ├── cover_card.blood   # Borderless squircle 2:3 cover tile + unread badge + 2-line title
     │   ├── continue_card.blood# Compact horizontal Continue Reading card
+    │   ├── banner.blood       # Dismissible inline warning banner (`warning_banner`)
+    │   ├── empty_state.blood  # Centered empty state (`empty_state`)
+    │   ├── hairline_row.blood # Flat 1pt hairline interactive list row (`open_hairline_row`)
+    │   ├── pill_bar.blood     # Sliding `LEAD`/`TRAIL` `.glass-pill` bar (`open_sliding_pill_bar`)
+    │   ├── toast.blood        # Top-anchored status toast (`toast_pill`, `ui.kit.ToastTone`)
+    │   ├── modal.blood        # Modal & phone bottom-sheet shells (`open_modal_shell`)
+    │   ├── confirm_modal.blood# Shared destructive/bulk confirmation dialog (`confirm_modal`)
+    │   ├── help_modal.blood   # Keyboard shortcuts modal (`help_modal`)
+    │   ├── popover_anchor.blood # Shared anchored popover clamping helper (`clamp_popover_anchor`)
+    │   ├── select.blood       # Select trigger, anchored popover, phone sheet (`themed_select_*`)
     │   └── icons.blood        # Single-stroke vector icons (approved exception for Linux)
     ├── shell/
     │   ├── frame.blood        # 3-tier adaptive shell: >=1180 rail / 640–1179 drawer / <640 bottom dock

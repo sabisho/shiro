@@ -4,7 +4,8 @@ Read [PRODUCT.md](PRODUCT.md), [DESIGN.md](DESIGN.md), and [ARCHITECTURE.md](ARC
 
 ## Toolchain
 - Pin: `flake.nix` pins **Blood `0.0.25`**. Always run Blood via `nix develop -c blood` (bare `blood` on `PATH` may be older).
-- Inner loop: `nix develop -c blood test`. Finish gate: `nix develop -c blood check && nix develop -c blood lint && nix develop -c blood build`.
+- Inner loop: `nix develop -c blood test`. Finish gate: `./scripts/check_screen_styles.sh && nix develop -c blood check && nix develop -c blood lint && nix develop -c blood build`.
+- **Component reuse:** reuse `src/components/*` (one file per component; text buttons in `button.blood`, icon buttons in `icon_button.blood`, blocking scrims in `scrim.blood`, popover clamping in `popover_anchor.blood`). Never add inline `ui.Style`, `ui.Font`, `ui.Color`, `ui.Gradient`, `ui.GlassRim`, or hex literals in `src/screens/` or `src/shell/` — run `./scripts/check_screen_styles.sh` to enforce. Keep single-use styles inside their owning component.
 - Commit `PRODUCT.md`, `DESIGN.md`, `ARCHITECTURE.md`, `AGENTS.md`, `UPSTREAM_TODOS.md`, `.impeccable/config.json`, `.impeccable/design.json`, `.impeccable/surfaces/`, and `package.lock`.
 
 ## Golden Rules (Non-Negotiable)
