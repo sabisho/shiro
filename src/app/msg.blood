@@ -19,14 +19,8 @@ pub enum AppMsg {
     LibrarySelectSort { sort: SeriesSort }
     LibraryClearFilters
     Rescan
-    // Native OS folder picker first (Finder/Explorer), Linux XDG portal, then built-in browser fallback
+    // Native OS folder picker (Finder / Explorer / Linux XDG portal; zero in-app file browser)
     OpenFolderPicker
-    CloseFolderPicker
-    FolderPickerParent
-    FolderPickerConfirm
-    FolderPickerUp
-    FolderPickerDown
-    FolderPickerEnter { name: str }
     // Quick Switcher modal
     OpenSwitcher
     CloseSwitcher

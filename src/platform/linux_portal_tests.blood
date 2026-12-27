@@ -19,3 +19,16 @@ test "parse_portal_response handles success, cancel, error, and fallback paths" 
     assert parse_portal_response("/home/reader/Manga\n") == .Selected { path: "/home/reader/Manga" }
     assert parse_portal_response("") == .Cancelled
 }
+
+test "portal_open_file_options supports both folders and CBZ/ZIP archives" {
+    let dir_opts = portal_open_file_options(.Folder, "tok1")
+    assert dir_opts.contains("'directory': <true>")
+    assert dir_opts.contains("'handle_token': <'tok1'>")
+    assert !dir_opts.contains("'filters'")
+
+    let file_opts = portal_open_file_options(.ArchiveFile, "tok2")
+    assert file_opts.contains("'directory': <false>")
+    assert file_opts.contains("'handle_token': <'tok2'>")
+    assert file_opts.contains("*.cbz")
+    assert file_opts.contains("*.zip")
+}

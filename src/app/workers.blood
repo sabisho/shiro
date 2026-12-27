@@ -80,10 +80,6 @@ pub enum IoJob {
         req_token: u64
         title: str
     }
-    ListDir {
-        req_gen: u64
-        dir: str
-    }
 }
 
 /// Completed results sent from all worker lanes back to the UI thread.
@@ -136,12 +132,6 @@ pub enum WorkerResult {
     }
     FolderPicked {
         result: PortalPickResult
-    }
-    DirReady {
-        req_gen: u64
-        dir: str
-        entries: Vec<str>
-        error_notice: str
     }
 }
 
@@ -489,13 +479,6 @@ priv fn exec_scan_folders(
     .ScanDone { warnings, added_total, cancelled: was_cancelled }
 }
 
-priv fn exec_list_dir(req_gen: u64, dir: str) -> WorkerResult needs { std.sys.Fs } {
-    let entries = list_subdirectories(dir) catch {
-        std.sys.IoError { .. } => return .DirReady { req_gen, dir: dir.clone(), entries: [], error_notice: "Could not open this folder" },
-    }
-    .DirReady { req_gen, dir: dir.clone(), entries, error_notice: "" }
-}
-
 /// Dedicated Page Worker lane (owns a cached `OpenCbz` + `DecodeScratch` across page turns).
 pub fn page_worker_loop(
     page_ch: std.sync.Channel<PageJob>,
@@ -572,10 +555,6 @@ pub fn io_worker_loop(
             .PickFolder { req_token, title } => {
                 let res = pick_folder_linux_portal(title, req_token)
                 push_result(res_tx, cancel, .FolderPicked { result: move res })
-            }
-            .ListDir { req_gen, dir } => {
-                let res = exec_list_dir(req_gen, dir)
-                push_result(res_tx, cancel, move res)
             }
         }
     }

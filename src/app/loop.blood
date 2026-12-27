@@ -1,7 +1,7 @@
 namespace shiro
 
 // Full GPU event loop integrating shell, library, detail, reader, switcher, settings,
-// folder picker, local bsqlite store, TOML custom themes, and bounded GPU texture cache.
+// native OS pickers, local bsqlite store, TOML custom themes, and bounded GPU texture cache.
 
 /// Lightweight cached cover metadata avoiding redundant SQLite queries during async thumb loads.
 pub struct CoverSourceRef {
@@ -101,7 +101,6 @@ pub struct AppState {
     pub is_scanning: bool
     pub picker_req_token: u64
     pub picker_busy: bool
-    pub dir_req_gen: u64
     // Detail state
     pub detail_props: DetailViewProps
     pub detail_chapters: Vec<ChapterRow>
@@ -171,8 +170,6 @@ pub struct AppState {
     pub pending_page_uploads: Vec<PendingPageUpload>
     pub pending_accents: Vec<(i64, str, str)>
     pub custom_themes_loaded: bool
-    pub folder_picker_open: bool
-    pub folder_picker: FolderPickerState
     pub help_open: bool
     // Input & GPU texture pool
     pub key_state: KeyState
@@ -189,7 +186,6 @@ pub fn AppState.new(move paths: AppPaths) -> AppState {
     for opt in theme_options {
         init_labels.push(opt.label.clone())
     }
-    let start_dir = paths.home_dir.clone()
     AppState {
         palette: ThemePalette.blood(),
         theme_key: "blood",
@@ -239,7 +235,6 @@ pub fn AppState.new(move paths: AppPaths) -> AppState {
         is_scanning: false,
         picker_req_token: 0u64,
         picker_busy: false,
-        dir_req_gen: 0u64,
         detail_props: DetailViewProps {
             series_id: 0i64,
             title: "",
@@ -322,8 +317,6 @@ pub fn AppState.new(move paths: AppPaths) -> AppState {
         pending_page_uploads: [],
         pending_accents: [],
         custom_themes_loaded: false,
-        folder_picker_open: false,
-        folder_picker: FolderPickerState.new(start_dir),
         help_open: false,
         key_state: KeyState { pending_g: false },
         tex_cache: TexCache.new(),
@@ -923,13 +916,6 @@ fn add_chosen_folder_async(mut s: AppState, mut ldb: LibraryDb, pool: WorkerPool
     set_toast(mut s, .Info, "Scanning new folder…")
 }
 
-/// Queues an asynchronous subdirectory listing for the in-app fallback folder browser.
-pub fn dispatch_list_dir_job(mut s: AppState, pool: WorkerPool, move dir: str) {
-    s.dir_req_gen += 1u64
-    let req_gen = s.dir_req_gen
-    let _ = pool.submit_io(.ListDir { req_gen, dir })
-}
-
 /// Queues the temporary Linux XDG Desktop Portal folder chooser on the isolated I/O lane (UT-1).
 pub fn dispatch_pick_folder_job(mut s: AppState, pool: WorkerPool) {
     if s.picker_busy { return }
@@ -938,9 +924,7 @@ pub fn dispatch_pick_folder_job(mut s: AppState, pool: WorkerPool) {
     if pool.submit_io(.PickFolder { req_token, title: "Add Manga Folder" }) {
         s.picker_busy = true
     } else {
-        s.folder_picker_open = true
-        dispatch_list_dir_job(mut s, pool, s.folder_picker.current_dir.clone())
-        set_toast(mut s, .Warning, "System picker unavailable — using built-in browser")
+        set_toast(mut s, .Warning, "No system file chooser portal is available")
     }
 }
 
@@ -1134,18 +1118,7 @@ pub fn drain_worker_results(
                 match move result {
                     .Selected { path } => add_chosen_folder_async(mut s, mut ldb, pool, path),
                     .Cancelled => (),
-                    .Failed { .. } => {
-                        // Fall back cleanly to the built-in folder browser when no Linux portal exists.
-                        s.folder_picker_open = true
-                        dispatch_list_dir_job(mut s, pool, s.folder_picker.current_dir.clone())
-                        set_toast(mut s, .Warning, "System picker unavailable — using built-in browser")
-                    }
-                }
-            }
-            .DirReady { req_gen, dir, entries, error_notice } => {
-                if req_gen == s.dir_req_gen {
-                    s.folder_picker.set_entries(move dir, move entries)
-                    s.folder_picker.error_notice = error_notice
+                    .Failed { message } => set_toast(mut s, .Error, move message),
                 }
             }
         }
@@ -1655,7 +1628,7 @@ pub fn draw_app(mut s: AppState, mut v: ui.View<AppMsg>) {
         _ => false,
     }
     let is_phone = viewport_tier(s.viewport_w) is .Phone
-    let has_any_modal = s.switcher_open || s.folder_picker_open || s.help_open || s.settings_confirm_open || s.detail_props.confirm_dialog_open
+    let has_any_modal = s.switcher_open || s.help_open || s.settings_confirm_open || s.detail_props.confirm_dialog_open
     let browse_total = s.collections.len() + s.browse_folders.len()
     let sp = ShellProps {
         active: s.nav,
@@ -1926,26 +1899,6 @@ pub fn draw_app(mut s: AppState, mut v: ui.View<AppMsg>) {
         )
     }
 
-    if s.folder_picker_open {
-        let fp_props = FolderPickerProps {
-            viewport_w: s.viewport_w,
-            viewport_h: s.viewport_h,
-        }
-        folder_picker_modal(
-            mut v,
-            "folder-picker",
-            s.palette,
-            fp_props,
-            s.folder_picker,
-            || AppMsg.CloseFolderPicker,
-            AppMsg.FolderPickerParent,
-            AppMsg.FolderPickerConfirm,
-            AppMsg.FolderPickerUp,
-            AppMsg.FolderPickerDown,
-            |name| AppMsg.FolderPickerEnter { name: name.clone() },
-        )
-    }
-
     if s.help_open {
         help_modal(mut v, "help-modal", s.palette, s.shortcuts, s.viewport_w, || AppMsg.ToggleHelp)
     }
@@ -2138,7 +2091,7 @@ pub fn draw_app(mut s: AppState, mut v: ui.View<AppMsg>) {
     let (toast_msg, toast_tone) = current_toast(s)
     if !toast_msg.is_empty() {
         let tier = viewport_tier(s.viewport_w)
-        let has_modal = s.folder_picker_open || s.switcher_open || s.help_open
+        let has_modal = s.switcher_open || s.help_open
         let has_top_chrome = show_search || (tier is .Tablet) || (tier is .Desktop && s.rail_collapsed)
         let shell_toast_top: f32 = if has_modal { 14.0 } else if has_top_chrome { 70.0 } else { 20.0 }
         toast_pill(mut v, "status-toast", s.palette, toast_msg, toast_tone, shell_toast_top, s.viewport_w, AppMsg.DismissToast)
@@ -2263,38 +2216,7 @@ pub fn handle_app_msg(
             let _ = refresh_library_from_db(mut s, mut ldb) catch { _ => () }
         }
         .OpenFolderPicker => {
-            s.folder_picker_open = true
-            let entries = list_subdirectories(s.folder_picker.current_dir) catch { _ => [] }
-            let cur = s.folder_picker.current_dir.clone()
-            s.folder_picker.set_entries(move cur, move entries)
-        }
-        .CloseFolderPicker => s.folder_picker_open = false,
-        .FolderPickerParent => {
-            if parent_directory(s.folder_picker.current_dir) is .Some(parent) {
-                let entries = list_subdirectories(parent) catch { _ => [] }
-                s.folder_picker.set_entries(move parent, move entries)
-            }
-        }
-        .FolderPickerUp => s.folder_picker.move_selection(-1i64),
-        .FolderPickerDown => s.folder_picker.move_selection(1i64),
-        .FolderPickerEnter { name } => {
-            let next = std.path.join(s.folder_picker.current_dir, name)
-            let entries = list_subdirectories(next) catch { _ => [] }
-            s.folder_picker.set_entries(move next, move entries)
-        }
-        .FolderPickerConfirm => {
-            let chosen = s.folder_picker.current_dir.clone()
-            s.folder_picker_open = false
-            let _ = ldb.add_folder(chosen, 0i64) catch {
-                _ => {
-                    set_toast(mut s, .Error, "Could not add folder")
-                    return
-                }
-            }
-            let _ = refresh_library_from_db(mut s, mut ldb) catch {
-                _ => set_toast(mut s, .Error, "Could not refresh library")
-            }
-            set_toast(mut s, .Success, "Added folder")
+            set_toast(mut s, .Warning, "Folder picking uses the system dialog")
         }
         .OpenSwitcher => {
             if !s.custom_themes_loaded {
@@ -2467,7 +2389,7 @@ pub fn handle_app_msg(
                 s.help_open = false
                 return
             }
-            let scope: InputScope = if s.switcher_open || s.folder_picker_open || s.help_open || s.settings_confirm_open || s.detail_props.confirm_dialog_open {
+            let scope: InputScope = if s.switcher_open || s.help_open || s.settings_confirm_open || s.detail_props.confirm_dialog_open {
                 .Modal
             } else {
                 match s.route {
@@ -2730,7 +2652,6 @@ pub fn apply_input_action(
             match scope {
                 .Modal => {
                     s.switcher_open = false
-                    s.folder_picker_open = false
                     s.help_open = false
                     s.settings_confirm_open = false
                     s.detail_props.confirm_dialog_open = false
@@ -3055,29 +2976,9 @@ pub fn handle_app_msg_async(
                     }
                 }
                 .Err(_) => {
-                    if std.os.target_os() == 0u8 {
-                        s.folder_picker_open = true
-                        dispatch_list_dir_job(mut s, pool, s.folder_picker.current_dir.clone())
-                        set_toast(mut s, .Warning, "System picker unavailable — using built-in browser")
-                    } else {
-                        set_toast(mut s, .Error, "Could not open the system folder picker")
-                    }
+                    set_toast(mut s, .Error, "Could not open the system folder picker")
                 }
             }
-        }
-        .FolderPickerParent => {
-            if parent_directory(s.folder_picker.current_dir) is .Some(parent) {
-                dispatch_list_dir_job(mut s, pool, move parent)
-            }
-        }
-        .FolderPickerEnter { name } => {
-            let next = std.path.join(s.folder_picker.current_dir, name)
-            dispatch_list_dir_job(mut s, pool, move next)
-        }
-        .FolderPickerConfirm => {
-            let chosen = s.folder_picker.current_dir.clone()
-            s.folder_picker_open = false
-            add_chosen_folder_async(mut s, mut ldb, pool, chosen)
         }
         .ReaderPrev => {
             let np = prev_page(s.reader_slots, s.reader_page_idx, s.reader_mode)
@@ -3141,7 +3042,7 @@ pub fn handle_app_msg_async(
                 s.help_open = false
                 return
             }
-            let scope: InputScope = if s.switcher_open || s.folder_picker_open || s.help_open || s.settings_confirm_open || s.detail_props.confirm_dialog_open {
+            let scope: InputScope = if s.switcher_open || s.help_open || s.settings_confirm_open || s.detail_props.confirm_dialog_open {
                 .Modal
             } else {
                 match s.route {
