@@ -148,6 +148,69 @@ pub struct ScanOptions {
     pub import_comic_info: bool = true
 }
 
+struct CbzScanExtract {
+    pages: Vec<PageEntry>,
+    unsupported_count: u64,
+    ci_bytes: Vec<u8>,
+    cover_entry: Option<str>,
+    cover_bytes: Vec<u8>,
+}
+
+/// Opens a CBZ through the shared single-archive slot, extracts lightweight metadata plus
+/// optional `ComicInfo.xml` and cover entry bytes, and frees the archive before returning
+/// (unless it belongs to the active reader chapter).
+fn extract_cbz_for_scan(
+    archive_slot: view std.sync.Shared<std.sync.Mutex<ArchiveSlot>>,
+    cbz_path: str,
+    import_comic_info: bool,
+    want_cover_bytes: bool,
+) -> CbzScanExtract needs { std.sys.Fs } fails { SourceReadError } {
+    std.sync.Shared.with_mutex(archive_slot) { mut slot =>
+        slot.ensure_open(cbz_path)?
+        let .Some(cbz) = std.mem.replace(mut slot.cbz, .None) else {
+            slot.path = ""
+            fail .Zip(.Malformed)
+        }
+        let unsupported_count: u64 = 0
+        let pages: Vec<PageEntry> = Vec.with_capacity(cbz.pages.len())
+        let cover_entry: Option<str> = .None
+        let cover_pe: Option<PageEntry> = .None
+        for p in cbz.pages {
+            if p.support == .UnsupportedCodec { unsupported_count += 1 }
+            if cover_entry.is_none() && p.support == .Supported {
+                cover_entry = .Some(p.name.clone())
+                if want_cover_bytes {
+                    cover_pe = .Some(p.clone())
+                }
+            }
+            pages.push(PageEntry {
+                name: p.name.clone(),
+                index: p.index,
+                support: p.support,
+                zip_index: p.zip_index,
+            })
+        }
+        let ci_bytes: Vec<u8> = if import_comic_info {
+            cbz.read_comic_info()
+        } else {
+            []
+        }
+        let cover_bytes: Vec<u8> = match cover_pe {
+            .Some(pe) => cbz.read_entry(pe) catch { _ => [] },
+            .None => [],
+        }
+        slot.cbz = .Some(move cbz)
+        slot.release_if_not_reader()
+        CbzScanExtract {
+            pages: move pages,
+            unsupported_count,
+            ci_bytes: move ci_bytes,
+            cover_entry,
+            cover_bytes: move cover_bytes,
+        }
+    }
+}
+
 fn ingest_cbz_chapter(
     mut ldb: LibraryDb,
     folder_id: i64,
@@ -159,6 +222,8 @@ fn ingest_cbz_chapter(
     size_bytes: i64,
     now_ms: i64,
     import_comic_info: bool,
+    thumb_dir: str,
+    archive_slot: view std.sync.Shared<std.sync.Mutex<ArchiveSlot>>,
     mut existing: Map<str, ExistingChapter>,
     mut known_series: Map<str, i64>,
     mut seen_chapters: Set<str>,
@@ -174,28 +239,23 @@ fn ingest_cbz_chapter(
         }
     }
 
-    let raw = std.sys.Fs.read(cbz_path) catch { _ => {
+    let want_cover = !thumb_dir.is_empty() && !has_thumb(thumb_dir, cbz_path, mtime, size_bytes)
+    let ext = extract_cbz_for_scan(archive_slot, cbz_path, import_comic_info, want_cover) catch { err => {
         report.stats.errors += 1
+        let kind: ScanWarningKind = match err {
+            .Io(_) => .IoFailure,
+            .Zip(_) => .CorruptArchive,
+        }
         report.warnings.push(ScanWarning {
-            kind: .IoFailure,
+            kind,
             path: cbz_path.clone(),
-            message: "Unable to read archive",
-        })
-        return
-    } }
-    let archive = zip.Archive.from_bytes_with(raw.view_of(), cbz_zip_options()) catch { _ => {
-        report.stats.errors += 1
-        report.warnings.push(ScanWarning {
-            kind: .CorruptArchive,
-            path: cbz_path.clone(),
-            message: "Corrupt or unsupported archive",
+            message: format_source_read_error(err),
         })
         return
     } }
 
-    let (pages, unsupported_count) = collect_archive_pages(archive)
-    if unsupported_count > 0 {
-        report.stats.unsupported_files += unsupported_count
+    if ext.unsupported_count > 0 {
+        report.stats.unsupported_files += ext.unsupported_count
         report.warnings.push(ScanWarning {
             kind: .UnsupportedCodec,
             path: cbz_path.clone(),
@@ -203,24 +263,26 @@ fn ingest_cbz_chapter(
         })
     }
 
-    let ci = ComicInfo.empty()
-    if import_comic_info {
-        if find_comic_info_in_archive(archive) is .Some(ci_idx) {
-            let ci_bytes = archive.bytes_at(ci_idx, cbz_metadata_options()) catch { _ => [] }
-            if ci_bytes.len() > 0 {
-                ci = parse_comic_info(ci_bytes.view_of())
+    let ci = if ext.ci_bytes.len() > 0 {
+        parse_comic_info(ext.ci_bytes.view_of())
+    } else {
+        ComicInfo.empty()
+    }
+
+    // Decode & cache the cover thumbnail outside the archive lock while cover bytes are already
+    // extracted, so the thumbnail worker hits the disk cache instead of re-reading huge CBZs.
+    if want_cover && !ext.cover_bytes.is_empty() {
+        let thumb_res = try decode_thumbnail(ext.cover_bytes, THUMB_TARGET_W, THUMB_TARGET_H)
+        match move thumb_res {
+            .Ok(decoded) => {
+                let _ = save_thumb_image_owned(thumb_dir, cbz_path, mtime, size_bytes, move decoded) catch { _ => "" }
             }
+            .Err(_) => (),
         }
     }
 
     let final_series_title = if !ci.series.is_empty() { ci.series.clone() } else { series_title.clone() }
-    let cover_entry: Option<str> = .None
-    for p in pages.view_of() {
-        if p.support == .Supported {
-            cover_entry = .Some(p.name.clone())
-            break
-        }
-    }
+    let cover_entry = ext.cover_entry
     let read_mode: Option<str> = match ci.manga_rtl {
         .Some(true) => .Some("rtl"),
         .Some(false) => .Some("ltr"),
@@ -267,7 +329,7 @@ fn ingest_cbz_chapter(
         chapter_num: ch_num,
         volume_num: vol_num,
         kind: "cbz",
-        page_count: pages.len().to_i64(),
+        page_count: ext.pages.len().to_i64(),
         mtime,
         size_bytes,
     })?
@@ -462,6 +524,31 @@ pub fn scan_folder_with_options_cancel(
     opts: ScanOptions,
     cancel: std.sync.Shared<std.sync.Atomic<bool>>,
 ) -> ScanReport needs { std.sys.Fs } fails { bsqlite.Error } {
+    let slot = std.sync.Shared.new_mutex<ArchiveSlot>(ArchiveSlot.empty())
+    let report = scan_folder_with_options_cancel_slot(
+        mut ldb, folder_id, folder_path, now_ms, opts, cancel, "", slot,
+    ) catch {
+        e => {
+            std.sync.Shared.release_mutex(move slot)
+            fail e
+        }
+    }
+    std.sync.Shared.release_mutex(move slot)
+    report
+}
+
+/// Incrementally scans a library folder using a shared single-archive slot across workers
+/// and optionally caches cover thumbnails while each CBZ is already open.
+pub fn scan_folder_with_options_cancel_slot(
+    mut ldb: LibraryDb,
+    folder_id: i64,
+    folder_path: str,
+    now_ms: i64,
+    opts: ScanOptions,
+    cancel: std.sync.Shared<std.sync.Atomic<bool>>,
+    thumb_dir: str,
+    archive_slot: view std.sync.Shared<std.sync.Mutex<ArchiveSlot>>,
+) -> ScanReport needs { std.sys.Fs } fails { bsqlite.Error } {
     let report = ScanReport {
         stats: ScanStats.zero(),
         warnings: [],
@@ -537,7 +624,8 @@ pub fn scan_folder_with_options_cancel(
                         let s_title = if opts.group_folders { ent.name } else { strip_cbz_ext(child.name) }
                         ingest_cbz_chapter(
                             mut ldb, folder_id, s_path, s_title, child_full, child.name,
-                            mt, st.len.to_i64(), now_ms, opts.import_comic_info, mut existing, mut known_series,
+                            mt, st.len.to_i64(), now_ms, opts.import_comic_info, thumb_dir, archive_slot,
+                            mut existing, mut known_series,
                             mut seen_chapters, mut touched_series, mut pending_tags, mut report,
                         )?
                     }
@@ -550,7 +638,8 @@ pub fn scan_folder_with_options_cancel(
             let title = strip_cbz_ext(ent.name)
             ingest_cbz_chapter(
                 mut ldb, folder_id, full, title, full, ent.name,
-                mt, st.len.to_i64(), now_ms, opts.import_comic_info, mut existing, mut known_series,
+                mt, st.len.to_i64(), now_ms, opts.import_comic_info, thumb_dir, archive_slot,
+                mut existing, mut known_series,
                 mut seen_chapters, mut touched_series, mut pending_tags, mut report,
             )?
         }

@@ -170,10 +170,13 @@ pub fn list_dir_pages(dir_path: str) -> Vec<PageEntry> needs { std.sys.Fs } fail
 }
 
 /// Bounded decompression policy for CBZ/ZIP archives to guard against zip bombs.
+/// Archive and aggregate uncompressed limits allow up to 2 GiB omnibus volumes
+/// (still strictly below `pkg/zip`'s `ZIP_MAX = 4 GiB - 1` classic 32-bit ceiling).
+/// Per-entry and metadata limits remain tight.
 pub const CBZ_MAX_ENTRIES: u64 = 4_096
-pub const CBZ_MAX_ARCHIVE_BYTES: u64 = 268_435_456
+pub const CBZ_MAX_ARCHIVE_BYTES: u64 = 2_147_483_648
 pub const CBZ_MAX_ENTRY_BYTES: u64 = 33_554_432
-pub const CBZ_MAX_INFLATED_BYTES: u64 = 268_435_456
+pub const CBZ_MAX_INFLATED_BYTES: u64 = 2_147_483_648
 pub const CBZ_MAX_INFLATE_BYTES: u64 = 33_554_432
 pub const CBZ_MAX_METADATA_BYTES: u64 = 1_048_576
 
@@ -265,12 +268,136 @@ pub enum SourceReadError {
     Zip(zip.Error),
 }
 
+/// Formats a byte count in MiB (or KB when smaller than 1 MiB) for user-facing error copy.
+pub fn format_mib(bytes: u64) -> str {
+    if bytes >= 1_048_576u64 {
+        if bytes % 1_048_576u64 == 0u64 {
+            let mb = bytes / 1_048_576u64
+            "$mb MiB"
+        } else {
+            let tenths = (bytes * 10u64) / 1_048_576u64
+            let whole = tenths / 10u64
+            let frac = tenths % 10u64
+            "$whole.$frac MiB"
+        }
+    } else if bytes >= 1024u64 {
+        let kb = bytes / 1024u64
+        "$kb KiB"
+    } else {
+        "$bytes B"
+    }
+}
+
+/// Returns just the filename portion of a path (handles both `/` and `\`) for UI copy.
+pub fn path_basename(path: str) -> str {
+    let n = path.len()
+    let i = n
+    while i > 0u64 {
+        i -= 1u64
+        let c = path.byte(i)
+        if c == 47u8 || c == 92u8 {
+            if i + 1u64 >= n {
+                return path.clone()
+            }
+            return path[i + 1u64..n].clone()
+        }
+    }
+    path.clone()
+}
+
+/// Formats a typed `zip.Error` into a clear, jargon-free user-facing reason.
+pub fn format_zip_error(err: zip.Error) -> str {
+    match err {
+        .Truncated => "Archive is truncated or incomplete",
+        .Malformed => "Archive header is malformed or corrupted",
+        .InvalidName { .. } => "Archive contains an invalid or non-UTF-8 filename",
+        .DuplicateEntry => "Archive contains duplicate filenames",
+        .Overlap => "Archive has overlapping entries",
+        .Unsupported { feature } => match feature {
+            .Encrypted => "Archive is encrypted (password-protected)",
+            .EnhancedDeflate => "Unsupported compression (Enhanced Deflate)",
+            .PatchedData => "Unsupported archive feature (patched data)",
+            .UnsupportedFlags { .. } => "Unsupported archive flags",
+            .SplitArchive => "Split or multi-disk archive is not supported",
+            .CompressionMethod { method } => "Unsupported compression method ($method)",
+        },
+        .TooManyEntries { count, limit } => "Too many files in archive ($count, max $limit)",
+        .ArchiveTooLarge { size, limit } => "Archive is too large (${format_mib(size)}, max ${format_mib(limit)})",
+        .EntryTooLarge { size, limit } => "A page inside is too large (${format_mib(size)}, max ${format_mib(limit)})",
+        .AggregateTooLarge { limit, .. } => "Total uncompressed size is too large (max ${format_mib(limit)})",
+        .InflatedTooLarge { limit } => "A page exceeded the ${format_mib(limit)} decompression limit",
+        .SizeMismatch => "Archive entry size mismatch",
+        .CrcMismatch => "Archive checksum mismatch (file may be corrupted)",
+        .Missing => "Entry missing from archive",
+    }
+}
+
+/// Formats a `SourceReadError` into a clear user-facing reason.
+pub fn format_source_read_error(err: SourceReadError) -> str {
+    match err {
+        .Io(_) => "Unable to read archive",
+        .Zip(zerr) => format_zip_error(zerr),
+    }
+}
+
+/// Formats an archive warning combining the basename and real failure reason.
+pub fn format_archive_warning(path: str, reason: str) -> str {
+    let name = path_basename(path)
+    "$name: $reason"
+}
+
 /// Already-parsed CBZ archive kept open for a chapter session so page turns reuse
 /// the central directory and deflate decode scratch buffer without re-reading disk.
 pub struct OpenCbz {
     archive: zip.Archive,
     scratch: zip.DecodeScratch,
     pages: Vec<PageEntry>,
+}
+
+/// Single shared CBZ slot guaranteeing at most one archive is open in memory at a time
+/// across scanning, thumbnail extraction, and reading.
+pub struct ArchiveSlot {
+    pub path: str,
+    pub reader_path: str,
+    pub cbz: Option<OpenCbz>,
+}
+
+pub fn ArchiveSlot.empty() -> ArchiveSlot {
+    ArchiveSlot {
+        path: "",
+        reader_path: "",
+        cbz: .None,
+    }
+}
+
+/// Drops any cached archive immediately to free RAM.
+pub fn ArchiveSlot.clear_archive(mut slot: ArchiveSlot) {
+    slot.cbz = .None
+    slot.path = ""
+}
+
+/// Drops the cached archive when it does not belong to the active reader chapter.
+pub fn ArchiveSlot.release_if_not_reader(mut slot: ArchiveSlot) {
+    if slot.reader_path.is_empty() || slot.path != slot.reader_path {
+        slot.clear_archive()
+    }
+}
+
+/// Marks the active reader chapter closed and frees its cached archive immediately.
+pub fn ArchiveSlot.close_reader(mut slot: ArchiveSlot) {
+    slot.reader_path = ""
+    slot.clear_archive()
+}
+
+/// Opens `path` into this slot (reusing it if already open, or freeing the previous archive first).
+pub fn ArchiveSlot.ensure_open(mut slot: ArchiveSlot, path: str) needs { std.sys.Fs } fails { SourceReadError } {
+    if slot.path == path && slot.cbz.is_some() {
+        return
+    }
+    slot.clear_archive()
+    let opened = OpenCbz.open(path)?
+    slot.path = path.clone()
+    slot.cbz = .Some(move opened)
 }
 
 /// Opens and parses a CBZ archive from disk once with bounded decompression options.
@@ -324,6 +451,16 @@ pub fn OpenCbz.read_page_into(mut cbz: OpenCbz, page_index: u64, mut out: Vec<u8
 pub fn OpenCbz.read_entry(mut cbz: OpenCbz, entry: PageEntry) -> Vec<u8> fails { SourceReadError } {
     let out: Vec<u8> = []
     let _ = cbz.archive.bytes_at_into(entry.zip_index, cbz_zip_options(), mut cbz.scratch, mut out) catch { e => fail .Zip(e) }
+    out
+}
+
+/// Reads optional `ComicInfo.xml` bytes (capped at 1 MiB) from an already-open CBZ.
+pub fn OpenCbz.read_comic_info(mut cbz: OpenCbz) -> Vec<u8> {
+    let .Some(ci_idx) = find_comic_info_in_archive(cbz.archive) else { return [] }
+    let out: Vec<u8> = []
+    let _ = cbz.archive.bytes_at_into(ci_idx, cbz_metadata_options(), mut cbz.scratch, mut out) catch {
+        zip.Error.Truncated | zip.Error.Malformed | zip.Error.InvalidName { .. } | zip.Error.DuplicateEntry | zip.Error.Overlap | zip.Error.Unsupported { .. } | zip.Error.TooManyEntries { .. } | zip.Error.ArchiveTooLarge { .. } | zip.Error.EntryTooLarge { .. } | zip.Error.AggregateTooLarge { .. } | zip.Error.InflatedTooLarge { .. } | zip.Error.SizeMismatch | zip.Error.CrcMismatch | zip.Error.Missing => return [],
+    }
     out
 }
 

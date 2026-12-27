@@ -35,6 +35,16 @@ test "scan_folder ingests CBZ, ComicInfo, CJK dir, skips unchanged, and removes 
             assert r1.stats.unsupported_files == 1
             assert r1.stats.errors == 1
             assert r1.warnings.len() == 2
+            let saw_broken = false
+            for w in r1.warnings {
+                if w.kind == .CorruptArchive {
+                    saw_broken = true
+                    let formatted = format_archive_warning(w.path, w.message)
+                    assert formatted.starts_with("broken.cbz: ")
+                    assert w.message.contains("truncated") || w.message.contains("malformed")
+                }
+            }
+            assert saw_broken
             let tag_rows = ldb.db.query("SELECT tag FROM tags ORDER BY tag ASC")?
             assert tag_rows.len() == 2
 

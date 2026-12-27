@@ -873,9 +873,11 @@ pub fn dispatch_scan_job(mut s: AppState, pool: WorkerPool) {
         list.push(WorkerFolder { id: fr.id, path: fr.path.clone() })
     }
     let db_path = s.paths.db_path.clone()
+    let thumb_dir = s.paths.thumb_dir.clone()
     if pool.submit_io(.ScanFolders {
         folders: move list,
         db_path,
+        thumb_dir,
         group_folders: s.group_folders,
         import_comic_info: s.import_comic_info,
     }) {
@@ -1227,8 +1229,8 @@ pub fn open_chapter_reader(
 
     if s.reader_source_kind is .Cbz {
         let opened = OpenCbz.open(ch.path) catch {
-            _ => {
-                s.reader_warning = "Could not open this archive"
+            err => {
+                s.reader_warning = format_archive_warning(ch.path, format_source_read_error(err))
                 s.route = .Reader { series_id: ch.series_id, chapter_id: ch.id }
                 return
             }
@@ -2202,7 +2204,7 @@ pub fn handle_app_msg(
                     }
                 }
                 for w in report.warnings {
-                    s.scan_warnings.push(w.message.clone())
+                    s.scan_warnings.push(format_archive_warning(w.path, w.message))
                 }
             }
             let _ = refresh_library_from_db(mut s, mut ldb) catch { _ => () }
@@ -2633,7 +2635,7 @@ pub fn apply_input_action(
                     }
                 }
                 for w in report.warnings {
-                    s.scan_warnings.push(w.message.clone())
+                    s.scan_warnings.push(format_archive_warning(w.path, w.message))
                 }
             }
             s.thumb_retries = Map.new()
@@ -3053,13 +3055,21 @@ pub fn handle_app_msg_async(
                 set_toast(mut s, .Info, "Scanning library…")
                 return
             }
+            let was_reader = s.route is .Reader { .. }
             apply_input_action(mut s, mut ldb, mut sh, scope, action)
+            if was_reader && !(s.route is .Reader { .. }) {
+                let _ = pool.submit_page(.CloseChapter)
+            }
             if s.route is .Reader { .. } {
                 dispatch_reader_page_jobs(mut s, pool)
             }
         }
         other => {
+            let was_reader = s.route is .Reader { .. }
             handle_app_msg(mut s, mut ldb, mut sh, move other)
+            if was_reader && !(s.route is .Reader { .. }) {
+                let _ = pool.submit_page(.CloseChapter)
+            }
             if s.route is .Reader { .. } {
                 dispatch_reader_page_jobs(mut s, pool)
             }
@@ -3105,13 +3115,14 @@ pub fn run_shiro() -> u8 needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys
         thumb_ch_a, thumb_res_tx_a,
         thumb_ch_b, thumb_res_tx_b,
         io_ch, io_res_tx,
+        archive_slot,
         cancel,
     } = move rx
     scope {
-        let w_page = fork { page_worker_loop(page_ch, page_res_tx, cancel.share()) }
-        let w_thumb_a = fork { thumb_worker_loop(thumb_ch_a, thumb_res_tx_a, cancel.share()) }
-        let w_thumb_b = fork { thumb_worker_loop(thumb_ch_b, thumb_res_tx_b, cancel.share()) }
-        let w_io = fork { io_worker_loop(io_ch, io_res_tx, cancel.share()) }
+        let w_page = fork { page_worker_loop(page_ch, page_res_tx, archive_slot.share(), cancel.share()) }
+        let w_thumb_a = fork { thumb_worker_loop(thumb_ch_a, thumb_res_tx_a, archive_slot.share(), cancel.share()) }
+        let w_thumb_b = fork { thumb_worker_loop(thumb_ch_b, thumb_res_tx_b, archive_slot.share(), cancel.share()) }
+        let w_io = fork { io_worker_loop(io_ch, io_res_tx, archive_slot.share(), cancel.share()) }
         // Async startup auto-scan on the isolated I/O lane (never blocks covers or pages).
         if state.auto_scan && !state.folder_paths.is_empty() {
             dispatch_scan_job(mut state, pool)
@@ -3253,6 +3264,7 @@ pub fn run_shiro() -> u8 needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys
         thumb_res_tx_b.release()
         io_ch.release()
         io_res_tx.release()
+        std.sync.Shared.release_mutex(move archive_slot)
         std.sync.Shared.release_atomic(move cancel)
         state.tex_cache.clear_all(mut sh)
         scene.close()

@@ -67,10 +67,14 @@ This file tracks temporary workarounds where Blood `0.0.25`'s vendored `pkg/ui` 
 
 - **Why it exists today:**
   - Blood `0.0.25`'s `zip.Archive` only exposes `from_bytes` / `from_bytes_with`, requiring the entire CBZ archive to be read into RAM via `std.sys.Fs.read` just to list pages, read `ComicInfo.xml`, or extract a single cover.
+  - Inside `Archive.from_bytes_with` (`pkg/zip/zip.blood:241`), every entry's compressed payload is additionally copied via `zip_copy(data[start..entry_end])` into a separate `Vec<u8>`. Opening an archive therefore temporarily holds **~2× the archive size** in heap RAM during parse (e.g., ~1.66 GiB peak for an 832 MiB omnibus volume), and `Archive` holds ~1× the archive size for as long as it stays open.
+  - `pkg/zip`'s defaults (`256 MiB` archive, `128 MiB` total uncompressed) are sized for Office documents rather than omnibus CBZ/manga volumes; `shiro` raises `CBZ_MAX_ARCHIVE_BYTES` and `CBZ_MAX_INFLATED_BYTES` to `2 GiB` (`2_147_483_648`) while keeping per-entry caps tight (`32 MiB`). Archives above `2 GiB` (or ZIP64 volumes) cannot be safely read in RAM until upstream ships streaming I/O.
 - **Current mitigation in `shiro`:**
-  - Dedicated Page Worker lane caches the open `OpenCbz` + `DecodeScratch` across page turns (reads a chapter from disk once instead of once per page) and opens archives asynchronously off the UI thread.
+  - Single shared `ArchiveSlot` mutex across scanning, thumbnail extraction, and reading guarantees **at most one** CBZ archive is open in memory process-wide (previous archive is freed before loading the next; non-reader archives drop immediately after extracting metadata/entry bytes; leaving Reader sends `PageJob.CloseChapter`).
+  - Scanning extracts and caches the cover thumbnail `.webp` while each CBZ is already open so thumbnail workers hit disk instead of re-reading huge archives a second time.
+  - Failures surface `basename: <real zip.Error reason>` instead of collapsing all errors into a generic corrupt-archive notice.
 - **Replacement trigger:**
-  - Upstream `pkg/zip` adds a file-backed / `pread` streaming central-directory reader so scanning, cover extraction, and opening large CBZs never allocate the full archive in memory.
+  - Upstream `pkg/zip` adds a file-backed / `pread` streaming central-directory reader (or slice-borrowing archive view without `zip_copy`) so scanning, cover extraction, and opening large CBZs never load or duplicate the full archive in memory.
 
 ---
 
