@@ -202,7 +202,7 @@ priv fn themed_switch<Msg>(
         align: .Center,
         justify: .Start,
     })
-    v.spacer_styled("accent", .Fill, .Fill, accent_st)
+    v.rect("accent", ui.Box { w: .Fill, h: .Fill, style: accent_st })
     let g_rail = v.open_row("rail", ui.Box {
         w: .Fill,
         h: .Fill,
@@ -210,7 +210,7 @@ priv fn themed_switch<Msg>(
         align: .Center,
         justify: .Start,
     })
-    v.spacer_styled("thumb", .Fixed { pt: knob.w }, .Fixed { pt: knob.h }, thumb_st)
+    v.rect("thumb", ui.Box { w: .Fixed { pt: knob.w }, h: .Fixed { pt: knob.h }, style: thumb_st })
     v.end(move g_rail)
     v.end(move g_track)
     v.end(move g_hit)
@@ -225,10 +225,10 @@ priv fn theme_swatch_dots<Msg>(mut v: ui.View<Msg>, key: str, p: ThemePalette) {
     let d4 = v.style(ui.Style { bg: .Some(p.ink_primary), border: .Some(border_c), border_w: 1.0, radius: RADIUS_PILL, corners: .Circle })
     let g = v.open_row(key, ui.Box { w: .Hug, h: .Hug, gap: 5.0, align: .Center })
     v.decorative()
-    v.spacer_styled("s1", .Fixed { pt: 12.0 }, .Fixed { pt: 12.0 }, d1)
-    v.spacer_styled("s2", .Fixed { pt: 12.0 }, .Fixed { pt: 12.0 }, d2)
-    v.spacer_styled("s3", .Fixed { pt: 12.0 }, .Fixed { pt: 12.0 }, d3)
-    v.spacer_styled("s4", .Fixed { pt: 12.0 }, .Fixed { pt: 12.0 }, d4)
+    v.rect("s1", ui.Box { w: .Fixed { pt: 12.0 }, h: .Fixed { pt: 12.0 }, style: d1 })
+    v.rect("s2", ui.Box { w: .Fixed { pt: 12.0 }, h: .Fixed { pt: 12.0 }, style: d2 })
+    v.rect("s3", ui.Box { w: .Fixed { pt: 12.0 }, h: .Fixed { pt: 12.0 }, style: d3 })
+    v.rect("s4", ui.Box { w: .Fixed { pt: 12.0 }, h: .Fixed { pt: 12.0 }, style: d4 })
     v.end(move g)
 }
 
@@ -269,7 +269,7 @@ priv fn setting_switch_row<Msg>(
     v.end(move g_ctl)
     v.end(move g_row)
     if show_divider {
-        v.spacer_styled("rule", .Fill, .Fixed { pt: 1.0 }, rule_st)
+        v.rect("rule", ui.Box { w: .Fill, h: .Fixed { pt: 1.0 }, style: rule_st })
     }
     v.end(move g)
 }
@@ -312,15 +312,13 @@ priv fn setting_button_row<Msg>(
     v.end(move g_ctl)
     v.end(move g_row)
     if show_divider {
-        v.spacer_styled("rule", .Fill, .Fixed { pt: 1.0 }, rule_st)
+        v.rect("rule", ui.Box { w: .Fill, h: .Fixed { pt: 1.0 }, style: rule_st })
     }
     v.end(move g)
 }
 
-/// ThemePalette-styled select dropdown (`menu_surface_style()` + outside-click dismiss scrim).
-/// Avoids `ui.kit.select`'s binary `.Dark`/`.Light` popover so Gruvbox, Tokyo Night, and custom
-/// `.toml` palettes stay 100% cohesive.
-priv fn themed_select<Msg>(
+/// ThemePalette-styled select trigger button (`menu_surface_style()`, `focus_ring` when open).
+priv fn themed_select_trigger<Msg>(
     mut v: ui.View<Msg>,
     key: str,
     p: ThemePalette,
@@ -330,7 +328,6 @@ priv fn themed_select<Msg>(
     width_pt: f32,
     height_pt: f32,
     on_toggle: || -> Msg from {},
-    on_select: |u64| -> Msg,
 ) {
     let cur_label = match selected_ix {
         .Some(ix) => if ix < labels.len() { labels[ix] } else { "Select" },
@@ -347,8 +344,7 @@ priv fn themed_select<Msg>(
         pad: ui.Insets.xy(12.0, 0.0),
     })
     let lbl_st = v.style(text_style(p, FONT_META, ui.FACE_SEMIBOLD, FONT_META * 1.25, p.menu_ink))
-    let g_wrap = v.open_col(key, ui.Box { w: .Fixed { pt: width_pt }, h: .Hug, gap: 4.0 })
-    let g_trig = v.open_row("trigger", ui.Box {
+    let g_trig = v.open_row(key, ui.Box {
         w: .Fixed { pt: width_pt },
         h: .Fixed { pt: height_pt },
         style: trigger_st,
@@ -361,76 +357,96 @@ priv fn themed_select<Msg>(
     v.label_styled(cur_label, lbl_st)
     icon_disclosure(mut v, "chev", 12.0, open, p.ink_secondary)
     v.end(move g_trig)
+}
 
-    if open {
-        // Transparent outside-click dismiss scrim (non-frosted)
-        let scrim_st = v.style(ui.Style { overlay: true, blocks_input: true })
-        let g_scrim = v.open_row("scrim", ui.Box { w: .Fill, h: .Fill, style: scrim_st })
-        v.on_click(on_toggle())
-        v.end(move g_scrim)
+/// Renders an open `themed_select` dropdown menu in the root overlay layer above all Settings rows,
+/// with an outside-click dismiss scrim (zero glass nesting — uses `menu_surface_style()`).
+priv fn themed_select_popover<Msg>(
+    mut v: ui.View<Msg>,
+    key: str,
+    p: ThemePalette,
+    labels: [str],
+    selected_ix: Option<u64>,
+    width_pt: f32,
+    row_h: f32,
+    top_pt: f32,
+    right_pt: f32,
+    on_toggle: || -> Msg from {},
+    on_select: |u64| -> Msg,
+) {
+    let scrim_st = v.style(ui.Style { overlay: true, blocks_input: true })
+    let g_scrim = v.open_row("${key}-scrim", ui.Box { w: .Fill, h: .Fill, style: scrim_st })
+    v.on_click(on_toggle())
+    v.end(move g_scrim)
 
-        let pop_st = v.style(ui.Style {
-            overlay: true,
-            blocks_input: true,
-            fade_enter: true,
-            fade_exit: true,
-            enter_dy: 4.0,
-            transition: .Curve(motion.POP.enter),
-            ..p.menu_surface_style()
-        })
-        let item_active_st = v.style(ui.Style {
-            bg: .Some(p.surface_active),
-            hover_bg: .Some(p.surface_active),
-            border: .Some(p.active_rim),
-            border_w: 1.0,
-            radius: RADIUS_KEYCAP + 2.0,
-            corners: .Squircle,
-        })
-        let item_idle_st = v.style(ui.Style {
-            hover_bg: .Some(p.hairline),
-            radius: RADIUS_KEYCAP + 2.0,
-            corners: .Squircle,
-        })
-        let g_menu = v.open_col("menu", ui.Box {
-            w: .Fixed { pt: width_pt },
-            h: .Hug,
-            style: pop_st,
-            pad: ui.Insets.all(4.0),
-            gap: 2.0,
-            align: .Start,
-        })
-        loop (ix: u64 = 0u64) {
-            if ix >= labels.len() { break }
-            let is_sel = match selected_ix {
-                .Some(s_ix) => s_ix == ix,
-                .None => false,
-            }
-            let it_st = if is_sel { item_active_st } else { item_idle_st }
-            let it_lbl_st = v.style(text_style(
-                p,
-                FONT_META,
-                if is_sel { ui.FACE_SEMIBOLD } else { ui.FACE_MEDIUM },
-                FONT_META * 1.25,
-                if is_sel { p.ink_primary } else { p.menu_ink },
-            ))
-            let g_opt = v.open_row("opt-$ix", ui.Box {
-                w: .Fill,
-                min_h: if height_pt > 36.0 { height_pt } else { 34.0 },
-                style: it_st,
-                pad: ui.Insets.xy(10.0, 4.0),
-                align: .Center,
-                justify: .SpaceBetween,
-            })
-            v.describe(if is_sel { ui.SELECTABLE | ui.SELECTED } else { ui.SELECTABLE }, "")
-            v.describe_click_label(labels[ix])
-            v.on_click(on_select(ix))
-            v.label_styled(labels[ix], it_lbl_st)
-            v.end(move g_opt)
-            continue(ix + 1u64)
+    let pop_st = v.style(ui.Style {
+        overlay: true,
+        blocks_input: true,
+        fade_enter: true,
+        fade_exit: true,
+        enter_dy: 4.0,
+        transition: .Curve(motion.POP.enter),
+        ..p.menu_surface_style()
+    })
+    let item_active_st = v.style(ui.Style {
+        bg: .Some(p.surface_active),
+        hover_bg: .Some(p.surface_active),
+        border: .Some(p.active_rim),
+        border_w: 1.0,
+        radius: RADIUS_KEYCAP + 2.0,
+        corners: .Squircle,
+    })
+    let item_idle_st = v.style(ui.Style {
+        hover_bg: .Some(p.hairline),
+        radius: RADIUS_KEYCAP + 2.0,
+        corners: .Squircle,
+    })
+    let g_pos = v.open_col("${key}-pos", ui.Box {
+        w: .Fill,
+        h: .Fill,
+        pad: ui.Insets { left: 0.0, top: top_pt, right: right_pt, bottom: 0.0 },
+        align: .End,
+        justify: .Start,
+    })
+    let g_menu = v.open_col("${key}-menu", ui.Box {
+        w: .Fixed { pt: width_pt },
+        h: .Hug,
+        style: pop_st,
+        pad: ui.Insets.all(4.0),
+        gap: 2.0,
+        align: .Start,
+    })
+    loop (ix: u64 = 0u64) {
+        if ix >= labels.len() { break }
+        let is_sel = match selected_ix {
+            .Some(s_ix) => s_ix == ix,
+            .None => false,
         }
-        v.end(move g_menu)
+        let it_st = if is_sel { item_active_st } else { item_idle_st }
+        let it_lbl_st = v.style(text_style(
+            p,
+            FONT_META,
+            if is_sel { ui.FACE_SEMIBOLD } else { ui.FACE_MEDIUM },
+            FONT_META * 1.25,
+            if is_sel { p.ink_primary } else { p.menu_ink },
+        ))
+        let g_opt = v.open_row("opt-$ix", ui.Box {
+            w: .Fill,
+            min_h: if row_h > 36.0 { row_h } else { 34.0 },
+            style: it_st,
+            pad: ui.Insets.xy(10.0, 4.0),
+            align: .Center,
+            justify: .SpaceBetween,
+        })
+        v.describe(if is_sel { ui.SELECTABLE | ui.SELECTED } else { ui.SELECTABLE }, "")
+        v.describe_click_label(labels[ix])
+        v.on_click(on_select(ix))
+        v.label_styled(labels[ix], it_lbl_st)
+        v.end(move g_opt)
+        continue(ix + 1u64)
     }
-    v.end(move g_wrap)
+    v.end(move g_menu)
+    v.end(move g_pos)
 }
 
 /// Renders the persistent 4-tab `.glass-pill` bar above one full-width `.glass-slab` card.
@@ -504,8 +520,8 @@ pub fn settings_view<Msg>(
         color: .Some(p.ink_secondary),
         hover_color: .Some(p.ink_primary),
     })
-    let tab_txt_active = v.style(text_style(p, if is_phone { FONT_META } else { FONT_BODY }, ui.FACE_SEMIBOLD, FONT_BODY * 1.2, p.ink_primary))
-    let tab_txt_idle = v.style(text_style(p, if is_phone { FONT_META } else { FONT_BODY }, ui.FACE_MEDIUM, FONT_BODY * 1.2, p.ink_muted))
+    let tab_txt_active = v.style(text_style(p, if is_phone { FONT_KEYCAP } else { FONT_BODY }, ui.FACE_SEMIBOLD, FONT_BODY * 1.15, p.ink_primary))
+    let tab_txt_idle = v.style(text_style(p, if is_phone { FONT_KEYCAP } else { FONT_BODY }, ui.FACE_MEDIUM, FONT_BODY * 1.15, p.ink_muted))
     let ghost_st = v.style(ghost_btn_style(p))
     let danger_st = v.style(danger_btn_style(p))
     let cta_st = v.style(primary_cta_style(p))
@@ -579,7 +595,7 @@ pub fn settings_view<Msg>(
     if plate_left > 0.0 {
         v.spacer("tab-plate-lead", .Fixed { pt: plate_left }, .Fill)
     }
-    v.spacer_styled("tab-active-plate", .Fixed { pt: plate_w }, .Fill, tab_plate_st)
+    v.rect("tab-active-plate", ui.Box { w: .Fixed { pt: plate_w }, h: .Fill, style: tab_plate_st })
     v.end(move g_prail)
 
     let g_tab_grid = v.open_grid("settings-tab-grid", ui.Box {
@@ -671,14 +687,24 @@ pub fn settings_view<Msg>(
                 }
                 continue(ti + 1u64)
             }
-            let g_tr = v.open_row("row-theme", ui.Box {
-                w: .Fill,
-                min_h: 56.0,
-                pad: ui.Insets.xy(0.0, 12.0),
-                gap: 16.0,
-                align: .Center,
-                justify: .SpaceBetween,
-            })
+            let g_tr = if is_phone {
+                v.open_col("row-theme", ui.Box {
+                    w: .Fill,
+                    min_h: 56.0,
+                    pad: ui.Insets.xy(0.0, 12.0),
+                    gap: 10.0,
+                    align: .Start,
+                })
+            } else {
+                v.open_row("row-theme", ui.Box {
+                    w: .Fill,
+                    min_h: 56.0,
+                    pad: ui.Insets.xy(0.0, 12.0),
+                    gap: 16.0,
+                    align: .Center,
+                    justify: .SpaceBetween,
+                })
+            }
             let g_ttxt = v.open_col("text", ui.Box { w: .Fill, h: .Hug, gap: 3.0 })
             v.label_styled("Theme", row_title_st)
             v.text("sub", "Built-in presets and custom themes in your themes folder", meta_st)
@@ -686,7 +712,7 @@ pub fn settings_view<Msg>(
             let g_tctl = v.open_row("ctl", ui.Box { w: .Hug, h: .Hug, gap: 10.0, align: .Center })
             theme_swatch_dots(mut v, "swatches", p)
             let g_tsel = v.open_col("theme-sel-wrap", ui.Box { w: .Fixed { pt: if is_phone { 132.0 } else { 156.0 } }, h: .Hug })
-            themed_select(
+            themed_select_trigger(
                 mut v,
                 "theme-select",
                 p,
@@ -696,16 +722,12 @@ pub fn settings_view<Msg>(
                 if is_phone { 132.0 } else { 156.0 },
                 btn_h,
                 on_toggle_theme_menu,
-                |ix| {
-                    let k = if ix < theme_options.len() { theme_options[ix].id_key.clone() } else { "blood" }
-                    on_select_theme(k)
-                },
             )
             v.end(move g_tsel)
             v.button_box("reload-themes", "Reload", .Hug, .Fixed { pt: btn_h }, ghost_st, move on_reload_themes)
             v.end(move g_tctl)
             v.end(move g_tr)
-            v.spacer_styled("rule-theme", .Fill, .Fixed { pt: 1.0 }, rule_st)
+            v.rect("rule-theme", ui.Box { w: .Fill, h: .Fixed { pt: 1.0 }, style: rule_st })
 
             // Adaptive Backdrop toggle
             setting_switch_row(
@@ -742,7 +764,7 @@ pub fn settings_view<Msg>(
             v.text("sub", "Control transitions and spring animations across the app", meta_st)
             v.end(move g_mtxt)
             let g_msel = v.open_col("motion-sel-wrap", ui.Box { w: .Fixed { pt: if is_phone { 132.0 } else { 156.0 } }, h: .Hug })
-            themed_select(
+            themed_select_trigger(
                 mut v,
                 "motion-select",
                 p,
@@ -752,11 +774,10 @@ pub fn settings_view<Msg>(
                 if is_phone { 132.0 } else { 156.0 },
                 btn_h,
                 on_toggle_motion_menu,
-                |ix| on_select_motion(motion_setting_at(ix)),
             )
             v.end(move g_msel)
             v.end(move g_mr)
-            v.spacer_styled("rule-motion", .Fill, .Fixed { pt: 1.0 }, rule_st)
+            v.rect("rule-motion", ui.Box { w: .Fill, h: .Fixed { pt: 1.0 }, style: rule_st })
 
             // Collapsible Custom Theme Guide accordion with Copy button
             let guide_st = v.style(ui.Style {
@@ -932,7 +953,7 @@ pub fn settings_view<Msg>(
                     v.end(move g_fl)
                     v.button_box("remove-$fid", "Remove", .Hug, .Fixed { pt: btn_h }, danger_st, on_request_remove_folder(fid))
                     v.end(move g_fc)
-                    v.spacer_styled("rule", .Fill, .Fixed { pt: 1.0 }, rule_st)
+                    v.rect("rule", ui.Box { w: .Fill, h: .Fixed { pt: 1.0 }, style: rule_st })
                     v.end(move g_fr)
                     continue(fi + 1u64)
                 }
@@ -980,7 +1001,7 @@ pub fn settings_view<Msg>(
             v.label_styled("Supported Formats", row_title_st)
             v.text("sub", "CBZ · ZIP · PNG · JPEG · WebP (AVIF & JXL warn in v1)", meta_st)
             v.end(move g_frow)
-            v.spacer_styled("rule", .Fill, .Fixed { pt: 1.0 }, rule_st)
+            v.rect("rule", ui.Box { w: .Fill, h: .Fixed { pt: 1.0 }, style: rule_st })
             v.end(move g_fmt)
 
             setting_button_row(
@@ -1024,7 +1045,7 @@ pub fn settings_view<Msg>(
                     v.text("action", sc.action_label, body_st)
                     keycap_chip(mut v, "key", sc.keys, p)
                     v.end(move g_sc)
-                    v.spacer_styled("rule", .Fill, .Fixed { pt: 1.0 }, rule_st)
+                    v.rect("rule", ui.Box { w: .Fill, h: .Fixed { pt: 1.0 }, style: rule_st })
                     v.end(move g_sr)
                     continue(si + 1u64)
                 }
@@ -1055,6 +1076,66 @@ pub fn settings_view<Msg>(
     v.end(move g_card)
     v.end(move g_scroll)
     v.end(move g_layout)
+
+    // Hoisted dropdown popovers rendered strictly above `g_layout` so sibling rows never clip/overlap them.
+    if props.active_tab is .Appearance && (props.theme_menu_open || props.motion_menu_open) {
+        let sel_w: f32 = if is_phone { 132.0 } else { 156.0 }
+        let card_pad: f32 = if is_phone { 16.0 } else { 24.0 }
+        let header_h: f32 = FONT_PAGE_TITLE * 1.15 + (if is_phone { 12.0 } else { 16.0 }) + tab_bar_h + (if is_phone { 12.0 } else { 18.0 })
+        if props.theme_menu_open {
+            let pop_labels: Vec<str> = Vec.with_capacity(theme_options.len())
+            let pop_sel_ix: Option<u64> = .None
+            loop (ti: u64 = 0u64) {
+                if ti >= theme_options.len() { break }
+                pop_labels.push(theme_options[ti].label.clone())
+                if theme_options[ti].id_key == props.active_theme_key {
+                    pop_sel_ix = .Some(ti)
+                }
+                continue(ti + 1u64)
+            }
+            let reload_w: f32 = if is_phone { 74.0 } else { 68.0 }
+            let theme_top = header_h + card_pad + (if is_phone { 94.0 } else if tier is .Tablet { 62.0 } else { 44.0 }) + 56.0
+            let theme_right = if is_phone { ui.nonneg_f32(props.viewport_w - 32.0 - card_pad - 68.0 - sel_w) } else { card_pad + reload_w + 8.0 }
+            themed_select_popover(
+                mut v,
+                "theme-pop",
+                p,
+                pop_labels,
+                pop_sel_ix,
+                sel_w,
+                btn_h,
+                theme_top,
+                theme_right,
+                on_toggle_theme_menu,
+                |ix| {
+                    let k = if ix < theme_options.len() { theme_options[ix].id_key.clone() } else { "blood" }
+                    on_select_theme(k)
+                },
+            )
+        } else if props.motion_menu_open {
+            let motion_labels: Vec<str> = ["System", "Full", "Reduced", "Instant"]
+            let motion_ix: u64 = match props.motion_setting {
+                .System => 0u64,
+                .Full => 1u64,
+                .Reduced => 2u64,
+                .Instant => 3u64,
+            }
+            let motion_top = header_h + card_pad + 34.0 + 188.0
+            themed_select_popover(
+                mut v,
+                "motion-pop",
+                p,
+                motion_labels,
+                .Some(motion_ix),
+                sel_w,
+                btn_h,
+                motion_top,
+                card_pad,
+                on_toggle_motion_menu,
+                |ix| on_select_motion(motion_setting_at(ix)),
+            )
+        }
+    }
 
     // Confirmation dialog modal via shared `open_modal_shell` (scrim-click dismiss + MORPH scale/rise)
     if props.confirm_dialog_open {

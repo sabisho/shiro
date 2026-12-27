@@ -40,7 +40,7 @@ priv fn browse_hairline_row<Msg>(
     v.label_styled(label, name_st)
     v.label_styled("$count", cnt_st)
     v.end(move g_row)
-    v.spacer_styled("rule", .Fill, .Fixed { pt: 1.0 }, rule_st)
+    v.rect("rule", ui.Box { w: .Fill, h: .Fixed { pt: 1.0 }, style: rule_st })
     v.end(move g)
 }
 
@@ -84,7 +84,7 @@ pub fn collections_view<Msg>(
     let g_sh = v.open_row("hdr", ui.Box { w: .Fill, h: .Hug, pad: ui.Insets.xy(8.0, 0.0) })
     v.label_styled("Status", sec_st)
     v.end(move g_sh)
-    v.spacer_styled("top-rule", .Fill, .Fixed { pt: 1.0 }, rule_st)
+    v.rect("top-rule", ui.Box { w: .Fill, h: .Fixed { pt: 1.0 }, style: rule_st })
     browse_hairline_row(mut v, "st-unread", p, "Unread", unread_count, is_phone, on_filter_status(.Unread))
     browse_hairline_row(mut v, "st-done", p, "Completed", completed_count, is_phone, on_filter_status(.Completed))
     v.end(move g_st)
@@ -94,7 +94,7 @@ pub fn collections_view<Msg>(
     let g_ch = v.open_row("hdr", ui.Box { w: .Fill, h: .Hug, pad: ui.Insets.xy(8.0, 0.0) })
     v.label_styled("Collections", sec_st)
     v.end(move g_ch)
-    v.spacer_styled("top-rule", .Fill, .Fixed { pt: 1.0 }, rule_st)
+    v.rect("top-rule", ui.Box { w: .Fill, h: .Fixed { pt: 1.0 }, style: rule_st })
     if collections.is_empty() {
         let g_ec = v.open_row("col-empty", ui.Box { w: .Fill, h: .Fixed { pt: 48.0 }, pad: ui.Insets.xy(8.0, 0.0), align: .Center })
         v.label_styled("No collections yet", empty_st)
@@ -115,7 +115,7 @@ pub fn collections_view<Msg>(
     let g_fh = v.open_row("hdr", ui.Box { w: .Fill, h: .Hug, pad: ui.Insets.xy(8.0, 0.0) })
     v.label_styled("Folders", sec_st)
     v.end(move g_fh)
-    v.spacer_styled("top-rule", .Fill, .Fixed { pt: 1.0 }, rule_st)
+    v.rect("top-rule", ui.Box { w: .Fill, h: .Fixed { pt: 1.0 }, style: rule_st })
     if folders.is_empty() {
         let g_ef = v.open_row("fld-empty", ui.Box { w: .Fill, h: .Fixed { pt: 48.0 }, pad: ui.Insets.xy(8.0, 0.0), align: .Center })
         v.label_styled("No folders added yet", empty_st)

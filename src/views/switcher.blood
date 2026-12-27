@@ -165,7 +165,7 @@ pub fn switcher_modal<Msg>(
     }
     v.end(move g_sr)
 
-    v.spacer_styled("top-rule", .Fixed { pt: inner_w }, .Fixed { pt: 1.0 }, rule_st)
+    v.rect("top-rule", ui.Box { w: .Fixed { pt: inner_w }, h: .Fixed { pt: 1.0 }, style: rule_st })
 
     // Flat hairline result rows (never nested glass, strictly <= 10 results)
     if result_count == 0u64 {
@@ -220,7 +220,7 @@ pub fn switcher_modal<Msg>(
             v.end(move g_right)
             v.end(move g_row)
             if i + 1u64 < result_count {
-                v.spacer_styled("rule", .Fill, .Fixed { pt: 1.0 }, rule_st)
+                v.rect("rule", ui.Box { w: .Fill, h: .Fixed { pt: 1.0 }, style: rule_st })
             }
             v.end(move g_item)
             continue(i + 1u64)

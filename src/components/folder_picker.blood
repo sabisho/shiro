@@ -264,7 +264,7 @@ pub fn folder_picker_modal<Msg>(
         h: .Hug,
         gap: 0.0,
     })
-    v.spacer_styled("top-rule", .Fill, .Fixed { pt: 1.0 }, rule_st)
+    v.rect("top-rule", ui.Box { w: .Fill, h: .Fixed { pt: 1.0 }, style: rule_st })
     if entry_count == 0u64 {
         let g_empty = v.open_row("empty", ui.Box {
             w: .Fill,
@@ -301,7 +301,7 @@ pub fn folder_picker_modal<Msg>(
             }
             v.end(move g_row)
             if i + 1u64 < visible_count {
-                v.spacer_styled("rule", .Fill, .Fixed { pt: 1.0 }, rule_st)
+                v.rect("rule", ui.Box { w: .Fill, h: .Fixed { pt: 1.0 }, style: rule_st })
             }
             v.end(move g_item)
             continue(i + 1u64)
@@ -313,7 +313,7 @@ pub fn folder_picker_modal<Msg>(
             v.end(move g_more)
         }
     }
-    v.spacer_styled("bot-rule", .Fill, .Fixed { pt: 1.0 }, rule_st)
+    v.rect("bot-rule", ui.Box { w: .Fill, h: .Fixed { pt: 1.0 }, style: rule_st })
     v.end(move g_entries)
 
     // Footer actions

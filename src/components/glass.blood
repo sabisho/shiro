@@ -68,7 +68,7 @@ pub fn hairline_row<Msg>(
         v.row("content", ui.Box { w: .Fill, h: .Hug, align: .Center, ..b }, body)
         if show_divider {
             let line_st = v.style(hairline_divider_style(p))
-            v.spacer_styled("rule", .Fill, .Fixed { pt: 1.0 }, line_st)
+            v.rect("rule", ui.Box { w: .Fill, h: .Fixed { pt: 1.0 }, style: line_st })
         }
     })
 }
@@ -108,7 +108,7 @@ pub fn progress_bar<Msg>(
         justify: .Start,
     }) { mut v =>
         if fill_w > 0.0 {
-            v.spacer_styled("fill", .Fixed { pt: fill_w }, .Fixed { pt: h }, fill_st)
+            v.rect("fill", ui.Box { w: .Fixed { pt: fill_w }, h: .Fixed { pt: h }, style: fill_st })
         }
     }
 }
@@ -137,7 +137,7 @@ pub fn unread_badge<Msg>(
     }
 }
 
-/// Minimal `shiro` brand mark (`RADIUS_BRAND_MARK` squircle) with crisp `白` monogram.
+/// Minimal `shiro` brand mark (`RADIUS_BRAND_MARK` squircle) with crisp geometric seal emblem.
 pub fn brand_mark<Msg>(
     mut v: ui.View<Msg>,
     key: str,
@@ -145,10 +145,7 @@ pub fn brand_mark<Msg>(
     size_pt: f32,
 ) {
     let mark_st = v.style(brand_mark_style(p))
-    let glyph_st = v.style(ui.Style {
-        text_align: .Some(.Center),
-        ..text_style(p, size_pt * 0.52, ui.FACE_BOLD, size_pt * 0.65, p.accent_ink)
-    })
+    let mark_ink = p.accent_ink
     v.row(key, ui.Box {
         w: .Fixed { pt: size_pt },
         h: .Fixed { pt: size_pt },
@@ -156,7 +153,7 @@ pub fn brand_mark<Msg>(
         align: .Center,
         justify: .Center,
     }) { mut v =>
-        v.label_styled("白", glyph_st)
+        icon_shiro_mark(mut v, "emblem", size_pt * 0.72, mark_ink)
     }
 }
 
@@ -222,7 +219,7 @@ pub fn toast_pill<Msg>(
         align: .Center,
     })
     v.on_click(move on_dismiss)
-    v.spacer_styled("dot", .Fixed { pt: 6.0 }, .Fixed { pt: 6.0 }, dot_st)
+    v.rect("dot", ui.Box { w: .Fixed { pt: 6.0 }, h: .Fixed { pt: 6.0 }, style: dot_st })
     v.text("msg", message, txt_st)
     v.end(move g_pill)
     v.end(move g_anchor)
@@ -340,7 +337,7 @@ pub fn help_modal<Msg>(
         keycap_chip(mut v, "key", sc.keys, p)
         v.end(move g_r)
         if i + 1u64 < shortcuts.len() {
-            v.spacer_styled("rule", .Fill, .Fixed { pt: 1.0 }, rule_st)
+            v.rect("rule", ui.Box { w: .Fill, h: .Fixed { pt: 1.0 }, style: rule_st })
         }
         continue(i + 1u64)
     }

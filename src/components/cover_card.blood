@@ -109,7 +109,7 @@ pub fn cover_card<Msg>(
     if !props.cover_image.is_none() {
         v.image_styled("art", ui.Size { w, h }, props.cover_image, cover_img_st)
     } else {
-        v.spacer_styled("placeholder", .Fixed { pt: w }, .Fixed { pt: h }, placeholder_st)
+        v.rect("placeholder", ui.Box { w: .Fixed { pt: w }, h: .Fixed { pt: h }, style: placeholder_st })
     }
     if props.unread_count > 0u64 {
         let g_bs = v.open_row("badge-slot", ui.Box {

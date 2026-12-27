@@ -21,6 +21,32 @@ priv fn stroke_round_rect(mut c: ui.canvas.Ctx, x: f32, y: f32, w: f32, h: f32, 
     }
 }
 
+/// Horizontal 3-dot overflow icon for Series Detail actions menu.
+pub fn icon_more<Msg>(mut v: ui.View<Msg>, key: str, size_pt: f32, ink: ui.Color) {
+    v.canvas_static(key, ui.Size { w: size_pt, h: size_pt }) { mut c =>
+        let r = size_pt * 0.085
+        let cy = size_pt * 0.5
+        let st = ui.canvas.StrokeStyle { width: r * 2.0, ink }
+        c.arc(ui.canvas.Pt { x: size_pt * 0.22, y: cy }, r * 0.45, 0.0, 6.2831853, st)
+        c.arc(ui.canvas.Pt { x: size_pt * 0.50, y: cy }, r * 0.45, 0.0, 6.2831853, st)
+        c.arc(ui.canvas.Pt { x: size_pt * 0.78, y: cy }, r * 0.45, 0.0, 6.2831853, st)
+    }
+}
+
+/// Crisp geometric brand emblem for `shiro` (never renders CJK tofu on minimal font hosts).
+pub fn icon_shiro_mark<Msg>(mut v: ui.View<Msg>, key: str, size_pt: f32, ink: ui.Color) {
+    v.canvas_static(key, ui.Size { w: size_pt, h: size_pt }) { mut c =>
+        let st = ui.canvas.StrokeStyle { width: 1.8, ink }
+        let p = size_pt * 0.18
+        let w = size_pt - p * 2.0
+        let h = size_pt - p * 2.0
+        stroke_round_rect(mut c, p, p, w, h, size_pt * 0.14, st)
+        // Minimal rising diagonal + horizontal sun-bar hinting at 白 / open page
+        c.line(ui.canvas.Pt { x: p, y: size_pt * 0.50 }, ui.canvas.Pt { x: size_pt - p, y: size_pt * 0.50 }, st)
+        c.line(ui.canvas.Pt { x: size_pt * 0.50, y: size_pt * 0.18 }, ui.canvas.Pt { x: size_pt * 0.50, y: size_pt * 0.50 }, st)
+    }
+}
+
 /// 4-square grid icon for Library navigation.
 pub fn icon_library<Msg>(mut v: ui.View<Msg>, key: str, size_pt: f32, ink: ui.Color) {
     v.canvas_static(key, ui.Size { w: size_pt, h: size_pt }) { mut c =>

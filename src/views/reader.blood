@@ -182,7 +182,7 @@ priv fn render_page_slot<Msg>(
         v.label_styled("Loading page…", meta_st)
         v.end(move g_load)
     } else {
-        v.spacer_styled("blank", .Fixed { pt: box_w }, .Fixed { pt: box_h }, ph_st)
+        v.rect("blank", ui.Box { w: .Fixed { pt: box_w }, h: .Fixed { pt: box_h }, style: ph_st })
     }
     v.end(move g)
 }
@@ -430,11 +430,11 @@ pub fn reader_view<Msg>(
         let g_sname = v.open_row("series-wrap", ui.Box {
             w: .Fill,
             min_w: 0.0,
-            h: .Hug,
+            h: .Fixed { pt: FONT_BODY * 1.4 },
             style: shrink_wrap_st,
             align: .Center,
         })
-        v.label_styled(props.series_name, series_st)
+        v.text_box("series-name", props.series_name, .Fill, .Fixed { pt: FONT_BODY * 1.4 }, series_st)
         v.end(move g_sname)
         if !props.volume_label.is_empty() {
             let g_vlabel = v.open_row("volume-wrap", ui.Box {
@@ -617,6 +617,12 @@ pub fn reader_view<Msg>(
                 if target == cur_pg { .None } else { .Some(on_seek(target)) }
             })
         }
+        let g_track_box = v.open_row("track-center", ui.Box {
+            w: .Fixed { pt: track_w },
+            h: .Fill,
+            align: .Center,
+            justify: .Start,
+        })
         let g_track = v.open_row("scrubber-track", ui.Box {
             w: .Fixed { pt: track_w },
             h: .Fixed { pt: 4.0 },
@@ -625,19 +631,20 @@ pub fn reader_view<Msg>(
             justify: track_justify,
         })
         if fill_w > 0.0 {
-            v.spacer_styled("scrubber-fill", .Fixed { pt: fill_w }, .Fixed { pt: 4.0 }, fill_st)
+            v.rect("scrubber-fill", ui.Box { w: .Fixed { pt: fill_w }, h: .Fixed { pt: 4.0 }, style: fill_st })
         }
         v.end(move g_track)
+        v.end(move g_track_box)
         let g_thumb_rail = v.open_row("thumb-rail", ui.Box {
             w: .Fixed { pt: track_w },
-            h: .Fixed { pt: thumb_sz },
+            h: .Fill,
             align: .Center,
             justify: .Start,
         })
         if thumb_x > 0.0 {
-            v.spacer("thumb-lead", .Fixed { pt: thumb_x }, .Fill)
+            v.spacer("thumb-lead", .Fixed { pt: thumb_x }, .Fixed { pt: thumb_sz })
         }
-        v.spacer_styled("scrubber-thumb", .Fixed { pt: thumb_sz }, .Fixed { pt: thumb_sz }, thumb_st)
+        v.rect("scrubber-thumb", ui.Box { w: .Fixed { pt: thumb_sz }, h: .Fixed { pt: thumb_sz }, style: thumb_st })
         v.end(move g_thumb_rail)
         v.end(move g_scrub_wrap)
 

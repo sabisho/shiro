@@ -75,7 +75,7 @@ pub fn continue_card<Msg>(
             if !props.cover_image.is_none() {
                 v.image_styled("art", ui.Size { w: thumb_w, h: thumb_h }, props.cover_image, thumb_img_st)
             } else {
-                v.spacer_styled("placeholder", .Fixed { pt: thumb_w }, .Fixed { pt: thumb_h }, placeholder_st)
+                v.rect("placeholder", ui.Box { w: .Fixed { pt: thumb_w }, h: .Fixed { pt: thumb_h }, style: placeholder_st })
             }
         }
         v.col("info", ui.Box {

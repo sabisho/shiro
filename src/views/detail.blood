@@ -151,6 +151,11 @@ pub fn detail_view<Msg>(
         p.backdrop_style()
     }
     let backdrop_st = v.style(ui.Style {
+        radius: RADIUS_SLAB,
+        corners: .Squircle,
+        border: .Some(p.glass_rim),
+        border_w: 1.0,
+        clip_children: true,
         fade_enter: true,
         fade_exit: true,
         transition: .Curve(motion.SETTLE.enter),
@@ -243,7 +248,7 @@ pub fn detail_view<Msg>(
         if !props.cover_image.is_none() {
             v.image_styled("art", ui.Size { w: cover_w, h: cover_h }, props.cover_image, cover_img_st)
         } else {
-            v.spacer_styled("placeholder", .Fixed { pt: cover_w }, .Fixed { pt: cover_h }, placeholder_st)
+            v.rect("placeholder", ui.Box { w: .Fixed { pt: cover_w }, h: .Fixed { pt: cover_h }, style: placeholder_st })
         }
         v.end(move g_cov)
         v.text("hero-title", props.title, title_st)
@@ -256,7 +261,17 @@ pub fn detail_view<Msg>(
         let g_acts = v.open_row("hero-actions", ui.Box { w: .Hug, h: .Hug, gap: 10.0, align: .Center, justify: .Center })
         let cta_st = v.style(primary_cta_style(p))
         v.button_box("continue-cta", "Continue", .Hug, .Fixed { pt: TOUCH_MIN }, cta_st, move on_continue)
-        v.button_box("more-btn", "⋯", .Fixed { pt: TOUCH_MIN }, .Fixed { pt: TOUCH_MIN }, ghost_st, on_toggle_menu())
+        let g_more = v.open_row("more-btn", ui.Box {
+            w: .Fixed { pt: TOUCH_MIN },
+            h: .Fixed { pt: TOUCH_MIN },
+            style: ghost_st,
+            align: .Center,
+            justify: .Center,
+        })
+        v.describe_click_label("More actions")
+        v.on_click(on_toggle_menu())
+        icon_more(mut v, "more-ico", 18.0, p.ink_primary)
+        v.end(move g_more)
         v.end(move g_acts)
         if !props.summary.is_empty() {
             v.text("hero-summary", props.summary, body_st)
@@ -280,7 +295,7 @@ pub fn detail_view<Msg>(
         if !props.cover_image.is_none() {
             v.image_styled("art", ui.Size { w: cover_w, h: cover_h }, props.cover_image, cover_img_st)
         } else {
-            v.spacer_styled("placeholder", .Fixed { pt: cover_w }, .Fixed { pt: cover_h }, placeholder_st)
+            v.rect("placeholder", ui.Box { w: .Fixed { pt: cover_w }, h: .Fixed { pt: cover_h }, style: placeholder_st })
         }
         v.end(move g_cov)
         let g_hi = v.open_col("hero-info", ui.Box {
@@ -305,7 +320,17 @@ pub fn detail_view<Msg>(
         let cta_st = v.style(primary_cta_style(p))
         let icon_ghost_st = v.style(ui.Style { pad: ui.Insets.all(0.0), ..ghost_btn_style(p) })
         v.button_box("continue-cta", "Continue", .Hug, .Fixed { pt: btn_h }, cta_st, move on_continue)
-        v.button_box("more-btn", "⋯", .Fixed { pt: btn_h }, .Fixed { pt: btn_h }, icon_ghost_st, on_toggle_menu())
+        let g_more = v.open_row("more-btn", ui.Box {
+            w: .Fixed { pt: btn_h },
+            h: .Fixed { pt: btn_h },
+            style: icon_ghost_st,
+            align: .Center,
+            justify: .Center,
+        })
+        v.describe_click_label("More actions")
+        v.on_click(on_toggle_menu())
+        icon_more(mut v, "more-ico", 18.0, p.ink_primary)
+        v.end(move g_more)
         v.end(move g_acts)
         v.end(move g_hi)
         v.end(move g_hs)
@@ -335,7 +360,7 @@ pub fn detail_view<Msg>(
         })
         v.button_box("opt-mark-all", "Mark All Read", .Fill, .Fixed { pt: btn_h }, ghost_st, move on_request_mark_all_read)
         v.button_box("opt-reset", "Reset Progress", .Fill, .Fixed { pt: btn_h }, ghost_st, move on_request_reset_progress)
-        v.spacer_styled("sep", .Fill, .Fixed { pt: 1.0 }, rule_st)
+        v.rect("sep", ui.Box { w: .Fill, h: .Fixed { pt: 1.0 }, style: rule_st })
         v.button_box("opt-remove", "Remove Series", .Fill, .Fixed { pt: btn_h }, danger_st, move on_request_remove)
         v.end(move g_menu)
     }
@@ -351,7 +376,7 @@ pub fn detail_view<Msg>(
     v.label_styled("Volumes", section_st)
     v.label_styled("${props.volumes.len()}", vol_pct_st)
     v.end(move g_vh)
-    v.spacer_styled("vol-top-rule", .Fill, .Fixed { pt: 1.0 }, rule_st)
+    v.rect("vol-top-rule", ui.Box { w: .Fill, h: .Fixed { pt: 1.0 }, style: rule_st })
     let sub_lh = FONT_META * 1.35
     let sub_box_h = sub_lh * 2.0
     let row_hover_st = v.style(ui.Style { hover_bg: .Some(p.hairline) })
@@ -376,17 +401,11 @@ pub fn detail_view<Msg>(
         v.on_click(on_open_chapter(vol.chapter_id))
         let g_left = v.open_row("left", ui.Box { w: .Fill, h: .Hug, gap: 12.0, align: .Center })
         if !vol.completed && (vol.is_new || vol.progress_pct > 0u64) {
-            v.spacer_styled("state-dot", .Fixed { pt: 7.0 }, .Fixed { pt: 7.0 }, dot_st)
+            v.rect("state-dot", ui.Box { w: .Fixed { pt: 7.0 }, h: .Fixed { pt: 7.0 }, style: dot_st })
         }
         v.text("vol-label", vol.label, vol_label_st)
         if !vol.subtitle.is_empty() && sub_w > 60.0 {
-            v.text_box(
-                "vol-sub",
-                vol.subtitle,
-                ui.Sizing.Fixed { pt: sub_w },
-                ui.Sizing.Fixed { pt: sub_box_h },
-                vol_sub_st,
-            )
+            v.label_styled(vol.subtitle, vol_sub_st)
         }
         v.end(move g_left)
         let g_right = v.open_row("right", ui.Box { w: .Hug, h: .Hug, gap: 8.0, align: .Center })
@@ -400,7 +419,7 @@ pub fn detail_view<Msg>(
         v.end(move g_right)
         v.end(move g_row)
         if i + 1u64 < props.volumes.len() {
-            v.spacer_styled("rule", .Fill, .Fixed { pt: 1.0 }, rule_st)
+            v.rect("rule", ui.Box { w: .Fill, h: .Fixed { pt: 1.0 }, style: rule_st })
         }
         v.end(move g_item)
         continue(i + 1u64)

@@ -146,7 +146,7 @@ pub fn shell_content_top_inset(viewport_w: f32, show_search_bar: bool) -> f32 {
     let tier = viewport_tier(viewport_w)
     match tier {
         .Desktop => if show_search_bar { TOPBAR_H + RAIL_INSET * 2.0 } else { PAGE_PAD },
-        .Tablet => if show_search_bar { TOPBAR_H + DRAWER_INSET * 2.0 } else { TOPBAR_H + DRAWER_INSET },
+        .Tablet => if show_search_bar { TOPBAR_H + DRAWER_INSET * 2.0 } else { TOPBAR_H + DRAWER_INSET * 2.0 },
         .Phone => if show_search_bar { TOPBAR_H + DOCK_INSET * 2.0 } else { PAGE_PAD_MOBILE },
     }
 }
@@ -246,7 +246,7 @@ priv fn shell_main_nav_list<Msg>(
         if top_pad > 0.0 {
             v.spacer("plate-top", .Fill, .Fixed { pt: top_pad })
         }
-        v.spacer_styled("active-plate", .Fill, .Fixed { pt: plate_h }, plate_st)
+        v.rect("active-plate", ui.Box { w: .Fill, h: .Fixed { pt: plate_h }, style: plate_st })
         v.end(move g_rail)
     }
     let g_items = v.open_col("items", ui.Box { w: .Fill, h: .Hug, gap })
@@ -319,7 +319,7 @@ priv fn shell_rail_contents<Msg>(
     v.end(move g_hb)
     v.end(move g_br)
 
-    v.spacer_styled("rail-rule", .Fill, .Fixed { pt: 1.0 }, rule_st)
+    v.rect("rail-rule", ui.Box { w: .Fill, h: .Fixed { pt: 1.0 }, style: rule_st })
     let g_nav_sc = v.open_scroll("${key_prefix}-scroll", ui.Box { w: .Fill, h: .Fill, gap: 10.0 })
     let g_hd = v.open_row("nav-hd", ui.Box { w: .Fill, h: .Hug, pad: ui.Insets.xy(12.0, 0.0) })
     v.label_styled("Library", hd_st)
@@ -327,7 +327,7 @@ priv fn shell_rail_contents<Msg>(
 
     shell_main_nav_list(mut v, "${key_prefix}-main-nav", p, props, row_h, on_nav)
 
-    v.spacer_styled("grp-rule-1", .Fill, .Fixed { pt: 1.0 }, rule_st)
+    v.rect("grp-rule-1", ui.Box { w: .Fill, h: .Fixed { pt: 1.0 }, style: rule_st })
     let g_shd = v.open_row("status-hd", ui.Box { w: .Fill, h: .Hug, pad: ui.Insets.xy(12.0, 0.0) })
     v.label_styled("Status", hd_st)
     v.end(move g_shd)
@@ -363,7 +363,7 @@ priv fn shell_rail_contents<Msg>(
     }
     v.end(move g_drow)
 
-    v.spacer_styled("grp-rule-2", .Fill, .Fixed { pt: 1.0 }, rule_st)
+    v.rect("grp-rule-2", ui.Box { w: .Fill, h: .Fixed { pt: 1.0 }, style: rule_st })
     let g_chd = v.open_row("collections-hd", ui.Box { w: .Fill, h: .Hug, pad: ui.Insets.xy(12.0, 0.0) })
     v.label_styled("Collections & Folders", hd_st)
     v.end(move g_chd)
@@ -387,7 +387,7 @@ priv fn shell_rail_contents<Msg>(
 
     // Pinned footer: hairline rule + optional Quick Switch hint + Settings
     let g_foot = v.open_col("${key_prefix}-foot", ui.Box { w: .Fill, h: .Hug, gap: 6.0 })
-    v.spacer_styled("foot-rule", .Fill, .Fixed { pt: 1.0 }, rule_st)
+    v.rect("foot-rule", ui.Box { w: .Fill, h: .Fixed { pt: 1.0 }, style: rule_st })
     if show_switcher_hint {
         let g_sw = v.open_row("switcher-trigger", ui.Box {
             w: .Fill,
@@ -425,6 +425,10 @@ priv fn shell_search_capsule<Msg>(
         ..surface_pill(p)
     })
     let field_st = v.style(ui.Style {
+        bg: .Some(ui.Color.clear()),
+        hover_bg: .Some(ui.Color.clear()),
+        pressed_bg: .Some(ui.Color.clear()),
+        border: .None,
         color: .Some(p.ink_primary),
         caret_ink: .Some(p.focus_ring),
         font: ui.Font {
@@ -774,7 +778,7 @@ pub fn shell_frame<Msg>(
             if plate_left > 0.0 {
                 v.spacer("dock-plate-lead", .Fixed { pt: plate_left }, .Fill)
             }
-            v.spacer_styled("dock-active-plate", .Fixed { pt: plate_w }, .Fill, plate_st)
+            v.rect("dock-active-plate", ui.Box { w: .Fixed { pt: plate_w }, h: .Fill, style: plate_st })
             v.end(move g_prail)
 
             let g_ditems = v.open_row("dock-items", ui.Box {
