@@ -470,29 +470,28 @@ pub fn library_view<Msg>(
                     },
                 )
             } else {
-                let pop_w: f32 = if props.menu_anchor_w > 0.0 { props.menu_anchor_w } else { ctrl_w }
-                let has_anchor = props.menu_anchor_top >= 0.0 && props.menu_anchor_left >= 0.0
-                let est_h: f32 = FILTER_LABELS.len().to_f32() * (btn_h + 2.0) + 12.0
-                let raw_top = if has_anchor { props.menu_anchor_top } else { 48.0 }
-                let max_top = ui.nonneg_f32(inner_h - est_h - 8.0)
-                let top_pt = if raw_top > max_top { max_top } else { raw_top }
-                let max_left = ui.nonneg_f32(content_w - pop_w)
-                let side_pt = if has_anchor {
-                    if props.menu_anchor_left > max_left { max_left } else { props.menu_anchor_left }
-                } else {
-                    ctrl_w + 8.0
-                }
+                let place = clamp_popover_anchor(PopoverAnchorInput {
+                    anchor_top: props.menu_anchor_top,
+                    anchor_left: props.menu_anchor_left,
+                    anchor_w: props.menu_anchor_w,
+                    default_w: ctrl_w,
+                    est_h: FILTER_LABELS.len().to_f32() * (btn_h + 2.0) + 12.0,
+                    fallback_top: 48.0,
+                    fallback_side: ctrl_w + 8.0,
+                    content_w,
+                    inner_h,
+                })
                 themed_select_popover(
                     mut v,
                     "lib-filter",
                     p,
                     FILTER_LABELS,
                     props.filter_ix,
-                    pop_w,
+                    place.width_pt,
                     btn_h,
-                    top_pt,
-                    side_pt,
-                    has_anchor,
+                    place.top_pt,
+                    place.side_pt,
+                    place.align_left,
                     || on_toggle_menu(.Filter),
                     |ix| {
                         let f: SeriesFilter = match ix {
@@ -529,29 +528,28 @@ pub fn library_view<Msg>(
                     },
                 )
             } else {
-                let pop_w: f32 = if props.menu_anchor_w > 0.0 { props.menu_anchor_w } else { ctrl_w }
-                let has_anchor = props.menu_anchor_top >= 0.0 && props.menu_anchor_left >= 0.0
-                let est_h: f32 = SORT_LABELS.len().to_f32() * (btn_h + 2.0) + 12.0
-                let raw_top = if has_anchor { props.menu_anchor_top } else { 48.0 }
-                let max_top = ui.nonneg_f32(inner_h - est_h - 8.0)
-                let top_pt = if raw_top > max_top { max_top } else { raw_top }
-                let max_left = ui.nonneg_f32(content_w - pop_w)
-                let side_pt = if has_anchor {
-                    if props.menu_anchor_left > max_left { max_left } else { props.menu_anchor_left }
-                } else {
-                    0.0
-                }
+                let place = clamp_popover_anchor(PopoverAnchorInput {
+                    anchor_top: props.menu_anchor_top,
+                    anchor_left: props.menu_anchor_left,
+                    anchor_w: props.menu_anchor_w,
+                    default_w: ctrl_w,
+                    est_h: SORT_LABELS.len().to_f32() * (btn_h + 2.0) + 12.0,
+                    fallback_top: 48.0,
+                    fallback_side: 0.0,
+                    content_w,
+                    inner_h,
+                })
                 themed_select_popover(
                     mut v,
                     "lib-sort",
                     p,
                     SORT_LABELS,
                     props.sort_ix,
-                    pop_w,
+                    place.width_pt,
                     btn_h,
-                    top_pt,
-                    side_pt,
-                    has_anchor,
+                    place.top_pt,
+                    place.side_pt,
+                    place.align_left,
                     || on_toggle_menu(.Sort),
                     |ix| {
                         let st: SeriesSort = match ix {

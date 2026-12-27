@@ -914,32 +914,30 @@ pub fn settings_view<Msg>(
                     },
                 )
             } else {
-                let pop_w: f32 = if props.menu_anchor_w > 0.0 { props.menu_anchor_w } else { 156.0 }
                 let warn_h: f32 = if theme_warnings.is_empty() { 0.0 } else { 44.0 }
                 let reload_w: f32 = 74.0
-                let est_h: f32 = theme_labels.len().to_f32() * (btn_h + 2.0) + 12.0
-                let fallback_top = header_h + card_pad + warn_h + 100.0
-                let has_anchor = props.menu_anchor_top >= 0.0 && props.menu_anchor_left >= 0.0
-                let raw_top = if has_anchor { props.menu_anchor_top } else { fallback_top }
-                let max_top = ui.nonneg_f32(inner_h - est_h - 8.0)
-                let theme_top = if raw_top > max_top { max_top } else { raw_top }
-                let max_left = ui.nonneg_f32(content_w - pop_w)
-                let theme_side = if has_anchor {
-                    if props.menu_anchor_left > max_left { max_left } else { props.menu_anchor_left }
-                } else {
-                    card_pad + reload_w + 8.0
-                }
+                let place = clamp_popover_anchor(PopoverAnchorInput {
+                    anchor_top: props.menu_anchor_top,
+                    anchor_left: props.menu_anchor_left,
+                    anchor_w: props.menu_anchor_w,
+                    default_w: 156.0,
+                    est_h: theme_labels.len().to_f32() * (btn_h + 2.0) + 12.0,
+                    fallback_top: header_h + card_pad + warn_h + 100.0,
+                    fallback_side: card_pad + reload_w + 8.0,
+                    content_w,
+                    inner_h,
+                })
                 themed_select_popover(
                     mut v,
                     "theme-pop",
                     p,
                     theme_labels,
                     theme_sel_ix,
-                    pop_w,
+                    place.width_pt,
                     btn_h,
-                    theme_top,
-                    theme_side,
-                    has_anchor,
+                    place.top_pt,
+                    place.side_pt,
+                    place.align_left,
                     || on_toggle_menu(.Theme),
                     |ix| {
                         let k = if ix < theme_options.len() { theme_options[ix].id_key.clone() } else { "blood" }
@@ -961,30 +959,28 @@ pub fn settings_view<Msg>(
                     on_select_read_mode,
                 )
             } else {
-                let pop_w: f32 = if props.menu_anchor_w > 0.0 { props.menu_anchor_w } else { sel_w }
-                let est_h: f32 = MODE_LABELS.len().to_f32() * (btn_h + 2.0) + 12.0
-                let fallback_top = header_h + card_pad + 169.0
-                let has_anchor = props.menu_anchor_top >= 0.0 && props.menu_anchor_left >= 0.0
-                let raw_top = if has_anchor { props.menu_anchor_top } else { fallback_top }
-                let max_top = ui.nonneg_f32(inner_h - est_h - 8.0)
-                let top_pt = if raw_top > max_top { max_top } else { raw_top }
-                let max_left = ui.nonneg_f32(content_w - pop_w)
-                let side_pt = if has_anchor {
-                    if props.menu_anchor_left > max_left { max_left } else { props.menu_anchor_left }
-                } else {
-                    card_pad
-                }
+                let place = clamp_popover_anchor(PopoverAnchorInput {
+                    anchor_top: props.menu_anchor_top,
+                    anchor_left: props.menu_anchor_left,
+                    anchor_w: props.menu_anchor_w,
+                    default_w: sel_w,
+                    est_h: MODE_LABELS.len().to_f32() * (btn_h + 2.0) + 12.0,
+                    fallback_top: header_h + card_pad + 169.0,
+                    fallback_side: card_pad,
+                    content_w,
+                    inner_h,
+                })
                 themed_select_popover(
                     mut v,
                     "mode-pop",
                     p,
                     MODE_LABELS,
                     .Some(props.default_read_mode_ix),
-                    pop_w,
+                    place.width_pt,
                     btn_h,
-                    top_pt,
-                    side_pt,
-                    has_anchor,
+                    place.top_pt,
+                    place.side_pt,
+                    place.align_left,
                     || on_toggle_menu(.DefaultLayout),
                     on_select_read_mode,
                 )
@@ -1003,30 +999,28 @@ pub fn settings_view<Msg>(
                     on_select_fit,
                 )
             } else {
-                let pop_w: f32 = if props.menu_anchor_w > 0.0 { props.menu_anchor_w } else { sel_w }
-                let est_h: f32 = FIT_LABELS.len().to_f32() * (btn_h + 2.0) + 12.0
-                let fallback_top = header_h + card_pad + 307.0
-                let has_anchor = props.menu_anchor_top >= 0.0 && props.menu_anchor_left >= 0.0
-                let raw_top = if has_anchor { props.menu_anchor_top } else { fallback_top }
-                let max_top = ui.nonneg_f32(inner_h - est_h - 8.0)
-                let top_pt = if raw_top > max_top { max_top } else { raw_top }
-                let max_left = ui.nonneg_f32(content_w - pop_w)
-                let side_pt = if has_anchor {
-                    if props.menu_anchor_left > max_left { max_left } else { props.menu_anchor_left }
-                } else {
-                    card_pad
-                }
+                let place = clamp_popover_anchor(PopoverAnchorInput {
+                    anchor_top: props.menu_anchor_top,
+                    anchor_left: props.menu_anchor_left,
+                    anchor_w: props.menu_anchor_w,
+                    default_w: sel_w,
+                    est_h: FIT_LABELS.len().to_f32() * (btn_h + 2.0) + 12.0,
+                    fallback_top: header_h + card_pad + 307.0,
+                    fallback_side: card_pad,
+                    content_w,
+                    inner_h,
+                })
                 themed_select_popover(
                     mut v,
                     "fit-pop",
                     p,
                     FIT_LABELS,
                     .Some(props.image_scaling_ix),
-                    pop_w,
+                    place.width_pt,
                     btn_h,
-                    top_pt,
-                    side_pt,
-                    has_anchor,
+                    place.top_pt,
+                    place.side_pt,
+                    place.align_left,
                     || on_toggle_menu(.ImageScaling),
                     on_select_fit,
                 )
@@ -1045,30 +1039,28 @@ pub fn settings_view<Msg>(
                     on_select_prefetch,
                 )
             } else {
-                let pop_w: f32 = if props.menu_anchor_w > 0.0 { props.menu_anchor_w } else { sel_w }
-                let est_h: f32 = PREFETCH_LABELS.len().to_f32() * (btn_h + 2.0) + 12.0
-                let fallback_top = header_h + card_pad + 376.0
-                let has_anchor = props.menu_anchor_top >= 0.0 && props.menu_anchor_left >= 0.0
-                let raw_top = if has_anchor { props.menu_anchor_top } else { fallback_top }
-                let max_top = ui.nonneg_f32(inner_h - est_h - 8.0)
-                let top_pt = if raw_top > max_top { max_top } else { raw_top }
-                let max_left = ui.nonneg_f32(content_w - pop_w)
-                let side_pt = if has_anchor {
-                    if props.menu_anchor_left > max_left { max_left } else { props.menu_anchor_left }
-                } else {
-                    card_pad
-                }
+                let place = clamp_popover_anchor(PopoverAnchorInput {
+                    anchor_top: props.menu_anchor_top,
+                    anchor_left: props.menu_anchor_left,
+                    anchor_w: props.menu_anchor_w,
+                    default_w: sel_w,
+                    est_h: PREFETCH_LABELS.len().to_f32() * (btn_h + 2.0) + 12.0,
+                    fallback_top: header_h + card_pad + 376.0,
+                    fallback_side: card_pad,
+                    content_w,
+                    inner_h,
+                })
                 themed_select_popover(
                     mut v,
                     "prefetch-pop",
                     p,
                     PREFETCH_LABELS,
                     .Some(props.prefetch_ix),
-                    pop_w,
+                    place.width_pt,
                     btn_h,
-                    top_pt,
-                    side_pt,
-                    has_anchor,
+                    place.top_pt,
+                    place.side_pt,
+                    place.align_left,
                     || on_toggle_menu(.Prefetch),
                     on_select_prefetch,
                 )

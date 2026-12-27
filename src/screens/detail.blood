@@ -432,26 +432,26 @@ pub fn detail_view<Msg>(
                 blocks_input: true,
                 ..p.menu_surface_style()
             })
-            let menu_w: f32 = 220.0
-            let est_h: f32 = 148.0
-            let fallback_left: f32 = pad_x + cover_w + 28.0
-            let fallback_top: f32 = 24.0 + back_pill_sz + 24.0 + 196.0
-            let raw_left = if props.menu_anchor_left >= 0.0 { props.menu_anchor_left } else { fallback_left }
-            let raw_top = if props.menu_anchor_top >= 0.0 { props.menu_anchor_top } else { fallback_top }
-            let max_left = ui.nonneg_f32(shell_content_width(props.viewport_w, props.rail_collapsed) - menu_w)
-            let menu_left = if raw_left > max_left { max_left } else { raw_left }
-            let inner_h = ui.nonneg_f32(props.viewport_h - shell_content_top_inset(props.viewport_w, false) - shell_content_bottom_inset(props.viewport_w))
-            let max_top = ui.nonneg_f32(inner_h - est_h - 8.0)
-            let menu_top = if raw_top > max_top { max_top } else { raw_top }
+            let place = clamp_popover_anchor(PopoverAnchorInput {
+                anchor_top: props.menu_anchor_top,
+                anchor_left: props.menu_anchor_left,
+                anchor_w: 220.0,
+                default_w: 220.0,
+                est_h: 148.0,
+                fallback_top: 24.0 + back_pill_sz + 24.0 + 196.0,
+                fallback_side: pad_x + cover_w + 28.0,
+                content_w: shell_content_width(props.viewport_w, props.rail_collapsed),
+                inner_h: ui.nonneg_f32(props.viewport_h - shell_content_top_inset(props.viewport_w, false) - shell_content_bottom_inset(props.viewport_w)),
+            })
             let g_mpos = v.open_col("overflow-menu-pos", ui.Box {
                 w: .Fill,
                 h: .Fill,
-                pad: ui.Insets { left: menu_left, top: menu_top, right: pad_x, bottom: 16.0 },
+                pad: ui.Insets { left: place.side_pt, top: place.top_pt, right: pad_x, bottom: 16.0 },
                 align: .Start,
                 justify: .Start,
             })
             let g_menu = v.open_col("overflow-menu", ui.Box {
-                w: .Fixed { pt: menu_w },
+                w: .Fixed { pt: place.width_pt },
                 h: .Hug,
                 style: menu_st,
                 pad: ui.Insets.all(8.0),

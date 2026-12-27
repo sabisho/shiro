@@ -1,0 +1,49 @@
+namespace shiro
+
+// Shared anchored popover positioning helper (reused by Library, Settings, and Detail menus).
+
+/// Resolved popover origin, width, and horizontal alignment inside its overlay container.
+@derive(Copy, Eq, Show)
+pub struct PopoverPlacement {
+    pub width_pt: f32
+    pub top_pt: f32
+    pub side_pt: f32
+    pub align_left: bool
+}
+
+/// Raw trigger anchor inputs for `clamp_popover_anchor`.
+@derive(Copy, Show)
+pub struct PopoverAnchorInput {
+    pub anchor_top: f32
+    pub anchor_left: f32
+    pub anchor_w: f32
+    pub default_w: f32
+    pub est_h: f32
+    pub fallback_top: f32
+    pub fallback_side: f32
+    pub content_w: f32
+    pub inner_h: f32
+}
+
+/// Clamps an anchored popover placement within `(content_w, inner_h)` while falling back
+/// cleanly when trigger bounds are unmeasured (`anchor_top < 0` or `anchor_left < 0`).
+@budget(max_heap_allocs: 0)
+pub fn clamp_popover_anchor(in: PopoverAnchorInput) -> PopoverPlacement {
+    let width_pt: f32 = if in.anchor_w > 0.0 { in.anchor_w } else { in.default_w }
+    let has_anchor = in.anchor_top >= 0.0 && in.anchor_left >= 0.0
+    let raw_top = if has_anchor { in.anchor_top } else { in.fallback_top }
+    let max_top = ui.nonneg_f32(in.inner_h - in.est_h - 8.0)
+    let top_pt = if raw_top > max_top { max_top } else { raw_top }
+    let max_left = ui.nonneg_f32(in.content_w - width_pt)
+    let side_pt = if has_anchor {
+        if in.anchor_left > max_left { max_left } else { in.anchor_left }
+    } else {
+        in.fallback_side
+    }
+    PopoverPlacement {
+        width_pt,
+        top_pt,
+        side_pt,
+        align_left: has_anchor,
+    }
+}
