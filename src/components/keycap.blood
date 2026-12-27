@@ -1,0 +1,17 @@
+namespace shiro
+
+// Compact monospace shortcut keycap chip (`/` , `Ctrl+K`, `Esc`).
+
+/// Renders a monospace shortcut keycap chip derived from `ThemePalette`.
+pub fn keycap_chip<Msg>(
+    mut v: ui.View<Msg>,
+    key: str,
+    text: str,
+    p: ThemePalette,
+) {
+    let st = v.style(keycap_style(p))
+    let txt_st = v.style(tabular_text_style(p, FONT_KEYCAP, ui.FACE_TABULAR_MONO, FONT_KEYCAP * 1.1, p.ink_secondary))
+    v.row(key, ui.Box { w: .Hug, h: .Hug, style: st, align: .Center, justify: .Center }, { mut v =>
+        v.label_styled(text, txt_st)
+    })
+}
