@@ -64,6 +64,12 @@ test "resolve_key isolates Modal scope and handles Detail scope" {
     assert resolve_key(mut ks, .Detail, "k", false, false, false) == .MoveUp
     assert resolve_key(mut ks, .Detail, "Enter", false, false, false) == .OpenSelected
     assert resolve_key(mut ks, .Detail, "s", false, false, false) == .None
+
+    assert resolve_key(mut ks, .Settings, "Enter", false, false, false) == .None
+    assert resolve_key(mut ks, .Settings, "j", false, false, false) == .None
+    assert resolve_key(mut ks, .Settings, "Escape", false, false, false) == .Back
+    assert resolve_key(mut ks, .Continue, "Enter", false, false, false) == .None
+    assert resolve_key(mut ks, .Collections, "j", false, false, false) == .None
 }
 
 test "resolve_key mirrors Reader horizontal keys for RTL vs LTR" {
@@ -85,6 +91,7 @@ test "resolve_key mirrors Reader horizontal keys for RTL vs LTR" {
     assert resolve_key(mut ks, .Reader, "Space", false, true, true) == .PrevPage
     assert resolve_key(mut ks, .Reader, "f", false, false, false) == .ToggleFullscreen
     assert resolve_key(mut ks, .Reader, "d", false, false, false) == .ToggleSpread
+    assert resolve_key(mut ks, .Reader, "w", false, false, false) == .ToggleWebtoon
     assert resolve_key(mut ks, .Reader, "r", false, false, false) == .ToggleDirection
     assert resolve_key(mut ks, .Reader, "o", false, false, false) == .ToggleCoverOffset
     assert resolve_key(mut ks, .Reader, "m", false, false, false) == .ToggleHud

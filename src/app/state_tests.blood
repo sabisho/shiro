@@ -11,14 +11,10 @@ test "theme option building and resolution cover all 4 built-in presets" {
     assert resolve_palette("unknown", customs) == ThemePalette.blood()
 }
 
-test "filter, sort, read mode, and motion key round-trips stay consistent" {
+test "filter, sort, and read mode key round-trips stay consistent" {
     assert read_mode_from_key(read_mode_to_key(.Single)) == .Single
     assert read_mode_from_key(read_mode_to_key(.Spread)) == .Spread
     assert read_mode_from_key(read_mode_to_key(.Webtoon)) == .Webtoon
-    assert motion_from_key(motion_to_key(.System)) == .System
-    assert motion_from_key(motion_to_key(.Full)) == .Full
-    assert motion_from_key(motion_to_key(.Reduced)) == .Reduced
-    assert motion_from_key(motion_to_key(.Instant)) == .Instant
     assert folder_leaf_name("/home/user/manga/One Piece/") == "One Piece"
     assert folder_leaf_name("/manga") == "manga"
     assert next_filter(.All) == .Unread
@@ -36,7 +32,7 @@ test "draw_app renders library route cleanly on headless window" {
     let state = AppState.new(move paths)
     let sh = ui.Window.headless(state.palette.ui_theme())
     let scene = ui.Scene.new<AppMsg>(1280.0, 800.0)
-    draw_app(state, mut scene.draft)
+    draw_app(mut state, mut scene.draft)
     assert scene.draft.node_count() > 0u64
     let _ = sh.is_open()
 }
@@ -81,7 +77,7 @@ test "dispatch_prepare and dispatch_commit keep draw_app node count stable acros
         let state = AppState.new(move paths)
         let sh = ui.Window.headless(state.palette.ui_theme())
         let scene = ui.Scene.new<AppMsg>(1280.0, 800.0)
-        draw_app(state, mut scene.draft)
+        draw_app(mut state, mut scene.draft)
         let first_count = scene.draft.node_count()
 
         // Simulate clicking ToggleRail using the exact dispatch_prepare/dispatch_commit protocol.
@@ -89,7 +85,7 @@ test "dispatch_prepare and dispatch_commit keep draw_app node count stable acros
         handle_app_msg(mut state, mut ldb, mut sh, .ToggleRail)
         ui.dispatch_commit(mut scene, move sink)
         assert state.rail_collapsed
-        draw_app(state, mut scene.draft)
+        draw_app(mut state, mut scene.draft)
         let collapsed_count = scene.draft.node_count()
         assert collapsed_count < first_count + 10u64
 
@@ -98,7 +94,7 @@ test "dispatch_prepare and dispatch_commit keep draw_app node count stable acros
         handle_app_msg(mut state, mut ldb, mut sh, .Nav { dest: .Settings })
         ui.dispatch_commit(mut scene, move sink2)
         assert state.route is .Settings
-        draw_app(state, mut scene.draft)
+        draw_app(mut state, mut scene.draft)
         assert scene.draft.node_count() > 20u64
 
         // Simulate help overlay & toast dismiss.
@@ -106,7 +102,7 @@ test "dispatch_prepare and dispatch_commit keep draw_app node count stable acros
         handle_app_msg(mut state, mut ldb, mut sh, .ToggleHelp)
         ui.dispatch_commit(mut scene, move sink3)
         assert state.help_open
-        draw_app(state, mut scene.draft)
+        draw_app(mut state, mut scene.draft)
         assert scene.draft.node_count() > 30u64
 
         ldb.close()
@@ -114,4 +110,26 @@ test "dispatch_prepare and dispatch_commit keep draw_app node count stable acros
         std.r#test.TempDir.close(move td) catch { _ => () }
         let _ = sh.is_open()
     }
+}
+
+test "monotonic deadline helpers compute exact waits deterministically" {
+    assert deadline_remaining_ms(1000u64, 0u64) == 0u64
+    assert deadline_remaining_ms(1000u64, 1000u64) == 0u64
+    assert deadline_remaining_ms(1200u64, 1000u64) == 0u64
+    assert deadline_remaining_ms(1000u64, 1085u64) == 85u64
+
+    // Active worker work forces short active poll
+    assert next_loop_wait_ms(1000u64, true, 0u64, 0u64, 16u64, 200u64) == 16u64
+    // Idle with no deadlines sleeps full idle_poll_ms
+    assert next_loop_wait_ms(1000u64, false, 0u64, 0u64, 16u64, 200u64) == 200u64
+    // Picks nearest deadline capped at idle_poll_ms
+    assert next_loop_wait_ms(1000u64, false, 4500u64, 2000u64, 16u64, 200u64) == 200u64
+    assert next_loop_wait_ms(1920u64, false, 4500u64, 2000u64, 16u64, 200u64) == 80u64
+    // Expired deadline clamps to 1ms wakeup (never busy-spins at 0)
+    assert next_loop_wait_ms(2500u64, false, 0u64, 2000u64, 16u64, 200u64) == 1u64
+
+    // Signed thumbnail byte delta clamps cleanly on shrink/overwrite
+    assert apply_byte_delta(1000u64, 250i64) == 1250u64
+    assert apply_byte_delta(1000u64, -300i64) == 700u64
+    assert apply_byte_delta(100u64, -500i64) == 0u64
 }

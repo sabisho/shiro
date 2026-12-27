@@ -32,21 +32,27 @@ pub fn cover_height_for_width(width_pt: f32) -> f32 {
     ui.nonneg_f32(width_pt) * 1.5
 }
 
-/// Renders a single borderless 2:3 cover tile with quiet unread badge (only when > 0),
-/// 2-line CJK-safe `View.text_box` title, and un-truncated tabular progress line below.
-pub fn cover_card<Msg>(
+/// Zero-copy cover card renderer borrowing `title` and `meta_label` directly (zero per-frame clones).
+pub fn cover_card_borrowed<Msg>(
     mut v: ui.View<Msg>,
     key: str,
     p: ThemePalette,
-    props: CoverCardProps,
+    series_id: i64,
+    title: str,
+    meta_label: str,
+    cover_image: ui.ImageId,
+    unread_count: u64,
+    width_pt: f32,
+    enable_shared: bool,
+    is_selected: bool,
     move on_open: Msg,
 ) {
-    let w = if props.width_pt > 0.0 { props.width_pt } else { 168.0 }
+    let w = if width_pt > 0.0 { width_pt } else { 168.0 }
     let h = cover_height_for_width(w)
     let title_lh = FONT_CARD_TITLE * 1.3
     let title_box_h = title_lh * 2.0
 
-    let cover_base = if props.is_selected {
+    let cover_base = if is_selected {
         ui.Style {
             border: .Some(p.focus_ring),
             border_w: 2.0,
@@ -77,12 +83,10 @@ pub fn cover_card<Msg>(
         ..cover_base
     })
     let cover_img_st = v.style(ui.Style { shadow_blur: 0.0, shadow_dy: 0.0, shadow_alpha: 0.0, ..cover_base })
-    let enter_offset: f32 = if props.stagger_idx < 8u64 { 8.0 + props.stagger_idx.to_f32() * 1.5 } else { 0.0 }
+    // Omit `fade_enter`/`enter_dy`/`transition` so titles never blur or jitter vertically,
+    // and `v.spring("${key}-lift", ...)` never collides with `Style.transition` on the same node.
     let tile_st = v.style(ui.Style {
         pressed_opacity: .Some(0.92),
-        fade_enter: props.stagger_idx < 12u64,
-        enter_dy: enter_offset,
-        transition: .Curve(motion.GLIDE.enter),
         focus_for: card_id,
     })
 
@@ -94,7 +98,7 @@ pub fn cover_card<Msg>(
         pad: ui.Insets { left: 0.0, top: ui.nonneg_f32((1.0 - lift_clamped) * 3.0), right: 0.0, bottom: ui.nonneg_f32(lift_clamped * 3.0) },
         align: .Start,
     })
-    v.describe_click_label(props.title)
+    v.describe_click_label(title)
     v.on_click(move on_open)
     let g_cov = v.open_stack("cover", ui.Box {
         w: .Fixed { pt: w },
@@ -103,15 +107,15 @@ pub fn cover_card<Msg>(
         align: .Start,
         justify: .Start,
     })
-    if props.enable_shared {
-        v.shared(series_cover_shared_key(props.series_id))
+    if enable_shared {
+        v.shared(series_cover_shared_key(series_id))
     }
-    if !props.cover_image.is_none() {
-        v.image_styled("art", ui.Size { w, h }, props.cover_image, cover_img_st)
+    if !cover_image.is_none() {
+        v.image_styled("art", ui.Size { w, h }, cover_image, cover_img_st)
     } else {
         v.rect("placeholder", ui.Box { w: .Fixed { pt: w }, h: .Fixed { pt: h }, style: placeholder_st })
     }
-    if props.unread_count > 0u64 {
+    if unread_count > 0u64 {
         let g_bs = v.open_row("badge-slot", ui.Box {
             w: .Fill,
             h: .Hug,
@@ -119,17 +123,42 @@ pub fn cover_card<Msg>(
             justify: .End,
             align: .Start,
         })
-        unread_badge(mut v, "unread", p, props.unread_count)
+        unread_badge(mut v, "unread", p, unread_count)
         v.end(move g_bs)
     }
     v.end(move g_cov)
     v.text_box(
         "title",
-        props.title,
+        title,
         ui.Sizing.Fixed { pt: w },
         ui.Sizing.Fixed { pt: title_box_h },
         title_st,
     )
-    v.text("meta", props.meta_label, meta_st)
+    v.text("meta", meta_label, meta_st)
     v.end(move g_tile)
+}
+
+/// Renders a single borderless 2:3 cover tile with quiet unread badge (only when > 0),
+/// 2-line CJK-safe `View.text_box` title, and un-truncated tabular progress line below.
+pub fn cover_card<Msg>(
+    mut v: ui.View<Msg>,
+    key: str,
+    p: ThemePalette,
+    props: CoverCardProps,
+    move on_open: Msg,
+) {
+    cover_card_borrowed(
+        mut v,
+        key,
+        p,
+        props.series_id,
+        props.title,
+        props.meta_label,
+        props.cover_image,
+        props.unread_count,
+        props.width_pt,
+        props.enable_shared,
+        props.is_selected,
+        move on_open,
+    )
 }

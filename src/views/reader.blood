@@ -48,10 +48,8 @@ pub struct ReaderViewProps {
     pub webtoon_total_h: f32 = 0.0
     pub webtoon_scroll_y: f32 = 0.0
     pub warning_label: str = ""
-    /// Incremented when toggling Single/Spread/Webtoon so `MORPH` transition replays cleanly.
+    /// Incremented when toggling Single/Spread/Webtoon so mode transition replays cleanly.
     pub mode_rev: u64 = 0u64
-    /// `-1` for previous page, `+1` for next page, `0` initial (drives directional turn slide).
-    pub turn_dir: i8 = 0i8
 }
 
 /// Returns the `ui.Id` of `webtoon-scroll` so the caller can read `scene.scroll_of(id)`
@@ -266,12 +264,12 @@ pub fn reader_view<Msg>(
         .Spread => {
             let spread_gap: f32 = 4.0
             let half_w = ui.nonneg_f32((props.viewport_w - spread_gap) * 0.5)
-            let stage_st = v.style(ui.Style {
-                fade_enter: true,
-                enter_dy: if props.turn_dir > 0i8 { 8.0 } else if props.turn_dir < 0i8 { -8.0 } else { 0.0 },
-                transition: .Curve(if props.mode_rev > 0u64 { motion.MORPH.enter } else { motion.GLIDE.enter }),
-            })
+            let stage_st = v.style(ui.Style {})
             let stage_key = "spread-stage-${props.page_idx}-${props.mode_rev}"
+            let pan_left = ui.nonneg_f32(props.pan_x * 2.0)
+            let pan_right = ui.nonneg_f32(0.0 - props.pan_x * 2.0)
+            let pan_top = ui.nonneg_f32(props.pan_y * 2.0)
+            let pan_bottom = ui.nonneg_f32(0.0 - props.pan_y * 2.0)
             let g_stage = v.open_row(stage_key, ui.Box {
                 w: .Fill,
                 h: .Fill,
@@ -280,10 +278,10 @@ pub fn reader_view<Msg>(
                 align: .Center,
                 justify: .Center,
                 pad: ui.Insets {
-                    left: ui.nonneg_f32(props.pan_x),
-                    top: ui.nonneg_f32(props.pan_y),
-                    right: ui.nonneg_f32(0.0 - props.pan_x),
-                    bottom: ui.nonneg_f32(0.0 - props.pan_y),
+                    left: pan_left,
+                    top: pan_top,
+                    right: pan_right,
+                    bottom: pan_bottom,
                 },
             })
             v.on_click(move on_toggle_hud)
@@ -301,12 +299,12 @@ pub fn reader_view<Msg>(
             v.end(move g_stage)
         }
         .Single => {
-            let stage_st = v.style(ui.Style {
-                fade_enter: true,
-                enter_dy: if props.turn_dir > 0i8 { 8.0 } else if props.turn_dir < 0i8 { -8.0 } else { 0.0 },
-                transition: .Curve(if props.mode_rev > 0u64 { motion.MORPH.enter } else { motion.GLIDE.enter }),
-            })
+            let stage_st = v.style(ui.Style {})
             let stage_key = "single-stage-${props.page_idx}-${props.mode_rev}"
+            let pan_left = ui.nonneg_f32(props.pan_x * 2.0)
+            let pan_right = ui.nonneg_f32(0.0 - props.pan_x * 2.0)
+            let pan_top = ui.nonneg_f32(props.pan_y * 2.0)
+            let pan_bottom = ui.nonneg_f32(0.0 - props.pan_y * 2.0)
             let g_stage = v.open_row(stage_key, ui.Box {
                 w: .Fill,
                 h: .Fill,
@@ -314,10 +312,10 @@ pub fn reader_view<Msg>(
                 align: .Center,
                 justify: .Center,
                 pad: ui.Insets {
-                    left: ui.nonneg_f32(props.pan_x),
-                    top: ui.nonneg_f32(props.pan_y),
-                    right: ui.nonneg_f32(0.0 - props.pan_x),
-                    bottom: ui.nonneg_f32(0.0 - props.pan_y),
+                    left: pan_left,
+                    top: pan_top,
+                    right: pan_right,
+                    bottom: pan_bottom,
                 },
             })
             v.on_click(move on_toggle_hud)
@@ -326,43 +324,25 @@ pub fn reader_view<Msg>(
         }
     }
 
-    // Split floating unified-glass auto-hiding HUD driven smoothly by `v.spring("reader-hud", ..., motion.SWIFT)`.
-    // Zero abrupt unmount — pills slide +/-10pt while fading opacity 1.0 -> 0.0!
-    let hud_t = v.spring("reader-hud", if props.hud_visible { 1.0 } else { 0.0 }, motion.SWIFT)
-    let hud_alpha = ui.clamp01(hud_t)
-    if props.hud_visible || hud_alpha > 0.005 {
-        let top_pill_st = v.style(ui.Style { opacity: hud_alpha, ..surface_pill(p) })
-        let bot_pill_st = v.style(ui.Style { opacity: hud_alpha, ..surface_pill(p) })
-        let slide_px = (1.0 - hud_alpha) * 10.0
+    // Crisp floating unified-glass auto-hiding HUD (zero opacity blur on text-bearing pills).
+    if props.hud_visible {
+        let top_pill_st = v.style(surface_pill(p))
+        let bot_pill_st = v.style(surface_pill(p))
         let icon_btn_st = v.style(ui.Style {
             hover_bg: .Some(p.hairline),
             pressed_bg: .Some(p.surface_active),
             color: .Some(p.ink_primary),
-            text_align: .Some(.Center),
             radius: RADIUS_PILL,
             corners: .Circle,
-            font: ui.Font {
-                size_pt: FONT_SECTION_TITLE,
-                face: ui.FACE_SEMIBOLD,
-                explicit_face: true,
-                ..ui.Font.body()
-            },
         })
         let chip_active_st = v.style(ui.Style {
             bg: .Some(p.surface_active),
             border: .Some(p.active_rim),
             border_w: 1.0,
             color: .Some(p.ink_primary),
-            text_align: .Some(.Center),
             radius: RADIUS_PILL,
             corners: .Capsule,
             pad: ui.Insets.xy(if is_phone { 10.0 } else { 12.0 }, 0.0),
-            font: ui.Font {
-                size_pt: FONT_META,
-                face: ui.FACE_SEMIBOLD,
-                explicit_face: true,
-                ..ui.Font.body()
-            },
         })
         let series_st = v.style(text_style(p, FONT_BODY, ui.FACE_SEMIBOLD, FONT_BODY * 1.2, p.ink_primary))
         let vol_st = v.style(tabular_text_style(p, FONT_BODY, ui.FACE_MEDIUM, FONT_BODY * 1.2, p.ink_muted))
@@ -373,121 +353,101 @@ pub fn reader_view<Msg>(
         let g_hud = v.open_col("hud-layer", ui.Box {
             w: .Fill,
             h: .Fill,
-            pad: ui.Insets {
-                left: edge_pad,
-                top: ui.nonneg_f32(edge_pad - slide_px),
-                right: edge_pad,
-                bottom: ui.nonneg_f32(edge_pad - slide_px),
-            },
+            pad: ui.Insets.all(edge_pad),
             justify: .SpaceBetween,
             align: .Center,
         })
 
-        // Top HUD row: 3 floating unified-glass pills (Back circle | Title split-truncation | Controls)
-        let g_top = v.open_row("hud-top", ui.Box {
-            w: .Fill,
-            h: .Hug,
-            gap: if is_phone { 8.0 } else { 12.0 },
-            align: .Center,
-            justify: .SpaceBetween,
-        })
-
-        // Pill 1: Back circle (crisp vector chevron matching shiro-preview.html)
-        let g_back = v.open_row("hud-back-pill", ui.Box {
-            w: .Fixed { pt: hud_btn_h },
-            h: .Fixed { pt: hud_btn_h },
-            style: top_pill_st,
-            align: .Center,
-            justify: .Center,
-        })
-        let g_back_btn = v.open_row("back-btn", ui.Box {
-            w: .Fixed { pt: hud_btn_h },
-            h: .Fixed { pt: hud_btn_h },
-            style: icon_btn_st,
-            align: .Center,
-            justify: .Center,
-        })
-        if props.hud_visible {
-            v.describe_click_label("Back")
-            v.on_click(move on_back)
-        }
-        icon_chevron_left(mut v, "back-ico", 18.0, p.ink_primary)
-        v.end(move g_back_btn)
-        v.end(move g_back)
-
-        // Pill 2: Split-truncation Title pill (`series_name` ellipses first; `· ${volume_label}` NEVER truncates)
-        let g_title = v.open_row("hud-title-pill", ui.Box {
-            w: .Fill,
-            min_w: 0.0,
-            max_w: 560.0,
-            h: .Fixed { pt: hud_btn_h },
-            style: top_pill_st,
-            pad: ui.Insets.xy(if is_phone { 10.0 } else { 16.0 }, 0.0),
-            gap: 6.0,
-            align: .Center,
-            justify: .Center,
-        })
-        let g_sname = v.open_row("series-wrap", ui.Box {
-            w: .Fill,
-            min_w: 0.0,
-            h: .Fixed { pt: FONT_BODY * 1.4 },
-            style: shrink_wrap_st,
-            align: .Center,
-        })
-        v.text_box("series-name", props.series_name, .Fill, .Fixed { pt: FONT_BODY * 1.4 }, series_st)
-        v.end(move g_sname)
-        if !props.volume_label.is_empty() {
-            let g_vlabel = v.open_row("volume-wrap", ui.Box {
-                w: .Hug,
-                h: .Hug,
-                align: .Center,
-            })
-            v.label_styled("· ${props.volume_label}", vol_st)
-            v.end(move g_vlabel)
-        }
-        v.end(move g_title)
-
-        // Pill 3: Controls pill — sleek vector icon buttons (Spread toggle HIDDEN strictly below `640pt`!)
+        // Top HUD row: dead-center title pill on Tablet/Desktop (`open_stack`), compact row on Phone.
         let ctrl_pill_h: f32 = if is_phone { TOUCH_MIN + 4.0 } else { hud_btn_h }
         let ctrl_btn_h: f32 = if is_phone { TOUCH_MIN } else { hud_btn_h - 4.0 }
-        let g_ctrl = v.open_row("hud-controls-pill", ui.Box {
-            w: .Hug,
-            h: .Fixed { pt: ctrl_pill_h },
-            style: top_pill_st,
-            pad: ui.Insets.xy(4.0, 0.0),
-            gap: 2.0,
-            align: .Center,
-        })
-        let g_dir = v.open_row("dir-toggle", ui.Box {
-            w: .Fixed { pt: ctrl_btn_h },
-            h: .Fixed { pt: ctrl_btn_h },
-            style: icon_btn_st,
-            align: .Center,
-            justify: .Center,
-        })
-        if props.hud_visible {
-            v.describe_click_label(if props.rtl { "Reading direction: Right to Left" } else { "Reading direction: Left to Right" })
-            v.on_click(move on_toggle_rtl)
-        }
-        icon_direction(mut v, "dir-ico", 17.0, props.rtl, p.ink_primary)
-        v.end(move g_dir)
-        if show_spread_toggle {
-            let spread_active = eff_mode is .Spread
-            let spread_bg_st = if spread_active { chip_active_st } else { icon_btn_st }
-            let g_sp = v.open_row("spread-toggle", ui.Box {
-                w: .Fixed { pt: ctrl_btn_h },
-                h: .Fixed { pt: ctrl_btn_h },
-                style: spread_bg_st,
+        let top_h: f32 = if ctrl_pill_h > hud_btn_h { ctrl_pill_h } else { hud_btn_h }
+        if is_phone {
+            let g_top = v.open_row("hud-top", ui.Box {
+                w: .Fill,
+                h: .Hug,
+                gap: 8.0,
+                align: .Center,
+                justify: .SpaceBetween,
+            })
+
+            // Pill 1: Back circle
+            let g_back = v.open_row("hud-back-pill", ui.Box {
+                w: .Fixed { pt: hud_btn_h },
+                h: .Fixed { pt: hud_btn_h },
+                style: top_pill_st,
+                align: .Center,
+                justify: .Center,
+            })
+            let g_back_btn = v.open_row("back-btn", ui.Box {
+                w: .Fixed { pt: hud_btn_h },
+                h: .Fixed { pt: hud_btn_h },
+                style: icon_btn_st,
                 align: .Center,
                 justify: .Center,
             })
             if props.hud_visible {
-                v.describe_click_label(if spread_active { "Switch to Single page" } else { "Switch to Double spread" })
-                v.on_click(move on_toggle_spread)
+                v.describe_click_label("Back")
+                v.on_click(move on_back)
             }
-            icon_page_mode(mut v, "mode-ico", 17.0, spread_active, if spread_active { p.accent_highlight } else { p.ink_primary })
-            v.end(move g_sp)
+            icon_chevron_left(mut v, "back-ico", 18.0, p.ink_primary)
+            v.end(move g_back_btn)
+            v.end(move g_back)
 
+            // Pill 2: Split-truncation Title pill
+            let g_title = v.open_row("hud-title-pill", ui.Box {
+                w: .Fill,
+                min_w: 0.0,
+                max_w: 560.0,
+                h: .Fixed { pt: hud_btn_h },
+                style: top_pill_st,
+                pad: ui.Insets.xy(10.0, 0.0),
+                gap: 6.0,
+                align: .Center,
+                justify: .Center,
+            })
+            let g_sname = v.open_row("series-wrap", ui.Box {
+                w: .Fill,
+                min_w: 0.0,
+                h: .Fixed { pt: FONT_BODY * 1.4 },
+                style: shrink_wrap_st,
+                align: .Center,
+            })
+            v.text_box("series-name", props.series_name, .Fill, .Fixed { pt: FONT_BODY * 1.4 }, series_st)
+            v.end(move g_sname)
+            if !props.volume_label.is_empty() {
+                let g_vlabel = v.open_row("volume-wrap", ui.Box {
+                    w: .Hug,
+                    h: .Hug,
+                    align: .Center,
+                })
+                v.label_styled("· ${props.volume_label}", vol_st)
+                v.end(move g_vlabel)
+            }
+            v.end(move g_title)
+
+            // Pill 3: Controls pill (Spread toggle HIDDEN strictly below `640pt`!)
+            let g_ctrl = v.open_row("hud-controls-pill", ui.Box {
+                w: .Hug,
+                h: .Fixed { pt: ctrl_pill_h },
+                style: top_pill_st,
+                pad: ui.Insets.xy(4.0, 0.0),
+                gap: 2.0,
+                align: .Center,
+            })
+            let g_dir = v.open_row("dir-toggle", ui.Box {
+                w: .Fixed { pt: ctrl_btn_h },
+                h: .Fixed { pt: ctrl_btn_h },
+                style: icon_btn_st,
+                align: .Center,
+                justify: .Center,
+            })
+            if props.hud_visible {
+                v.describe_click_label(if props.rtl { "Reading direction: Right to Left" } else { "Reading direction: Left to Right" })
+                v.on_click(move on_toggle_rtl)
+            }
+            icon_direction(mut v, "dir-ico", 17.0, props.rtl, p.ink_primary)
+            v.end(move g_dir)
             let wt_active = eff_mode is .Webtoon
             let wt_bg_st = if wt_active { chip_active_st } else { icon_btn_st }
             let g_wt = v.open_row("webtoon-toggle", ui.Box {
@@ -503,9 +463,140 @@ pub fn reader_view<Msg>(
             }
             icon_scroll(mut v, "wt-ico", 16.0, if wt_active { p.accent_highlight } else { p.ink_primary })
             v.end(move g_wt)
+            v.end(move g_ctrl)
+            v.end(move g_top)
+        } else {
+            let g_top = v.open_stack("hud-top", ui.Box {
+                w: .Fill,
+                h: .Fixed { pt: top_h },
+            })
+            // Layer 0: centered Title pill (always dead-center horizontally regardless of right controls width)
+            let g_tc = v.open_row("hud-title-center", ui.Box {
+                w: .Fill,
+                h: .Fixed { pt: top_h },
+                pad: ui.Insets.xy(148.0, 0.0),
+                align: .Center,
+                justify: .Center,
+            })
+            let g_title = v.open_row("hud-title-pill", ui.Box {
+                w: .Hug,
+                min_w: 0.0,
+                max_w: 560.0,
+                h: .Fixed { pt: hud_btn_h },
+                style: top_pill_st,
+                pad: ui.Insets.xy(16.0, 0.0),
+                gap: 6.0,
+                align: .Center,
+                justify: .Center,
+            })
+            let g_sname = v.open_row("series-wrap", ui.Box {
+                w: .Hug,
+                min_w: 0.0,
+                max_w: 440.0,
+                h: .Fixed { pt: FONT_BODY * 1.4 },
+                style: shrink_wrap_st,
+                align: .Center,
+            })
+            v.text("series-name", props.series_name, series_st)
+            v.end(move g_sname)
+            if !props.volume_label.is_empty() {
+                let g_vlabel = v.open_row("volume-wrap", ui.Box {
+                    w: .Hug,
+                    h: .Hug,
+                    align: .Center,
+                })
+                v.label_styled("· ${props.volume_label}", vol_st)
+                v.end(move g_vlabel)
+            }
+            v.end(move g_title)
+            v.end(move g_tc)
+
+            // Layer 1: Back circle (left) & Controls pill (right)
+            let g_sides = v.open_row("hud-sides", ui.Box {
+                w: .Fill,
+                h: .Fixed { pt: top_h },
+                align: .Center,
+                justify: .SpaceBetween,
+            })
+            let g_back = v.open_row("hud-back-pill", ui.Box {
+                w: .Fixed { pt: hud_btn_h },
+                h: .Fixed { pt: hud_btn_h },
+                style: top_pill_st,
+                align: .Center,
+                justify: .Center,
+            })
+            let g_back_btn = v.open_row("back-btn", ui.Box {
+                w: .Fixed { pt: hud_btn_h },
+                h: .Fixed { pt: hud_btn_h },
+                style: icon_btn_st,
+                align: .Center,
+                justify: .Center,
+            })
+            if props.hud_visible {
+                v.describe_click_label("Back")
+                v.on_click(move on_back)
+            }
+            icon_chevron_left(mut v, "back-ico", 18.0, p.ink_primary)
+            v.end(move g_back_btn)
+            v.end(move g_back)
+
+            let g_ctrl = v.open_row("hud-controls-pill", ui.Box {
+                w: .Hug,
+                h: .Fixed { pt: ctrl_pill_h },
+                style: top_pill_st,
+                pad: ui.Insets.xy(4.0, 0.0),
+                gap: 2.0,
+                align: .Center,
+            })
+            let g_dir = v.open_row("dir-toggle", ui.Box {
+                w: .Fixed { pt: ctrl_btn_h },
+                h: .Fixed { pt: ctrl_btn_h },
+                style: icon_btn_st,
+                align: .Center,
+                justify: .Center,
+            })
+            if props.hud_visible {
+                v.describe_click_label(if props.rtl { "Reading direction: Right to Left" } else { "Reading direction: Left to Right" })
+                v.on_click(move on_toggle_rtl)
+            }
+            icon_direction(mut v, "dir-ico", 17.0, props.rtl, p.ink_primary)
+            v.end(move g_dir)
+            if show_spread_toggle {
+                let spread_active = eff_mode is .Spread
+                let spread_bg_st = if spread_active { chip_active_st } else { icon_btn_st }
+                let g_sp = v.open_row("spread-toggle", ui.Box {
+                    w: .Fixed { pt: ctrl_btn_h },
+                    h: .Fixed { pt: ctrl_btn_h },
+                    style: spread_bg_st,
+                    align: .Center,
+                    justify: .Center,
+                })
+                if props.hud_visible {
+                    v.describe_click_label(if spread_active { "Switch to Single page" } else { "Switch to Double spread" })
+                    v.on_click(move on_toggle_spread)
+                }
+                icon_page_mode(mut v, "mode-ico", 17.0, spread_active, if spread_active { p.accent_highlight } else { p.ink_primary })
+                v.end(move g_sp)
+            }
+            let wt_active = eff_mode is .Webtoon
+            let wt_bg_st = if wt_active { chip_active_st } else { icon_btn_st }
+            let g_wt = v.open_row("webtoon-toggle", ui.Box {
+                w: .Fixed { pt: ctrl_btn_h },
+                h: .Fixed { pt: ctrl_btn_h },
+                style: wt_bg_st,
+                align: .Center,
+                justify: .Center,
+            })
+            if props.hud_visible {
+                v.describe_click_label(if wt_active { "Switch to Page mode" } else { "Switch to Vertical scroll" })
+                v.on_click(move on_toggle_webtoon)
+            }
+            icon_scroll(mut v, "wt-ico", 16.0, if wt_active { p.accent_highlight } else { p.ink_primary })
+            v.end(move g_wt)
+            v.end(move g_ctrl)
+            v.end(move g_sides)
+            v.end(move g_top)
         }
-        v.end(move g_ctrl)
-        v.end(move g_top)
 
         // Bottom HUD pill (Pill 4): RTL-mirrored scrubber & page counter
         let g_bot = v.open_col("hud-bottom-wrap", ui.Box {
@@ -549,8 +640,8 @@ pub fn reader_view<Msg>(
             max_w: 840.0,
             h: .Fixed { pt: scrub_h },
             style: bot_pill_st,
-            pad: ui.Insets.xy(8.0, 0.0),
-            gap: 10.0,
+            pad: ui.Insets.xy(if is_phone { 6.0 } else { 8.0 }, 0.0),
+            gap: if is_phone { 6.0 } else { 10.0 },
             align: .Center,
             justify: .SpaceBetween,
         })
@@ -641,9 +732,7 @@ pub fn reader_view<Msg>(
             align: .Center,
             justify: .Start,
         })
-        if thumb_x > 0.0 {
-            v.spacer("thumb-lead", .Fixed { pt: thumb_x }, .Fixed { pt: thumb_sz })
-        }
+        v.spacer("thumb-lead", .Fixed { pt: thumb_x }, .Fixed { pt: thumb_sz })
         v.rect("scrubber-thumb", ui.Box { w: .Fixed { pt: thumb_sz }, h: .Fixed { pt: thumb_sz }, style: thumb_st })
         v.end(move g_thumb_rail)
         v.end(move g_scrub_wrap)

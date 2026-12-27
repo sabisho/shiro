@@ -3,9 +3,9 @@
 Read [PRODUCT.md](PRODUCT.md), [DESIGN.md](DESIGN.md), and [ARCHITECTURE.md](ARCHITECTURE.md) before designing or implementing any feature in this repository. Every new screen, dialog, control, theme change, and animation **must** match the existing design system automatically without needing per-task reminders.
 
 ## Toolchain
-- Pin: `flake.nix` pins **Blood `0.0.24`**. Always run Blood via `nix develop -c blood` (bare `blood` on `PATH` may be older).
+- Pin: `flake.nix` pins **Blood `0.0.25`**. Always run Blood via `nix develop -c blood` (bare `blood` on `PATH` may be older).
 - Inner loop: `nix develop -c blood test`. Finish gate: `nix develop -c blood check && nix develop -c blood lint && nix develop -c blood build`.
-- Commit `PRODUCT.md`, `DESIGN.md`, `ARCHITECTURE.md`, `AGENTS.md`, `.impeccable/config.json`, `.impeccable/design.json`, `.impeccable/surfaces/`, and `package.lock`.
+- Commit `PRODUCT.md`, `DESIGN.md`, `ARCHITECTURE.md`, `AGENTS.md`, `UPSTREAM_TODOS.md`, `.impeccable/config.json`, `.impeccable/design.json`, `.impeccable/surfaces/`, and `package.lock`.
 
 ## Golden Rules (Non-Negotiable)
 1. **Official Blood APIs only — zero custom UI math or reimplementations.**
@@ -25,7 +25,7 @@ Read [PRODUCT.md](PRODUCT.md), [DESIGN.md](DESIGN.md), and [ARCHITECTURE.md](ARC
    - Settings uses a **persistent full-width `.glass-pill` tab bar** (`Appearance · Reader · Library · Shortcuts` — no `All` tab) above one full-width active section card; future tabs share width equally.
 5. **Native Blood motion only (`ui.motion.*` presets).**
    - Use only Blood's named tokens (`INSTANT`, `LEAD`, `TRAIL`, `SWIFT`, `SNAP`, `POP`, `GLIDE`, `MORPH`, `SETTLE`, `REFLOW`) — no custom `Spring { duration, bounce }` numbers.
-   - Wire Settings → Motion to `ui.Session.set_motion(mut s, pref)`. Never combine `View.spring` with `Style.animate` / `Style.transition` on the same node. Use `Style { fade_enter, fade_exit }` for fades so `MotionPref.Reduced` preserves smooth fades. Never animate `frost` blur strength or idle 1,000+ cover tiles.
+   - Animations run with `scene.prefer(.Full)` (no Motion picker in Settings; see `DESIGN.md`). Never combine `View.spring` with `Style.animate` / `Style.transition` on the same node. Never apply `enter_dy` or container `fade_enter` to text-bearing views, cards, modals, or menus (prevents sub-pixel vertical jitter and alpha-fade glyph blur). Never animate `frost` blur strength or idle 1,000+ cover tiles.
 6. **Strict product scope & copy hygiene.**
    - **Offline-first, zero network, zero telemetry.**
    - **Media scope:** CBZ/ZIP archives and image folders only. In v1, **PNG, JPEG, and WebP** decode natively; **AVIF and JPEG-XL (`.jxl`)** are recognized and reported as unsupported until `pkg/image` adds codecs. Do not add unsupported formats or custom decoders.
@@ -47,4 +47,4 @@ Read [PRODUCT.md](PRODUCT.md), [DESIGN.md](DESIGN.md), and [ARCHITECTURE.md](ARC
 2. If updating the design preview (`.impeccable/mocks/shiro-preview.html`), run:
    - `impeccable detect --json '.impeccable/mocks/shiro-preview.html'` (0 errors, 0 warnings)
    - Visually inspect desktop (`1440×900`), tablet (`768×1024`), and mobile (`390×844`) captures.
-3. Verify keyboard navigation, `:focus-visible`, `>= 44×44pt` touch targets, `MotionPref.Reduced` / `.Instant`, and WCAG AA (`>= 4.5:1`) contrast across all 4 built-in themes (including **Pink Bliss** light mode).
+3. Verify keyboard navigation, `:focus-visible`, `>= 44×44pt` touch targets, crisp text arrival (zero `enter_dy` / container fade blur), and WCAG AA (`>= 4.5:1`) contrast across all 4 built-in themes (including **Pink Bliss** light mode).

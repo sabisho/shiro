@@ -180,7 +180,6 @@ pub fn folder_picker_modal<Msg>(
         corners: .Squircle,
     })
     let row_label_st = v.style(text_style(p, FONT_BODY, ui.FACE_MEDIUM, FONT_BODY * 1.3, p.ink_primary))
-    let row_icon_st = v.style(text_style(p, FONT_BODY, ui.FACE_SEMIBOLD, FONT_BODY * 1.2, p.accent_highlight))
     let empty_st = v.style(text_style(p, FONT_BODY, ui.FACE_REGULAR, FONT_BODY * 1.4, p.ink_muted))
     let rule_st = v.style(hairline_divider_style(p))
 
@@ -190,7 +189,7 @@ pub fn folder_picker_modal<Msg>(
     let entry_count = state.entries.len()
     let visible_count = std.num.min<u64>(entry_count, max_rows)
 
-    let (g_scrim, g_dlg) = open_modal_shell(mut v, key, p, modal_w, modal_pad, 16.0, true, on_close)
+    let (g_scrim, g_anchor, g_dlg) = open_modal_shell(mut v, key, p, modal_w, modal_pad, 64.0, true, on_close)
     v.key(.Up, ui.Mods {}, move on_move_up)
     v.key(.Down, ui.Mods {}, move on_move_down)
     if entry_count > 0u64 && state.selected_index < entry_count {
@@ -228,7 +227,8 @@ pub fn folder_picker_modal<Msg>(
     let n_crumbs = crumbs.len()
     let start_ix = if n_crumbs > 4u64 { n_crumbs - 4u64 } else { 0u64 }
     if start_ix > 0u64 {
-        v.label_styled("… ›", crumb_st)
+        v.label_styled("…", crumb_st)
+        icon_chevron_right(mut v, "sep-ellip", 10.0, p.ink_muted)
     }
     loop (i: u64 = start_ix) {
         if i >= n_crumbs { break }
@@ -236,7 +236,7 @@ pub fn folder_picker_modal<Msg>(
         let st = if is_last { crumb_active_st } else { crumb_st }
         v.text("crumb-$i", crumbs[i], st)
         if !is_last {
-            v.label_styled("›", crumb_st)
+            icon_chevron_right(mut v, "sep-$i", 10.0, p.ink_muted)
         }
         continue(i + 1u64)
     }
@@ -293,7 +293,7 @@ pub fn folder_picker_modal<Msg>(
             v.describe(if is_sel { ui.SELECTABLE | ui.SELECTED } else { ui.SELECTABLE }, "")
             v.on_click(on_enter_dir(name.clone()))
             let g_left = v.open_row("left", ui.Box { w: .Fill, h: .Hug, gap: 10.0, align: .Center })
-            v.label_styled("▸", row_icon_st)
+            icon_disclosure(mut v, "chev", 12.0, false, p.accent_highlight)
             v.text("name", name, row_label_st)
             v.end(move g_left)
             if is_sel {
@@ -329,6 +329,5 @@ pub fn folder_picker_modal<Msg>(
     v.button_box("confirm-btn", props.confirm_label, .Hug, .Fixed { pt: btn_min_h }, cta_st, move on_confirm)
     v.end(move g_foot)
 
-    v.end(move g_dlg)
-    v.end(move g_scrim)
+    close_modal_shell(mut v, move g_scrim, move g_anchor, move g_dlg)
 }

@@ -77,6 +77,25 @@ pub struct DetailViewProps {
     pub viewport_w: f32 = 1280.0
     pub viewport_h: f32 = 800.0
     pub rail_collapsed: bool = false
+    /// Keyboard-selected volume row index (wired from `resolve_key` `j/k/gg/G` navigation).
+    pub selected_idx: u64 = 0u64
+    pub show_selection: bool = false
+    /// Live trigger bounds in `detail-root`-local logical points (negative falls back to estimate).
+    pub menu_anchor_top: f32 = -1.0
+    pub menu_anchor_left: f32 = -1.0
+}
+
+/// Returns the `ui.Id` of `detail-root` (inner padded content origin) for exact menu anchoring.
+pub fn detail_root_id<Msg>(mut v: ui.View<Msg>) -> ui.Id {
+    v.scope_id().child("shell-keys").child("shell-root").child("content-slot").child("detail-root")
+}
+
+/// Returns the `ui.Id` of `more-btn` so `run_shiro` can anchor the overflow menu to live bounds.
+pub fn detail_more_button_id<Msg>(mut v: ui.View<Msg>, ultra_narrow: bool) -> ui.Id {
+    let hero_key = if ultra_narrow { "hero-centered" } else { "hero-split" }
+    let base = v.scope_id().child("shell-keys").child("shell-root").child("content-slot").child("detail-root").child("detail-scroll").child(hero_key)
+    let parent = if ultra_narrow { base } else { base.child("hero-info") }
+    parent.child("hero-actions").child("more-btn")
 }
 
 /// Returns the hero cover width for each viewport tier (`260pt` Desktop, `108pt` Phone).
@@ -150,15 +169,9 @@ pub fn detail_view<Msg>(
     } else {
         p.backdrop_style()
     }
+    // Keep `detail-root` flush on the canvas (matching Library/Continue/Collections — no outer card box).
     let backdrop_st = v.style(ui.Style {
-        radius: RADIUS_SLAB,
-        corners: .Squircle,
-        border: .Some(p.glass_rim),
-        border_w: 1.0,
         clip_children: true,
-        fade_enter: true,
-        fade_exit: true,
-        transition: .Curve(motion.SETTLE.enter),
         ..base_backdrop
     })
     let cover_base = cover_art_style(p)
@@ -191,6 +204,12 @@ pub fn detail_view<Msg>(
     let vol_sub_st = v.style(text_style(p, FONT_META, ui.FACE_REGULAR, FONT_META * 1.35, p.ink_secondary))
     let vol_pct_st = v.style(tabular_text_style(p, FONT_META, ui.FACE_MEDIUM, FONT_META * 1.25, p.ink_muted))
     let dot_st = v.style(dot_reading_style(p))
+    let dot_new_st = v.style(ui.Style {
+        border: .Some(p.accent_highlight),
+        border_w: 1.5,
+        radius: RADIUS_PILL,
+        corners: .Circle,
+    })
     let ghost_st = v.style(ghost_btn_style(p))
     let danger_st = v.style(danger_btn_style(p))
     let status_st = v.style(text_style(p, FONT_META, ui.FACE_SEMIBOLD, FONT_META * 1.2, p.accent_highlight))
@@ -261,10 +280,20 @@ pub fn detail_view<Msg>(
         let g_acts = v.open_row("hero-actions", ui.Box { w: .Hug, h: .Hug, gap: 10.0, align: .Center, justify: .Center })
         let cta_st = v.style(primary_cta_style(p))
         v.button_box("continue-cta", "Continue", .Hug, .Fixed { pt: TOUCH_MIN }, cta_st, move on_continue)
+        let more_circle_st = v.style(ui.Style {
+            bg: .Some(p.hairline),
+            hover_bg: .Some(p.surface_active),
+            border: .Some(p.glass_rim),
+            hover_border: .Some(p.active_rim),
+            border_w: 1.0,
+            radius: RADIUS_PILL,
+            corners: .Circle,
+            pad: ui.Insets.all(0.0),
+        })
         let g_more = v.open_row("more-btn", ui.Box {
             w: .Fixed { pt: TOUCH_MIN },
             h: .Fixed { pt: TOUCH_MIN },
-            style: ghost_st,
+            style: more_circle_st,
             align: .Center,
             justify: .Center,
         })
@@ -318,7 +347,16 @@ pub fn detail_view<Msg>(
         }
         let g_acts = v.open_row("hero-actions", ui.Box { w: .Hug, h: .Hug, gap: 10.0, align: .Center })
         let cta_st = v.style(primary_cta_style(p))
-        let icon_ghost_st = v.style(ui.Style { pad: ui.Insets.all(0.0), ..ghost_btn_style(p) })
+        let icon_ghost_st = v.style(ui.Style {
+            bg: .Some(p.hairline),
+            hover_bg: .Some(p.surface_active),
+            border: .Some(p.glass_rim),
+            hover_border: .Some(p.active_rim),
+            border_w: 1.0,
+            radius: RADIUS_PILL,
+            corners: .Circle,
+            pad: ui.Insets.all(0.0),
+        })
         v.button_box("continue-cta", "Continue", .Hug, .Fixed { pt: btn_h }, cta_st, move on_continue)
         let g_more = v.open_row("more-btn", ui.Box {
             w: .Fixed { pt: btn_h },
@@ -336,35 +374,6 @@ pub fn detail_view<Msg>(
         v.end(move g_hs)
     }
 
-    // Overflow actions menu (`surface_slab`, `motion.MORPH.enter`, outside-click dismiss)
-    if props.menu_open {
-        let menu_scrim_st = v.style(ui.Style { overlay: true, blocks_input: true })
-        let g_ms = v.open_row("menu-scrim", ui.Box { w: .Fill, h: .Fill, style: menu_scrim_st })
-        v.on_click(on_toggle_menu())
-        v.end(move g_ms)
-
-        let menu_st = v.style(ui.Style {
-            fade_enter: true,
-            fade_exit: true,
-            enter_dy: 6.0,
-            transition: .Curve(motion.MORPH.enter),
-            ..p.menu_surface_style()
-        })
-        let g_menu = v.open_col("overflow-menu", ui.Box {
-            w: .Fixed { pt: if is_phone { avail_w } else { 220.0 } },
-            h: .Hug,
-            style: menu_st,
-            pad: ui.Insets.all(8.0),
-            gap: 4.0,
-            align: .Start,
-        })
-        v.button_box("opt-mark-all", "Mark All Read", .Fill, .Fixed { pt: btn_h }, ghost_st, move on_request_mark_all_read)
-        v.button_box("opt-reset", "Reset Progress", .Fill, .Fixed { pt: btn_h }, ghost_st, move on_request_reset_progress)
-        v.rect("sep", ui.Box { w: .Fill, h: .Fixed { pt: 1.0 }, style: rule_st })
-        v.button_box("opt-remove", "Remove Series", .Fill, .Fixed { pt: btn_h }, danger_st, move on_request_remove)
-        v.end(move g_menu)
-    }
-
     // Flat 1pt hairline volume list (ALWAYS left-aligned, NEVER nested glass)
     let g_vs = v.open_col("volumes-section", ui.Box {
         w: .Fill,
@@ -377,35 +386,60 @@ pub fn detail_view<Msg>(
     v.label_styled("${props.volumes.len()}", vol_pct_st)
     v.end(move g_vh)
     v.rect("vol-top-rule", ui.Box { w: .Fill, h: .Fixed { pt: 1.0 }, style: rule_st })
-    let sub_lh = FONT_META * 1.35
-    let sub_box_h = sub_lh * 2.0
-    let row_hover_st = v.style(ui.Style { hover_bg: .Some(p.hairline) })
+    let row_hover_st = v.style(ui.Style {
+        hover_bg: .Some(p.hairline),
+        pressed_bg: .Some(p.surface_active),
+        radius: RADIUS_CARD,
+        corners: .Squircle,
+    })
+    let row_selected_st = v.style(ui.Style {
+        bg: .Some(p.surface_active),
+        hover_bg: .Some(p.surface_active),
+        border: .Some(p.focus_ring),
+        border_w: 1.5,
+        radius: RADIUS_CARD,
+        corners: .Squircle,
+    })
     let vol_row_h: f32 = if is_phone { 56.0 } else { 52.0 }
-    let sub_w = ui.nonneg_f32(avail_w - 196.0)
 
     loop (i: u64 = 0u64) {
         if i >= props.volumes.len() { break }
         let vol = props.volumes[i]
         let pct = if vol.progress_pct > 100u64 { 100u64 } else { vol.progress_pct }
+        let is_sel = props.show_selection && i == props.selected_idx
         let g_item = v.open_col("vol-${vol.chapter_id}", ui.Box { w: .Fill, h: .Hug, gap: 0.0 })
         let g_row = v.open_row("content", ui.Box {
             w: .Fill,
             min_h: vol_row_h,
             pad: ui.Insets.xy(8.0, 10.0),
             gap: 12.0,
-            style: row_hover_st,
+            style: if is_sel { row_selected_st } else { row_hover_st },
             align: .Center,
             justify: .SpaceBetween,
         })
+        v.describe(if is_sel { ui.SELECTABLE | ui.SELECTED } else { ui.SELECTABLE }, "")
         v.describe_click_label("${vol.label} ($pct%)")
         v.on_click(on_open_chapter(vol.chapter_id))
         let g_left = v.open_row("left", ui.Box { w: .Fill, h: .Hug, gap: 12.0, align: .Center })
-        if !vol.completed && (vol.is_new || vol.progress_pct > 0u64) {
-            v.rect("state-dot", ui.Box { w: .Fixed { pt: 7.0 }, h: .Fixed { pt: 7.0 }, style: dot_st })
+        if !vol.completed {
+            if vol.progress_pct > 0u64 {
+                v.rect("state-dot", ui.Box { w: .Fixed { pt: 7.0 }, h: .Fixed { pt: 7.0 }, style: dot_st })
+            } else if vol.is_new {
+                v.rect("new-dot", ui.Box { w: .Fixed { pt: 7.0 }, h: .Fixed { pt: 7.0 }, style: dot_new_st })
+            }
         }
-        v.text("vol-label", vol.label, vol_label_st)
-        if !vol.subtitle.is_empty() && sub_w > 60.0 {
-            v.label_styled(vol.subtitle, vol_sub_st)
+        if is_phone {
+            let g_lt = v.open_col("label-stack", ui.Box { w: .Fill, h: .Hug, gap: 2.0, align: .Start })
+            v.text("vol-label", vol.label, vol_label_st)
+            if !vol.subtitle.is_empty() {
+                v.text_box("vol-sub", vol.subtitle, .Fill, .Hug, vol_sub_st)
+            }
+            v.end(move g_lt)
+        } else {
+            v.text("vol-label", vol.label, vol_label_st)
+            if !vol.subtitle.is_empty() {
+                v.text_box("vol-sub", vol.subtitle, .Fill, .Hug, vol_sub_st)
+            }
         }
         v.end(move g_left)
         let g_right = v.open_row("right", ui.Box { w: .Hug, h: .Hug, gap: 8.0, align: .Center })
@@ -427,13 +461,74 @@ pub fn detail_view<Msg>(
     v.end(move g_vs)
     v.end(move g_scroll)
 
+    // Overflow actions: bottom action sheet on `< 640pt` phones, trigger-anchored menu on `>= 640pt`.
+    if props.menu_open {
+        if is_phone {
+            let sheet_title_st = v.style(text_style(p, FONT_SECTION_TITLE, ui.FACE_SEMIBOLD, FONT_SECTION_TITLE * 1.25, p.ink_primary))
+            let (g_scrim, g_anchor, g_sheet) = open_bottom_sheet_shell(mut v, "overflow-sheet", p, on_toggle_menu)
+            v.label_styled("Series Actions", sheet_title_st)
+            v.button_box("opt-mark-all", "Mark All Read", .Fill, .Fixed { pt: TOUCH_MIN }, ghost_st, move on_request_mark_all_read)
+            v.button_box("opt-reset", "Reset Progress", .Fill, .Fixed { pt: TOUCH_MIN }, ghost_st, move on_request_reset_progress)
+            v.rect("sep", ui.Box { w: .Fill, h: .Fixed { pt: 1.0 }, style: rule_st })
+            v.button_box("opt-remove", "Remove Series", .Fill, .Fixed { pt: TOUCH_MIN }, danger_st, move on_request_remove)
+            v.rect("sep-cancel", ui.Box { w: .Fill, h: .Fixed { pt: 1.0 }, style: rule_st })
+            v.button_box("opt-cancel", "Cancel", .Fill, .Fixed { pt: TOUCH_MIN }, ghost_st, on_toggle_menu())
+            v.end(move g_sheet)
+            v.end(move g_anchor)
+            v.end(move g_scrim)
+        } else {
+            let menu_scrim_st = v.style(ui.Style { overlay: true, blocks_input: true })
+            let g_ms = v.open_row("menu-scrim", ui.Box { w: .Fill, h: .Fill, style: menu_scrim_st })
+            v.on_click(on_toggle_menu())
+            v.end(move g_ms)
+
+            let menu_st = v.style(ui.Style {
+                overlay: true,
+                blocks_input: true,
+                ..p.menu_surface_style()
+            })
+            let menu_w: f32 = 220.0
+            let est_h: f32 = 148.0
+            let fallback_left: f32 = pad_x + cover_w + 28.0
+            let fallback_top: f32 = 24.0 + back_pill_sz + 24.0 + 196.0
+            let raw_left = if props.menu_anchor_left >= 0.0 { props.menu_anchor_left } else { fallback_left }
+            let raw_top = if props.menu_anchor_top >= 0.0 { props.menu_anchor_top } else { fallback_top }
+            let max_left = ui.nonneg_f32(shell_content_width(props.viewport_w, props.rail_collapsed) - menu_w)
+            let menu_left = if raw_left > max_left { max_left } else { raw_left }
+            let inner_h = ui.nonneg_f32(props.viewport_h - shell_content_top_inset(props.viewport_w, false) - shell_content_bottom_inset(props.viewport_w))
+            let max_top = ui.nonneg_f32(inner_h - est_h - 8.0)
+            let menu_top = if raw_top > max_top { max_top } else { raw_top }
+            let g_mpos = v.open_col("overflow-menu-pos", ui.Box {
+                w: .Fill,
+                h: .Fill,
+                pad: ui.Insets { left: menu_left, top: menu_top, right: pad_x, bottom: 16.0 },
+                align: .Start,
+                justify: .Start,
+            })
+            let g_menu = v.open_col("overflow-menu", ui.Box {
+                w: .Fixed { pt: menu_w },
+                h: .Hug,
+                style: menu_st,
+                pad: ui.Insets.all(8.0),
+                gap: 4.0,
+                align: .Start,
+            })
+            v.button_box("opt-mark-all", "Mark All Read", .Fill, .Fixed { pt: btn_h }, ghost_st, move on_request_mark_all_read)
+            v.button_box("opt-reset", "Reset Progress", .Fill, .Fixed { pt: btn_h }, ghost_st, move on_request_reset_progress)
+            v.rect("sep", ui.Box { w: .Fill, h: .Fixed { pt: 1.0 }, style: rule_st })
+            v.button_box("opt-remove", "Remove Series", .Fill, .Fixed { pt: btn_h }, danger_st, move on_request_remove)
+            v.end(move g_menu)
+            v.end(move g_mpos)
+        }
+    }
+
     // Confirmation dialog modal via shared `open_modal_shell` (scrim-click dismiss + MORPH scale/rise)
     if props.confirm_dialog_open && !(props.confirm_action is .None) {
         let modal_w = if props.viewport_w - 32.0 < 420.0 { ui.nonneg_f32(props.viewport_w - 32.0) } else { 420.0 }
         let dlg_title_st = v.style(text_style(p, FONT_SECTION_TITLE, ui.FACE_SEMIBOLD, FONT_SECTION_TITLE * 1.25, p.ink_primary))
         let dlg_body_st = v.style(text_style(p, FONT_BODY, ui.FACE_REGULAR, FONT_BODY * 1.45, p.ink_secondary))
 
-        let (g_scrim, g_dlg) = open_modal_shell(mut v, "detail-confirm", p, modal_w, 20.0, 16.0, true, on_cancel_confirm)
+        let (g_scrim, g_anchor, g_dlg) = open_modal_shell(mut v, "detail-confirm", p, modal_w, 20.0, 16.0, true, on_cancel_confirm)
         v.label_styled(props.confirm_action.title(), dlg_title_st)
         v.text("confirm-body", props.confirm_action.body(), dlg_body_st)
         let g_da = v.open_row("confirm-actions", ui.Box {
@@ -451,8 +546,7 @@ pub fn detail_view<Msg>(
         v.button_box("cancel", "Cancel", .Hug, .Fixed { pt: btn_h }, ghost_st, on_cancel_confirm())
         v.button_box("confirm", props.confirm_action.confirm_label(), .Hug, .Fixed { pt: btn_h }, confirm_btn_st, move on_confirm_action)
         v.end(move g_da)
-        v.end(move g_dlg)
-        v.end(move g_scrim)
+        close_modal_shell(mut v, move g_scrim, move g_anchor, move g_dlg)
     }
 
     v.end(move g_root)

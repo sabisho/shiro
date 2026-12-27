@@ -51,7 +51,7 @@ test "shell_content_width accounts for Desktop rail and collapse state" {
     let collapsed = shell_content_width(1440.0, true)
     assert collapsed > expanded
     assert COLLAPSED_RAIL_W == 0.0
-    assert collapsed - expanded == RAIL_W + RAIL_INSET * 2.0 - COLLAPSED_RAIL_W
+    assert collapsed - expanded == RAIL_W + RAIL_INSET - COLLAPSED_RAIL_W
 
     let tablet = shell_content_width(768.0, false)
     assert tablet == 768.0 - PAGE_PAD * 2.0
@@ -71,9 +71,9 @@ test "shell_frame renders cleanly on Desktop, collapsed rail, Tablet drawer, and
         active: .Library,
         viewport_w: 1440.0,
         viewport_h: 900.0,
-        library_count_label: "42".clone(),
+        library_count_label: "42",
     }
-    shell_frame(mut sd.draft, p, pd, sh_nav, sh_filter_status, sh_toggle_rail, sh_toggle_drawer, sh_search_change, sh_open_switcher) { mut v =>
+    shell_frame(mut sd.draft, p, pd, [], [], sh_nav, sh_filter_status, sh_toggle_rail, sh_toggle_drawer, sh_search_change, sh_open_switcher) { mut v =>
         v.label(body_st_txt)
     }
     assert sd.draft.node_count() > 12u64
@@ -87,7 +87,7 @@ test "shell_frame renders cleanly on Desktop, collapsed rail, Tablet drawer, and
         rail_collapsed: true,
         show_search_bar: false,
     }
-    shell_frame(mut sc.draft, p, pc, sh_nav, sh_filter_status, sh_toggle_rail, sh_toggle_drawer, sh_search_change, sh_open_switcher) { mut v =>
+    shell_frame(mut sc.draft, p, pc, [], [], sh_nav, sh_filter_status, sh_toggle_rail, sh_toggle_drawer, sh_search_change, sh_open_switcher) { mut v =>
         v.label(body_st_txt)
     }
     // Desktop collapsed hides the rail completely (0pt) leaving only content + floating top-bar expand pill.
@@ -101,7 +101,7 @@ test "shell_frame renders cleanly on Desktop, collapsed rail, Tablet drawer, and
         viewport_h: 1024.0,
         drawer_open: true,
     }
-    shell_frame(mut st.draft, ThemePalette.tokyo_night(), pt, sh_nav, sh_filter_status, sh_toggle_rail, sh_toggle_drawer, sh_search_change, sh_open_switcher) { mut v =>
+    shell_frame(mut st.draft, ThemePalette.tokyo_night(), pt, [], [], sh_nav, sh_filter_status, sh_toggle_rail, sh_toggle_drawer, sh_search_change, sh_open_switcher) { mut v =>
         v.label(body_st_txt)
     }
     assert st.draft.node_count() > 12u64
@@ -114,10 +114,67 @@ test "shell_frame renders cleanly on Desktop, collapsed rail, Tablet drawer, and
         viewport_h: 844.0,
         show_search_bar: false,
     }
-    shell_frame(mut sp.draft, ThemePalette.pink_bliss(), pp, sh_nav, sh_filter_status, sh_toggle_rail, sh_toggle_drawer, sh_search_change, sh_open_switcher) { mut v =>
+    shell_frame(mut sp.draft, ThemePalette.pink_bliss(), pp, [], [], sh_nav, sh_filter_status, sh_toggle_rail, sh_toggle_drawer, sh_search_change, sh_open_switcher) { mut v =>
         v.label(body_st_txt)
     }
     assert sp.draft.node_count() > 10u64
 
     let _ = sh.is_open()
+}
+
+priv fn sh_find_rect(decl: ui.engine.Decl, laid: ui.engine.Laid, id: ui.Id) -> Option<ui.Rect> {
+    loop (i: u64 = 0u64) {
+        if i >= decl.len() { break }
+        if decl.id[i] == id {
+            return .Some(laid.target[i])
+        }
+        continue(i + 1u64)
+    }
+    .None
+}
+
+priv fn sh_rect_eq(a: f32, b: f32) -> bool {
+    let d = a - b
+    (if d < 0.0 { -d } else { d }) <= 0.01
+}
+
+test "phone bottom dock active plate matches hover pill at every phone width" {
+    let p = ThemePalette.blood()
+    let text = ui.TestText.default_fractional().as_outline()
+    let widths: Vec<f32> = [639.0, 480.0, 390.0, 320.0]
+
+    for w in widths {
+        for i in 0u64..NAV_DEST_COUNT {
+            let dest = nav_dest_at(i)
+            let scene = ui.Scene.new<ShellTestMsg>(w, 844.0)
+            let props = ShellProps {
+                active: dest,
+                viewport_w: w,
+                viewport_h: 844.0,
+                show_search_bar: false,
+            }
+            shell_frame(mut scene.draft, p, props, [], [], sh_nav, sh_filter_status, sh_toggle_rail, sh_toggle_drawer, sh_search_change, sh_open_switcher) { mut v =>
+                v.label("body")
+            }
+            let laid = ui.engine.Laid.new(scene.draft.decl.len())
+            ui.engine.place(scene.draft.decl, w, 844.0, text, mut laid)
+
+            let dock_id = ui.key("shell-root").child("dock-anchor").child("bottom-dock")
+            let plate_id = dock_id.child("dock-plate-rail").child("dock-plate-cell").child("dock-active-plate")
+            let item_id = dock_id.child("dock-items").child("dock-slot-$i").child("dock-$i")
+
+            let .Some(plate_r) = sh_find_rect(scene.draft.decl, laid, plate_id) else {
+                assert false
+                return
+            }
+            let .Some(item_r) = sh_find_rect(scene.draft.decl, laid, item_id) else {
+                assert false
+                return
+            }
+            assert sh_rect_eq(plate_r.x, item_r.x)
+            assert sh_rect_eq(plate_r.y, item_r.y)
+            assert sh_rect_eq(plate_r.w, item_r.w)
+            assert sh_rect_eq(plate_r.h, item_r.h)
+        }
+    }
 }

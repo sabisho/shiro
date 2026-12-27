@@ -1,0 +1,151 @@
+namespace shiro
+
+// TEMPORARY UPSTREAM SHIM (tracked in UPSTREAM_TODOS.md -> UT-1):
+// Blood 0.0.24's `pkg/ui/desktop/desktop_stub.c` returns `Error.Unsupported` on Linux
+// instead of calling `org.freedesktop.portal.FileChooser`.
+// On macOS (Finder / NSOpenPanel) and Windows (Explorer / IFileOpenDialog), shiro uses
+// the official `ui.desktop.open_files(...)` directly.
+// Delete this file once upstream `pkg/ui/desktop` ships a native Linux XDG portal backend.
+
+/// Decodes a single ASCII hex digit, or returns `.None`.
+@budget(max_heap_allocs: 0)
+priv fn hex_val(b: u8) -> Option<u8> {
+    if b >= '0' && b <= '9' { .Some(b - '0') }
+    else if b >= 'a' && b <= 'f' { .Some(b - 'a' + 10u8) }
+    else if b >= 'A' && b <= 'F' { .Some(b - 'A' + 10u8) }
+    else { .None }
+}
+
+/// Percent-decodes a `file://` URI path into UTF-8 bytes (preserving spaces, CJK, symbols).
+pub fn url_decode_path(raw: str) -> str {
+    let out: Vec<u8> = Vec.with_capacity(raw.len())
+    let i: u64 = 0u64
+    let n = raw.len()
+    while i < n {
+        let b = raw.byte(i)
+        if b == '%' && i + 2u64 < n {
+            match (hex_val(raw.byte(i + 1u64)), hex_val(raw.byte(i + 2u64))) {
+                (.Some(hi), .Some(lo)) => {
+                    out.push((hi << 4u8) | lo)
+                    i += 3u64
+                    continue
+                }
+                _ => (),
+            }
+        }
+        out.push(b)
+        i += 1u64
+    }
+    std.text.from_utf8_lossy(out.view_of())
+}
+
+/// Result of parsing an `org.freedesktop.portal.Request.Response` line from `gdbus monitor`.
+@derive(Eq, Show)
+pub enum PortalPickResult {
+    Selected { path: str }
+    Cancelled
+    Failed { message: str }
+}
+
+/// Parses either a `gdbus monitor` `Request.Response` line or a plain absolute path
+/// (from `zenity`/`kdialog` fallback).
+pub fn parse_portal_response(stdout: str) -> PortalPickResult {
+    let trimmed = stdout.trim()
+    if trimmed.is_empty() {
+        return .Cancelled
+    }
+    // Check explicit portal cancellation (`uint32 1`) or portal failure (`uint32 2`).
+    if trimmed.contains("Request.Response") {
+        if trimmed.contains("(uint32 1,") || trimmed.contains("(uint32 1)") {
+            return .Cancelled
+        }
+        if !trimmed.contains("(uint32 0,") {
+            return .Failed { message: "System file picker reported an error" }
+        }
+        if (try trimmed.find("'file://")) is .Ok(start_i) {
+            let after = start_i + 8u64
+            let rest = trimmed[after..trimmed.len()]
+            if (try rest.find("'")) is .Ok(end_rel) {
+                let decoded = url_decode_path(rest[0u64..end_rel])
+                if !decoded.is_empty() {
+                    return .Selected { path: move decoded }
+                }
+            }
+        }
+        return .Failed { message: "Could not read selected folder location" }
+    }
+    // Direct `file://` URI or plain absolute path fallback (zenity / kdialog).
+    if trimmed.starts_with("file://") {
+        let decoded = url_decode_path(trimmed[7u64..trimmed.len()])
+        if !decoded.is_empty() {
+            return .Selected { path: move decoded }
+        }
+    }
+    if trimmed.starts_with("/") {
+        return .Selected { path: trimmed.clone() }
+    }
+    .Cancelled
+}
+
+/// Opens the native Linux folder chooser via `org.freedesktop.portal.FileChooser.OpenFile`
+/// (`gdbus`), falling back to `zenity`/`kdialog` only if `gdbus` is unavailable.
+/// Never opens any custom in-app UI picker.
+pub fn pick_folder_linux_portal(title: str, req_token: u64) -> PortalPickResult needs { std.sys.Process } {
+    let script = "set -u\n"
+    script.push("TITLE=\"$$1\"\n")
+    script.push("TOK=\"shiro_$${2}_$$$$\"\n")
+    script.push("if command -v gdbus >/dev/null 2>&1; then\n")
+    script.push("  TMP_OUT=\"$$(mktemp)\"\n")
+    script.push("  gdbus monitor --session --dest org.freedesktop.portal.Desktop >\"$$TMP_OUT\" 2>/dev/null &\n")
+    script.push("  MON_PID=$$!\n")
+    script.push("  trap 'kill \"$$MON_PID\" 2>/dev/null || true; rm -f \"$$TMP_OUT\"' EXIT INT TERM\n")
+    script.push("  sleep 0.05\n")
+    script.push("  HANDLE=\"$$(gdbus call --session --dest org.freedesktop.portal.Desktop --object-path /org/freedesktop/portal/desktop --method org.freedesktop.portal.FileChooser.OpenFile \"\" \"$$TITLE\" \"{'handle_token': <'$$TOK'>, 'directory': <true>, 'multiple': <false>, 'modal': <true>}\" 2>/dev/null | sed -n \"s/.*objectpath '\\([^']*\\)'.*/\\1/p\")\"\n")
+    script.push("  if [ -n \"$$HANDLE\" ]; then\n")
+    script.push("    while kill -0 \"$$MON_PID\" 2>/dev/null; do\n")
+    script.push("      LINE=\"$$(grep -m1 -F \"$$HANDLE: org.freedesktop.portal.Request.Response\" \"$$TMP_OUT\" 2>/dev/null || true)\"\n")
+    script.push("      if [ -n \"$$LINE\" ]; then\n")
+    script.push("        printf '%s\\n' \"$$LINE\"\n")
+    script.push("        exit 0\n")
+    script.push("      fi\n")
+    script.push("      sleep 0.05\n")
+    script.push("    done\n")
+    script.push("    exit 3\n")
+    script.push("  fi\n")
+    script.push("fi\n")
+    script.push("if command -v zenity >/dev/null 2>&1; then\n")
+    script.push("  exec zenity --file-selection --directory --title=\"$$TITLE\"\n")
+    script.push("fi\n")
+    script.push("if command -v kdialog >/dev/null 2>&1; then\n")
+    script.push("  exec kdialog --getexistingdirectory \"$$HOME\" --title \"$$TITLE\"\n")
+    script.push("fi\n")
+    script.push("exit 127\n")
+
+    let cmd = std.sys.Command {
+        program: "/bin/sh",
+        args: ["-c", script, "shiro-portal", title.clone(), "$req_token"],
+        cwd: "",
+        stdout: .Capture,
+        stderr: .Capture,
+        timeout_ns: 0u64,
+    }
+    let out = std.sys.Process.run_status(cmd) catch {
+        _ => return .Failed { message: "Could not launch the system folder picker" }
+    }
+    match out.status {
+        .Code { code } => {
+            if code == 0u8 {
+                return parse_portal_response(out.stdout)
+            }
+            if code == 1u8 {
+                return .Cancelled
+            }
+            if code == 127u8 {
+                return .Failed { message: "No system file chooser portal is available" }
+            }
+            .Failed { message: "System folder picker did not complete" }
+        }
+        .Signal { .. } => .Cancelled,
+        .Unknown => .Failed { message: "System folder picker did not report status" },
+    }
+}

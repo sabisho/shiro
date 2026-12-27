@@ -14,6 +14,17 @@ priv fn assert_preset_wcag_aa(p: ThemePalette) {
     assert contrast_ratio(p.menu_ink, p.menu_bg) >= 4.5
     assert contrast_ratio(p.ink_primary, p.reader_backdrop) >= 4.5
     assert contrast_ratio(p.danger_ink, p.glass_fallback) >= 4.5
+    assert contrast_ratio(p.status_warning, p.bg_top) >= 4.5
+    assert contrast_ratio(p.status_warning, p.bg_bottom) >= 4.5
+    assert contrast_ratio(p.status_warning, p.glass_fallback) >= 4.5
+    assert contrast_ratio(p.accent_highlight, p.bg_top) >= 4.5
+    assert contrast_ratio(p.accent_highlight, p.bg_bottom) >= 4.5
+    assert contrast_ratio(p.accent_highlight, p.glass_fallback) >= 4.5
+    assert contrast_ratio(p.ink_primary, p.menu_bg) >= 4.5
+    let sec_on_bg = ui.Color.over_srgb(p.bg_top, p.ink_secondary, p.ink_secondary.a)
+    let mut_on_bg = ui.Color.over_srgb(p.bg_bottom, p.ink_muted, p.ink_muted.a)
+    assert contrast_ratio(sec_on_bg, p.bg_top) >= 4.5
+    assert contrast_ratio(mut_on_bg, p.bg_bottom) >= 4.5
 }
 
 test "all four built-in presets meet WCAG AA contrast across every text surface" {

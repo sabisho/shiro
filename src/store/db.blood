@@ -69,6 +69,7 @@ CREATE INDEX IF NOT EXISTS idx_series_folder_id ON series(folder_id);
 CREATE INDEX IF NOT EXISTS idx_series_added_at ON series(added_at DESC);
 CREATE INDEX IF NOT EXISTS idx_chapters_series_order ON chapters(series_id, volume_num, chapter_num);
 CREATE INDEX IF NOT EXISTS idx_chapters_last_read ON chapters(last_read_at DESC);
+CREATE INDEX IF NOT EXISTS idx_series_collections_col ON series_collections(collection_id, series_id);
 """
 
 const SQL_UPSERT_SERIES: str = "INSERT INTO series (folder_id, path, title, sort_title, author, summary, read_mode, cover_source, cover_entry, added_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10) ON CONFLICT(path) DO UPDATE SET title = excluded.title, sort_title = excluded.sort_title, author = COALESCE(excluded.author, series.author), summary = COALESCE(excluded.summary, series.summary), read_mode = COALESCE(excluded.read_mode, series.read_mode), cover_source = COALESCE(excluded.cover_source, series.cover_source), cover_entry = COALESCE(excluded.cover_entry, series.cover_entry)"
@@ -96,6 +97,18 @@ const SQL_GET_SETTING: str = "SELECT value FROM settings WHERE key = ?1"
 const SQL_SET_SETTING: str = "INSERT INTO settings (key, value) VALUES (?1, ?2) ON CONFLICT(key) DO UPDATE SET value = excluded.value"
 
 const SQL_SET_ACCENTS: str = "UPDATE series SET accent_top = ?1, accent_bottom = ?2 WHERE id = ?3"
+
+const SQL_COUNT_STATUS_SUMMARY: str = "SELECT COUNT(*), COALESCE(SUM(CASE WHEN status = 'unread' THEN 1 ELSE 0 END), 0), COALESCE(SUM(CASE WHEN status = 'completed' THEN 1 ELSE 0 END), 0) FROM series"
+
+const SQL_LIST_SERIES_TITLES: str = "SELECT id, title FROM series ORDER BY sort_title ASC"
+
+const SQL_SERIES_BY_ID: str = "SELECT id, folder_id, path, title, sort_title, author, summary, status, read_mode, cover_source, cover_entry, accent_top, accent_bottom, chapter_count, read_count, unread_count, last_read_at FROM series WHERE id = ?1"
+
+const SQL_CONTINUE_READING: str = "SELECT s.id, s.title, c.id, c.title, c.chapter_num, c.volume_num, c.last_page, c.page_count, s.cover_source, s.cover_entry, c.last_read_at FROM chapters c JOIN series s ON s.id = c.series_id WHERE c.last_read_at IS NOT NULL ORDER BY c.last_read_at DESC LIMIT ?1"
+
+const SQL_LIST_COLLECTIONS: str = "SELECT c.id, c.name, COUNT(sc.series_id) FROM collections c LEFT JOIN series_collections sc ON sc.collection_id = c.id GROUP BY c.id, c.name ORDER BY c.name ASC"
+
+const SQL_LIST_FOLDERS_COUNTS: str = "SELECT f.id, f.path, f.added_at, f.last_scan, COUNT(s.id) FROM folders f LEFT JOIN series s ON s.folder_id = f.id GROUP BY f.id, f.path, f.added_at, f.last_scan ORDER BY f.id ASC"
 
 pub struct FolderRow {
     pub id: i64,
@@ -151,6 +164,18 @@ pub linear struct LibraryDb {
     stmt_get_setting: bsqlite.Statement,
     stmt_set_setting: bsqlite.Statement,
     stmt_set_accents: bsqlite.Statement,
+    pub stmt_count_status_summary: bsqlite.Statement,
+    pub stmt_list_series_titles: bsqlite.Statement,
+    pub stmt_series_by_id: bsqlite.Statement,
+    pub stmt_continue_reading: bsqlite.Statement,
+    pub stmt_list_collections: bsqlite.Statement,
+    pub stmt_list_folders_counts: bsqlite.Statement,
+}
+
+/// Resets a cached statement and clears all bindings safely (called on normal exit and errdefer).
+pub fn reset_stmt_clean(mut stmt: bsqlite.Statement, mut db: bsqlite.Database) needs { std.sys.Fs } {
+    let _ = try stmt.reset(mut db)
+    let _ = try stmt.clear_bindings()
 }
 
 pub fn val_opt_text(v: Option<str>) -> bsqlite.OwnedVal {
@@ -242,10 +267,41 @@ pub fn LibraryDb.open(path: str) -> LibraryDb needs { std.sys.Fs } fails { bsqli
         db.close()
         fail e
     } }
-    let _ = db.exec(SCHEMA_SQL) catch { e => {
-        db.close()
-        fail e
-    } }
+    // Optional tuning PRAGMAs (skipped gracefully if `pkg/bsqlite` returns `Error.Unsupported`).
+    match (try db.exec("PRAGMA cache_size = -16000")) {
+        .Ok(_) | .Err(.Unsupported) => (),
+        .Err(e) => { db.close(); fail e }
+    }
+    match (try db.exec("PRAGMA temp_store = MEMORY")) {
+        .Ok(_) | .Err(.Unsupported) => (),
+        .Err(e) => { db.close(); fail e }
+    }
+    match (try db.exec("PRAGMA mmap_size = 67108864")) {
+        .Ok(_) | .Err(.Unsupported) => (),
+        .Err(e) => { db.close(); fail e }
+    }
+    match (try db.exec("PRAGMA wal_autocheckpoint = 1000")) {
+        .Ok(_) | .Err(.Unsupported) => (),
+        .Err(e) => { db.close(); fail e }
+    }
+    // Skip all DDL statements on warm launches when `settings` already exists and records schema version.
+    let need_schema = match (try db.query("SELECT value FROM settings WHERE key = '_schema_version'")) {
+        .Ok(uv_rows) => match uv_rows.cell(0u64, 0u64) {
+            .Some(v) => val_as_str(v) != "2",
+            .None => true,
+        },
+        .Err(_) => true,
+    }
+    if need_schema {
+        let _ = db.exec(SCHEMA_SQL) catch { e => {
+            db.close()
+            fail e
+        } }
+        match (try db.exec("INSERT INTO settings (key, value) VALUES ('_schema_version', '2') ON CONFLICT(key) DO UPDATE SET value = excluded.value")) {
+            .Ok(_) | .Err(.Unsupported) => (),
+            .Err(e) => { db.close(); fail e }
+        }
+    }
 
     let s1 = db.prepare(SQL_UPSERT_SERIES) catch { e => {
         db.close()
@@ -377,6 +433,55 @@ pub fn LibraryDb.open(path: str) -> LibraryDb needs { std.sys.Fs } fails { bsqli
         db.close()
         fail e
     } }
+    let r_sum = db.prepare(SQL_COUNT_STATUS_SUMMARY) catch { e => {
+        finish_stmt(move s8, mut db); finish_stmt(move s7, mut db); finish_stmt(move s6, mut db)
+        finish_stmt(move s_it, mut db); finish_stmt(move s_dt, mut db); finish_stmt(move s_ru, mut db)
+        finish_stmt(move s_rs, mut db); finish_stmt(move s_cs, mut db); finish_stmt(move s5, mut db)
+        finish_stmt(move s4, mut db); finish_stmt(move s3, mut db); finish_stmt(move s2, mut db)
+        finish_stmt(move s1, mut db); db.close(); fail e
+    } }
+    let r_tit = db.prepare(SQL_LIST_SERIES_TITLES) catch { e => {
+        finish_stmt(move r_sum, mut db)
+        finish_stmt(move s8, mut db); finish_stmt(move s7, mut db); finish_stmt(move s6, mut db)
+        finish_stmt(move s_it, mut db); finish_stmt(move s_dt, mut db); finish_stmt(move s_ru, mut db)
+        finish_stmt(move s_rs, mut db); finish_stmt(move s_cs, mut db); finish_stmt(move s5, mut db)
+        finish_stmt(move s4, mut db); finish_stmt(move s3, mut db); finish_stmt(move s2, mut db)
+        finish_stmt(move s1, mut db); db.close(); fail e
+    } }
+    let r_sid = db.prepare(SQL_SERIES_BY_ID) catch { e => {
+        finish_stmt(move r_tit, mut db); finish_stmt(move r_sum, mut db)
+        finish_stmt(move s8, mut db); finish_stmt(move s7, mut db); finish_stmt(move s6, mut db)
+        finish_stmt(move s_it, mut db); finish_stmt(move s_dt, mut db); finish_stmt(move s_ru, mut db)
+        finish_stmt(move s_rs, mut db); finish_stmt(move s_cs, mut db); finish_stmt(move s5, mut db)
+        finish_stmt(move s4, mut db); finish_stmt(move s3, mut db); finish_stmt(move s2, mut db)
+        finish_stmt(move s1, mut db); db.close(); fail e
+    } }
+    let r_cont = db.prepare(SQL_CONTINUE_READING) catch { e => {
+        finish_stmt(move r_sid, mut db); finish_stmt(move r_tit, mut db); finish_stmt(move r_sum, mut db)
+        finish_stmt(move s8, mut db); finish_stmt(move s7, mut db); finish_stmt(move s6, mut db)
+        finish_stmt(move s_it, mut db); finish_stmt(move s_dt, mut db); finish_stmt(move s_ru, mut db)
+        finish_stmt(move s_rs, mut db); finish_stmt(move s_cs, mut db); finish_stmt(move s5, mut db)
+        finish_stmt(move s4, mut db); finish_stmt(move s3, mut db); finish_stmt(move s2, mut db)
+        finish_stmt(move s1, mut db); db.close(); fail e
+    } }
+    let r_col = db.prepare(SQL_LIST_COLLECTIONS) catch { e => {
+        finish_stmt(move r_cont, mut db); finish_stmt(move r_sid, mut db); finish_stmt(move r_tit, mut db)
+        finish_stmt(move r_sum, mut db)
+        finish_stmt(move s8, mut db); finish_stmt(move s7, mut db); finish_stmt(move s6, mut db)
+        finish_stmt(move s_it, mut db); finish_stmt(move s_dt, mut db); finish_stmt(move s_ru, mut db)
+        finish_stmt(move s_rs, mut db); finish_stmt(move s_cs, mut db); finish_stmt(move s5, mut db)
+        finish_stmt(move s4, mut db); finish_stmt(move s3, mut db); finish_stmt(move s2, mut db)
+        finish_stmt(move s1, mut db); db.close(); fail e
+    } }
+    let r_fld = db.prepare(SQL_LIST_FOLDERS_COUNTS) catch { e => {
+        finish_stmt(move r_col, mut db); finish_stmt(move r_cont, mut db); finish_stmt(move r_sid, mut db)
+        finish_stmt(move r_tit, mut db); finish_stmt(move r_sum, mut db)
+        finish_stmt(move s8, mut db); finish_stmt(move s7, mut db); finish_stmt(move s6, mut db)
+        finish_stmt(move s_it, mut db); finish_stmt(move s_dt, mut db); finish_stmt(move s_ru, mut db)
+        finish_stmt(move s_rs, mut db); finish_stmt(move s_cs, mut db); finish_stmt(move s5, mut db)
+        finish_stmt(move s4, mut db); finish_stmt(move s3, mut db); finish_stmt(move s2, mut db)
+        finish_stmt(move s1, mut db); db.close(); fail e
+    } }
     LibraryDb {
         db: move db,
         stmt_upsert_series: move s1,
@@ -392,6 +497,12 @@ pub fn LibraryDb.open(path: str) -> LibraryDb needs { std.sys.Fs } fails { bsqli
         stmt_get_setting: move s6,
         stmt_set_setting: move s7,
         stmt_set_accents: move s8,
+        stmt_count_status_summary: move r_sum,
+        stmt_list_series_titles: move r_tit,
+        stmt_series_by_id: move r_sid,
+        stmt_continue_reading: move r_cont,
+        stmt_list_collections: move r_col,
+        stmt_list_folders_counts: move r_fld,
     }
 }
 
@@ -412,7 +523,19 @@ pub fn LibraryDb.close(move ldb: LibraryDb) needs { std.sys.Fs } {
         stmt_get_setting,
         stmt_set_setting,
         stmt_set_accents,
+        stmt_count_status_summary,
+        stmt_list_series_titles,
+        stmt_series_by_id,
+        stmt_continue_reading,
+        stmt_list_collections,
+        stmt_list_folders_counts,
     } = move ldb
+    finish_stmt(move stmt_list_folders_counts, mut db)
+    finish_stmt(move stmt_list_collections, mut db)
+    finish_stmt(move stmt_continue_reading, mut db)
+    finish_stmt(move stmt_series_by_id, mut db)
+    finish_stmt(move stmt_list_series_titles, mut db)
+    finish_stmt(move stmt_count_status_summary, mut db)
     finish_stmt(move stmt_set_accents, mut db)
     finish_stmt(move stmt_set_setting, mut db)
     finish_stmt(move stmt_get_setting, mut db)
@@ -699,6 +822,50 @@ pub fn LibraryDb.set_setting(mut ldb: LibraryDb, key: str, value: str) needs { s
     run_stmt_done(mut ldb.stmt_set_setting, mut ldb.db)?
 }
 
+/// Loads all saved `(key, value)` preferences in one SQLite round-trip.
+pub fn LibraryDb.load_all_settings(mut ldb: LibraryDb) -> Vec<(str, str)> needs { std.sys.Fs } fails { bsqlite.Error } {
+    let rows = ldb.db.query("SELECT key, value FROM settings")?
+    let out: Vec<(str, str)> = Vec.with_capacity(rows.len())
+    let i: u64 = 0u64
+    while i < rows.len() {
+        let .Some(kv) = rows.cell(i, 0u64) else { i += 1u64; continue }
+        let .Some(vv) = rows.cell(i, 1u64) else { i += 1u64; continue }
+        out.push((val_as_str(kv), val_as_str(vv)))
+        i += 1u64
+    }
+    out
+}
+
+/// Lists all library folders alongside their live series counts in one GROUP BY query (no N+1).
+pub fn LibraryDb.list_folders_with_counts(mut ldb: LibraryDb) -> Vec<(FolderRow, u64)> needs { std.sys.Fs } fails { bsqlite.Error } {
+    let out: Vec<(FolderRow, u64)> = []
+    ldb.stmt_list_folders_counts.clear_bindings()?
+    {
+        errdefer { reset_stmt_clean(mut ldb.stmt_list_folders_counts, mut ldb.db) }
+        loop {
+            if !(ldb.stmt_list_folders_counts.step(mut ldb.db)? is .Row) { break }
+            let id_v = ldb.stmt_list_folders_counts.column(0u32)?
+            let path_v = ldb.stmt_list_folders_counts.column(1u32)?
+            let added_v = ldb.stmt_list_folders_counts.column(2u32)?
+            let scan_v = ldb.stmt_list_folders_counts.column(3u32)?
+            let cnt_v = ldb.stmt_list_folders_counts.column(4u32)?
+            let cnt_i = val_as_i64(cnt_v)
+            let cnt = if cnt_i > 0i64 { cnt_i.to_u64() } else { 0u64 }
+            out.push((
+                FolderRow {
+                    id: val_as_i64(id_v),
+                    path: val_as_str(path_v),
+                    added_at: val_as_i64(added_v),
+                    last_scan: val_as_opt_i64(scan_v),
+                },
+                cnt,
+            ))
+        }
+        reset_stmt_clean(mut ldb.stmt_list_folders_counts, mut ldb.db)
+    }
+    out
+}
+
 pub fn LibraryDb.create_collection(mut ldb: LibraryDb, name: str) -> i64 needs { std.sys.Fs } fails { bsqlite.Error } {
     let _ = ldb.db.exec_params(
         "INSERT INTO collections (name) VALUES (?1) ON CONFLICT(name) DO NOTHING",
@@ -719,24 +886,22 @@ pub fn LibraryDb.add_series_to_collection(mut ldb: LibraryDb, series_id: i64, co
 }
 
 pub fn LibraryDb.list_collections(mut ldb: LibraryDb) -> Vec<CollectionRow> needs { std.sys.Fs } fails { bsqlite.Error } {
-    let rows = ldb.db.query(
-        "SELECT c.id, c.name, COUNT(sc.series_id) FROM collections c LEFT JOIN series_collections sc ON sc.collection_id = c.id GROUP BY c.id, c.name ORDER BY c.name ASC",
-    )?
-    let out: Vec<CollectionRow> = Vec.with_capacity(rows.len())
-    let i: u64 = 0
-    while i < rows.len() {
-        let .Some(id_v) = rows.cell(i, 0) else { i += 1; continue }
-        let .Some(name_v) = rows.cell(i, 1) else { i += 1; continue }
-        let cnt: i64 = match rows.cell(i, 2) {
-            .Some(v) => val_as_i64(v),
-            .None => 0,
+    let out: Vec<CollectionRow> = []
+    ldb.stmt_list_collections.clear_bindings()?
+    {
+        errdefer { reset_stmt_clean(mut ldb.stmt_list_collections, mut ldb.db) }
+        loop {
+            if !(ldb.stmt_list_collections.step(mut ldb.db)? is .Row) { break }
+            let id_v = ldb.stmt_list_collections.column(0u32)?
+            let name_v = ldb.stmt_list_collections.column(1u32)?
+            let cnt_v = ldb.stmt_list_collections.column(2u32)?
+            out.push(CollectionRow {
+                id: val_as_i64(id_v),
+                name: val_as_str(name_v),
+                series_count: val_as_i64(cnt_v),
+            })
         }
-        out.push(CollectionRow {
-            id: val_as_i64(id_v),
-            name: val_as_str(name_v),
-            series_count: cnt,
-        })
-        i += 1
+        reset_stmt_clean(mut ldb.stmt_list_collections, mut ldb.db)
     }
     out
 }

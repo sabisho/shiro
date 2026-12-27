@@ -15,6 +15,9 @@ pub struct ShortcutDef {
 @derive(Copy, Eq, Hash, Show)
 pub enum InputScope {
     Library
+    Continue
+    Collections
+    Settings
     Detail
     Reader
     Modal
@@ -42,6 +45,7 @@ pub enum InputAction {
     ToggleFullscreen
     ToggleDirection
     ToggleSpread
+    ToggleWebtoon
     ToggleCoverOffset
     ToggleHud
     ZoomIn
@@ -74,14 +78,15 @@ pub fn shortcuts_registry() -> Vec<ShortcutDef> {
         ShortcutDef { keys: "gg / G", action_label: "Jump to top or bottom", group: "Navigation" },
         ShortcutDef { keys: "Enter", action_label: "Open selected item", group: "Navigation" },
         ShortcutDef { keys: "[", action_label: "Toggle sidebar rail", group: "Navigation" },
-        ShortcutDef { keys: "/", action_label: "Focus search", group: "Navigation" },
-        ShortcutDef { keys: switcher_shortcut_label(), action_label: "Open Quick Switcher", group: "Navigation" },
+        ShortcutDef { keys: "/", action_label: "Open Command Palette", group: "Navigation" },
+        ShortcutDef { keys: switcher_shortcut_label(), action_label: "Open Command Palette", group: "Navigation" },
         ShortcutDef { keys: rescan_shortcut_label(), action_label: "Rescan library folders", group: "Navigation" },
         ShortcutDef { keys: "?", action_label: "Show keyboard shortcuts", group: "Navigation" },
         ShortcutDef { keys: "Esc", action_label: "Go back or close overlay", group: "Navigation" },
         ShortcutDef { keys: "Space / Arrows", action_label: "Turn page (mirrors in RTL)", group: "Reader" },
         ShortcutDef { keys: "h / l", action_label: "Previous / Next page (mirrors in RTL)", group: "Reader" },
         ShortcutDef { keys: "d", action_label: "Toggle Single / Spread view", group: "Reader" },
+        ShortcutDef { keys: "w", action_label: "Toggle vertical scroll (Webtoon)", group: "Reader" },
         ShortcutDef { keys: "r", action_label: "Switch reading direction (RTL / LTR)", group: "Reader" },
         ShortcutDef { keys: "o", action_label: "Toggle cover page offset", group: "Reader" },
         ShortcutDef { keys: "m", action_label: "Show or hide reading controls", group: "Reader" },
@@ -170,6 +175,17 @@ pub fn resolve_key(
                 .None
             }
         }
+        .Continue | .Collections | .Settings => {
+            if key == "[" {
+                .ToggleRail
+            } else if key == "/" {
+                .FocusSearch
+            } else if key == "Backspace" && scope is .Settings {
+                .Back
+            } else {
+                .None
+            }
+        }
         .Detail => {
             if key == "k" || key == "ArrowUp" || key == "Up" {
                 .MoveUp
@@ -206,6 +222,8 @@ pub fn resolve_key(
                 .ToggleFullscreen
             } else if key == "d" || key == "D" {
                 .ToggleSpread
+            } else if key == "w" || key == "W" {
+                .ToggleWebtoon
             } else if key == "r" || key == "R" {
                 .ToggleDirection
             } else if key == "o" || key == "O" {

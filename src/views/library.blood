@@ -8,6 +8,8 @@ pub const COVER_MIN_DESKTOP: f32 = 168.0
 pub const COVER_MIN_TABLET: f32 = 148.0
 pub const COVER_MIN_PHONE: f32 = 124.0
 pub const GRID_OVERSCAN_ROWS: u64 = 2u64
+pub const FILTER_LABELS: [str; 5] = ["All", "Unread", "Reading", "Completed", "On Hold"]
+pub const SORT_LABELS: [str; 5] = ["Title A–Z", "Recent", "Added", "Unread First", "Title Z–A"]
 
 /// Lightweight display item for the virtualized Library cover grid.
 pub struct LibraryItem {
@@ -28,6 +30,16 @@ pub struct ContinueCardItem {
     pub meta_label: str
     pub progress: f32
     pub cover_image: ui.ImageId
+    /// Precomputed `true` when this series also appears in the Library grid (`O(1)` lookup on refresh).
+    pub in_grid: bool = false
+}
+
+/// Active hoisted dropdown menu on Library (strictly one open at a time).
+@derive(Copy, Eq, Hash, Show)
+pub enum LibraryMenu {
+    None
+    Filter
+    Sort
 }
 
 /// Props for the pure `library_view` function (no store/library/media imports; slices borrowed zero-copy).
@@ -35,6 +47,10 @@ pub struct LibraryViewProps {
     pub total_count: u64
     pub filter_label: str
     pub sort_label: str
+    pub filter_ix: Option<u64> = .Some(0u64)
+    pub sort_ix: Option<u64> = .Some(0u64)
+    pub open_menu: LibraryMenu = .None
+    pub has_active_filter: bool = false
     pub search_query: str
     pub scroll_offset: f32
     pub viewport_w: f32
@@ -44,6 +60,25 @@ pub struct LibraryViewProps {
     /// Keyboard-selected index inside `items` (wired from `resolve_key` `h/j/k/l`).
     pub selected_idx: u64 = 0u64
     pub show_selection: bool = false
+    /// Live trigger bounds in `content-slot`-local logical points (negative falls back to estimate).
+    pub menu_anchor_top: f32 = -1.0
+    pub menu_anchor_left: f32 = -1.0
+    pub menu_anchor_w: f32 = 0.0
+}
+
+/// Returns the `ui.Id` of `library-root` (inner padded content origin) for exact popover anchoring.
+pub fn library_root_id<Msg>(mut v: ui.View<Msg>) -> ui.Id {
+    v.scope_id().child("shell-keys").child("shell-root").child("content-slot").child("library-root")
+}
+
+/// Returns the `ui.Id` of the active Library Filter/Sort dropdown trigger for live anchoring.
+pub fn library_menu_trigger_id<Msg>(mut v: ui.View<Msg>, menu: LibraryMenu) -> ui.Id {
+    let base = v.scope_id().child("shell-keys").child("shell-root").child("content-slot").child("library-root").child("library-scroll").child("library-header").child("controls")
+    match menu {
+        .Filter => base.child("filter-btn"),
+        .Sort => base.child("sort-btn"),
+        .None => ui.Id.none(),
+    }
 }
 
 /// Returns the grid gap token for a viewport tier.
@@ -131,7 +166,7 @@ pub fn continue_columns(tier: ViewportTier) -> u64 {
 /// Returns the `ui.Id` of `library-scroll` so the caller can read `scene.scroll_of(id)`
 /// on the next frame for real 1,000+ series virtualization.
 pub fn library_scroll_node_id<Msg>(mut v: ui.View<Msg>) -> ui.Id {
-    v.scope_id().child("shell-keys").child("shell-root").child("content-slot").child("library-scroll")
+    v.scope_id().child("shell-keys").child("shell-root").child("content-slot").child("library-root").child("library-scroll")
 }
 
 /// Renders the Library Home view: warning banners, Continue Reading strip,
@@ -144,10 +179,13 @@ pub fn library_view<Msg>(
     continue_items: [ContinueCardItem],
     warnings: [str],
     move on_add_folder: Msg,
-    move on_cycle_filter: Msg,
-    move on_cycle_sort: Msg,
+    on_toggle_menu: |LibraryMenu| -> Msg from {},
+    on_select_filter: |SeriesFilter| -> Msg,
+    on_select_sort: |SeriesSort| -> Msg,
+    move on_clear_filters: Msg,
     on_open_series: |i64| -> Msg,
     on_resume_series: |i64| -> Msg,
+    move on_dismiss_warnings: Msg,
 ) {
     let tier = viewport_tier(props.viewport_w)
     let is_phone = tier is .Phone
@@ -183,11 +221,14 @@ pub fn library_view<Msg>(
     let warn_txt_st = v.style(text_style(p, FONT_META, ui.FACE_MEDIUM, FONT_META * 1.35, p.status_warning))
     let scroll_st = v.style(ui.Style {
         overscroll: .Stretch,
-        fade_enter: true,
-        enter_dy: 8.0,
-        transition: .Curve(motion.GLIDE.enter),
     })
 
+    let g_root = v.open_stack("library-root", ui.Box {
+        w: .Fill,
+        h: .Fill,
+        align: .Start,
+        justify: .Start,
+    })
     let g_scroll = v.open_scroll("library-scroll", ui.Box {
         w: .Fill,
         h: .Fill,
@@ -196,34 +237,66 @@ pub fn library_view<Msg>(
         align: .Start,
     })
 
-    // Non-blocking inline warnings (scan / codec notices)
+    // Non-blocking inline warnings (scan / codec notices) with dismiss control
     if !warnings.is_empty() {
         let g_warns = v.open_col("warnings", ui.Box { w: .Fill, h: .Hug, gap: 8.0 })
+        let dismiss_sz: f32 = if is_phone { TOUCH_MIN } else { 28.0 }
+        let g_w = v.open_row("warn-bar", ui.Box {
+            w: .Fill,
+            h: .Hug,
+            style: warn_st,
+            gap: 10.0,
+            align: .Center,
+            justify: .SpaceBetween,
+        })
+        let g_wtxt = v.open_col("warn-msgs", ui.Box { w: .Fill, h: .Hug, gap: 4.0, align: .Start })
         loop (i: u64 = 0u64) {
             if i >= warnings.len() { break }
-            let g_w = v.open_row("warn-$i", ui.Box { w: .Fill, h: .Hug, style: warn_st, align: .Center })
-            v.text("msg", warnings[i], warn_txt_st)
-            v.end(move g_w)
+            v.text("msg-$i", warnings[i], warn_txt_st)
             continue(i + 1u64)
         }
+        v.end(move g_wtxt)
+        let g_wd = v.open_row("dismiss-warns", ui.Box {
+            w: .Fixed { pt: dismiss_sz },
+            h: .Fixed { pt: dismiss_sz },
+            style: ghost_st,
+            align: .Center,
+            justify: .Center,
+        })
+        v.describe_click_label("Dismiss warnings")
+        v.on_click(move on_dismiss_warnings)
+        icon_close(mut v, "ico", 14.0, p.status_warning)
+        v.end(move g_wd)
+        v.end(move g_w)
         v.end(move g_warns)
     }
 
     // Empty state when no manga folder has been configured yet
     if !props.has_folders {
+        let empty_title_fs = if is_phone { FONT_DISPLAY_MOBILE } else { FONT_PAGE_TITLE }
+        let empty_title_st = v.style(ui.Style {
+            text_align: .Some(.Center),
+            ..text_style(p, empty_title_fs, ui.FACE_BOLD, empty_title_fs * 1.35, p.ink_primary)
+        })
+        let empty_body_st = v.style(ui.Style {
+            text_align: .Some(.Center),
+            ..text_style(p, FONT_BODY, ui.FACE_REGULAR, FONT_BODY * 1.45, p.ink_secondary)
+        })
         let g_empty = v.open_col("empty-state", ui.Box {
             w: .Fill,
             h: .Fixed { pt: ui.nonneg_f32(props.viewport_h * 0.56) },
+            pad: ui.Insets.xy(16.0, 0.0),
             gap: 14.0,
             align: .Center,
             justify: .Center,
         })
         brand_mark(mut v, "empty-mark", p, 44.0)
-        v.label_styled("Quiet shelf, ready for your books", page_title_st)
-        v.label_styled("Add a folder of CBZ, ZIP, or image chapters to start reading.", body_st)
+        v.text_box("empty-title", "Quiet shelf, ready for your books", .Fill, .Hug, empty_title_st)
+        v.text_box("empty-body", "Add a folder of CBZ, ZIP, or image chapters to start reading.", .Fill, .Hug, empty_body_st)
         primary_cta(mut v, "add-folder-cta", "Add Manga Folder", p, move on_add_folder)
         v.end(move g_empty)
         v.end(move g_scroll)
+        v.end(move g_root)
         return
     }
 
@@ -233,8 +306,6 @@ pub fn library_view<Msg>(
         let c_gap: f32 = if is_phone { 10.0 } else { GRID_GAP }
         let c_card_w = card_width_for_grid(avail_w, c_cols, c_gap)
         let max_continue = std.num.min<u64>(continue_items.len(), if is_phone { 3u64 } else { c_cols })
-        let vis_start = first_row * cols
-        let vis_end = std.num.min<u64>(end_row * cols, item_count)
         let g_cs = v.open_col("continue-section", ui.Box { w: .Fill, h: .Hug, gap: 12.0 })
         v.label_styled("Continue", section_title_st)
         let g_cont = if is_phone {
@@ -245,26 +316,19 @@ pub fn library_view<Msg>(
         loop (i: u64 = 0u64) {
             if i >= max_continue { break }
             let ci = continue_items[i]
-            // Enable shared-element morph on Continue cards when not duplicated in the visible grid window.
-            let in_visible_grid = false
-            loop (gi: u64 = vis_start) {
-                if gi >= vis_end { break }
-                if items[gi].id == ci.id {
-                    in_visible_grid = true
-                    break
-                }
-                continue(gi + 1u64)
-            }
-            let cp = ContinueCardProps {
-                series_id: ci.id,
-                title: ci.title.clone(),
-                meta_label: ci.meta_label.clone(),
-                progress: ci.progress,
-                cover_image: ci.cover_image,
-                width_pt: c_card_w,
-                enable_shared: !in_visible_grid,
-            }
-            continue_card(mut v, "cont-$i", p, cp, on_resume_series(ci.id))
+            continue_card_borrowed(
+                mut v,
+                "cont-$i",
+                p,
+                ci.id,
+                ci.title,
+                ci.meta_label,
+                ci.progress,
+                ci.cover_image,
+                c_card_w,
+                !ci.in_grid,
+                on_resume_series(ci.id),
+            )
             continue(i + 1u64)
         }
         v.end(move g_cont)
@@ -276,20 +340,51 @@ pub fn library_view<Msg>(
     let g_hdr = v.open_row("library-header", ui.Box {
         w: .Fill,
         h: .Hug,
-        gap: 12.0,
+        gap: if is_phone { 8.0 } else { 12.0 },
         align: .Center,
         justify: .SpaceBetween,
     })
-    let g_tg = v.open_row("title-group", ui.Box { w: .Hug, h: .Hug, gap: 10.0, align: .Baseline })
+    let g_tg = v.open_row("title-group", ui.Box { w: .Hug, h: .Hug, gap: if is_phone { 6.0 } else { 10.0 }, align: .Baseline })
     v.label_styled("Library", page_title_st)
     v.label_styled("${props.total_count}", count_st)
     v.end(move g_tg)
-    let g_ctrl = v.open_row("controls", ui.Box { w: .Hug, h: .Hug, gap: 8.0, align: .Center })
+    let ctrl_w: f32 = if is_phone { 112.0 } else { 132.0 }
+    let display_filter_labels: [str] = if !props.filter_label.is_empty() && props.filter_ix.is_none() {
+        [props.filter_label.clone()]
+    } else {
+        FILTER_LABELS
+    }
+    let display_filter_ix: Option<u64> = if props.filter_ix.is_none() && !props.filter_label.is_empty() {
+        .Some(0u64)
+    } else {
+        props.filter_ix
+    }
+    let g_ctrl = v.open_row("controls", ui.Box { w: .Hug, h: .Hug, gap: if is_phone { 6.0 } else { 8.0 }, align: .Center })
     if !props.filter_label.is_empty() {
-        v.button_box("filter-btn", props.filter_label, .Hug, .Fixed { pt: btn_h }, ghost_st, move on_cycle_filter)
+        themed_select_trigger(
+            mut v,
+            "filter-btn",
+            p,
+            display_filter_labels,
+            display_filter_ix,
+            props.open_menu is .Filter,
+            ctrl_w,
+            btn_h,
+            || on_toggle_menu(.Filter),
+        )
     }
     if !props.sort_label.is_empty() {
-        v.button_box("sort-btn", props.sort_label, .Hug, .Fixed { pt: btn_h }, ghost_st, move on_cycle_sort)
+        themed_select_trigger(
+            mut v,
+            "sort-btn",
+            p,
+            SORT_LABELS,
+            props.sort_ix,
+            props.open_menu is .Sort,
+            ctrl_w,
+            btn_h,
+            || on_toggle_menu(.Sort),
+        )
     }
     v.end(move g_ctrl)
     v.end(move g_hdr)
@@ -299,7 +394,7 @@ pub fn library_view<Msg>(
         let g_fe = v.open_col("filtered-empty", ui.Box {
             w: .Fill,
             h: .Fixed { pt: 180.0 },
-            gap: 8.0,
+            gap: 12.0,
             align: .Center,
             justify: .Center,
         })
@@ -309,6 +404,9 @@ pub fn library_view<Msg>(
             "No matches for \"${props.search_query}\""
         }
         v.label_styled(empty_msg, body_st)
+        if props.has_active_filter || !props.search_query.is_empty() {
+            v.button_box("clear-filters-btn", "Clear filters", .Hug, .Fixed { pt: btn_h }, ghost_st, move on_clear_filters)
+        }
         v.end(move g_fe)
     } else {
         let top_pad = if first_row > 0u64 { ui.nonneg_f32(first_row.to_f32() * row_h - gap) } else { 0.0 }
@@ -338,18 +436,20 @@ pub fn library_view<Msg>(
             loop (ix: u64 = row_start) {
                 if ix >= row_end { break }
                 let item = items[ix]
-                let cp = CoverCardProps {
-                    series_id: item.id,
-                    title: item.title.clone(),
-                    meta_label: item.meta_label.clone(),
-                    cover_image: item.cover_image,
-                    unread_count: item.unread_count,
-                    width_pt: card_w,
-                    enable_shared: true,
-                    is_selected: props.show_selection && ix == props.selected_idx,
-                    stagger_idx: ix - row_start + (r - first_row) * cols,
-                }
-                cover_card(mut v, "tile-${item.id}", p, cp, on_open_series(item.id))
+                cover_card_borrowed(
+                    mut v,
+                    "tile-${item.id}",
+                    p,
+                    item.id,
+                    item.title,
+                    item.meta_label,
+                    item.cover_image,
+                    item.unread_count,
+                    card_w,
+                    true,
+                    props.show_selection && ix == props.selected_idx,
+                    on_open_series(item.id),
+                )
                 continue(ix + 1u64)
             }
             v.end(move g_row)
@@ -362,4 +462,131 @@ pub fn library_view<Msg>(
     }
 
     v.end(move g_scroll)
+
+    // Hoisted Filter/Sort menus: bottom action sheets on `< 640pt` phones, anchored popovers on `>= 640pt`.
+    let content_w = shell_content_width(props.viewport_w, props.rail_collapsed)
+    let inner_h = ui.nonneg_f32(props.viewport_h - shell_content_top_inset(props.viewport_w, true) - shell_content_bottom_inset(props.viewport_w))
+    match props.open_menu {
+        .Filter => {
+            if is_phone {
+                themed_select_sheet(
+                    mut v,
+                    "lib-filter",
+                    p,
+                    "Filter Library",
+                    FILTER_LABELS,
+                    props.filter_ix,
+                    || on_toggle_menu(.Filter),
+                    |ix| {
+                        let f: SeriesFilter = match ix {
+                            1u64 => .Unread,
+                            2u64 => .Reading,
+                            3u64 => .Completed,
+                            4u64 => .OnHold,
+                            _ => .All,
+                        }
+                        on_select_filter(f)
+                    },
+                )
+            } else {
+                let pop_w: f32 = if props.menu_anchor_w > 0.0 { props.menu_anchor_w } else { ctrl_w }
+                let has_anchor = props.menu_anchor_top >= 0.0 && props.menu_anchor_left >= 0.0
+                let est_h: f32 = FILTER_LABELS.len().to_f32() * (btn_h + 2.0) + 12.0
+                let raw_top = if has_anchor { props.menu_anchor_top } else { 48.0 }
+                let max_top = ui.nonneg_f32(inner_h - est_h - 8.0)
+                let top_pt = if raw_top > max_top { max_top } else { raw_top }
+                let max_left = ui.nonneg_f32(content_w - pop_w)
+                let side_pt = if has_anchor {
+                    if props.menu_anchor_left > max_left { max_left } else { props.menu_anchor_left }
+                } else {
+                    ctrl_w + 8.0
+                }
+                themed_select_popover(
+                    mut v,
+                    "lib-filter",
+                    p,
+                    FILTER_LABELS,
+                    props.filter_ix,
+                    pop_w,
+                    btn_h,
+                    top_pt,
+                    side_pt,
+                    has_anchor,
+                    || on_toggle_menu(.Filter),
+                    |ix| {
+                        let f: SeriesFilter = match ix {
+                            1u64 => .Unread,
+                            2u64 => .Reading,
+                            3u64 => .Completed,
+                            4u64 => .OnHold,
+                            _ => .All,
+                        }
+                        on_select_filter(f)
+                    },
+                )
+            }
+        }
+        .Sort => {
+            if is_phone {
+                themed_select_sheet(
+                    mut v,
+                    "lib-sort",
+                    p,
+                    "Sort Library",
+                    SORT_LABELS,
+                    props.sort_ix,
+                    || on_toggle_menu(.Sort),
+                    |ix| {
+                        let st: SeriesSort = match ix {
+                            1u64 => .RecentlyRead,
+                            2u64 => .RecentlyAdded,
+                            3u64 => .UnreadFirst,
+                            4u64 => .TitleDesc,
+                            _ => .TitleAsc,
+                        }
+                        on_select_sort(st)
+                    },
+                )
+            } else {
+                let pop_w: f32 = if props.menu_anchor_w > 0.0 { props.menu_anchor_w } else { ctrl_w }
+                let has_anchor = props.menu_anchor_top >= 0.0 && props.menu_anchor_left >= 0.0
+                let est_h: f32 = SORT_LABELS.len().to_f32() * (btn_h + 2.0) + 12.0
+                let raw_top = if has_anchor { props.menu_anchor_top } else { 48.0 }
+                let max_top = ui.nonneg_f32(inner_h - est_h - 8.0)
+                let top_pt = if raw_top > max_top { max_top } else { raw_top }
+                let max_left = ui.nonneg_f32(content_w - pop_w)
+                let side_pt = if has_anchor {
+                    if props.menu_anchor_left > max_left { max_left } else { props.menu_anchor_left }
+                } else {
+                    0.0
+                }
+                themed_select_popover(
+                    mut v,
+                    "lib-sort",
+                    p,
+                    SORT_LABELS,
+                    props.sort_ix,
+                    pop_w,
+                    btn_h,
+                    top_pt,
+                    side_pt,
+                    has_anchor,
+                    || on_toggle_menu(.Sort),
+                    |ix| {
+                        let st: SeriesSort = match ix {
+                            1u64 => .RecentlyRead,
+                            2u64 => .RecentlyAdded,
+                            3u64 => .UnreadFirst,
+                            4u64 => .TitleDesc,
+                            _ => .TitleAsc,
+                        }
+                        on_select_sort(st)
+                    },
+                )
+            }
+        }
+        .None => (),
+    }
+
+    v.end(move g_root)
 }

@@ -18,17 +18,23 @@ pub struct ContinueCardProps {
     pub enable_shared: bool = false
 }
 
-/// Renders a compact horizontal Continue Reading card (no glass box wrapper, zero idle animation).
-pub fn continue_card<Msg>(
+/// Zero-copy Continue Reading card renderer borrowing `title` and `meta_label` directly.
+pub fn continue_card_borrowed<Msg>(
     mut v: ui.View<Msg>,
     key: str,
     p: ThemePalette,
-    props: ContinueCardProps,
+    series_id: i64,
+    title: str,
+    meta_label: str,
+    progress: f32,
+    cover_image: ui.ImageId,
+    width_pt: f32,
+    enable_shared: bool,
     move on_resume: Msg,
 ) {
     let thumb_w: f32 = 56.0
     let thumb_h = cover_height_for_width(thumb_w)
-    let card_w = if props.width_pt > thumb_w + 64.0 { props.width_pt } else { 280.0 }
+    let card_w = if width_pt > thumb_w + 64.0 { width_pt } else { 280.0 }
     let gap_x: f32 = 14.0
     let pad_pt: f32 = 6.0
     let text_w = card_w - thumb_w - gap_x - (pad_pt * 2.0)
@@ -63,17 +69,18 @@ pub fn continue_card<Msg>(
         align: .Center,
         style: card_st,
     }) { mut v =>
+        v.describe_click_label(title)
         v.on_click(move on_resume)
         v.stack("thumb", ui.Box {
             w: .Fixed { pt: thumb_w },
             h: .Fixed { pt: thumb_h },
             style: thumb_st,
         }) { mut v =>
-            if props.enable_shared {
-                v.shared(series_cover_shared_key(props.series_id))
+            if enable_shared {
+                v.shared(series_cover_shared_key(series_id))
             }
-            if !props.cover_image.is_none() {
-                v.image_styled("art", ui.Size { w: thumb_w, h: thumb_h }, props.cover_image, thumb_img_st)
+            if !cover_image.is_none() {
+                v.image_styled("art", ui.Size { w: thumb_w, h: thumb_h }, cover_image, thumb_img_st)
             } else {
                 v.rect("placeholder", ui.Box { w: .Fixed { pt: thumb_w }, h: .Fixed { pt: thumb_h }, style: placeholder_st })
             }
@@ -87,13 +94,36 @@ pub fn continue_card<Msg>(
         }) { mut v =>
             v.text_box(
                 "title",
-                props.title,
+                title,
                 ui.Sizing.Fixed { pt: text_w },
                 ui.Sizing.Fixed { pt: title_box_h },
                 title_st,
             )
-            progress_bar(mut v, "bar", p, props.progress, text_w, 3.0)
-            v.text("meta", props.meta_label, meta_st)
+            progress_bar(mut v, "bar", p, progress, text_w, 3.0)
+            v.text("meta", meta_label, meta_st)
         }
     }
+}
+
+/// Renders a compact horizontal Continue Reading card (no glass box wrapper, zero idle animation).
+pub fn continue_card<Msg>(
+    mut v: ui.View<Msg>,
+    key: str,
+    p: ThemePalette,
+    props: ContinueCardProps,
+    move on_resume: Msg,
+) {
+    continue_card_borrowed(
+        mut v,
+        key,
+        p,
+        props.series_id,
+        props.title,
+        props.meta_label,
+        props.progress,
+        props.cover_image,
+        props.width_pt,
+        props.enable_shared,
+        move on_resume,
+    )
 }

@@ -14,8 +14,12 @@ pub enum AppMsg {
     Back
     CycleFilter
     CycleSort
+    LibraryToggleMenu { menu: LibraryMenu }
+    LibrarySelectFilter { filter: SeriesFilter }
+    LibrarySelectSort { sort: SeriesSort }
+    LibraryClearFilters
     Rescan
-    // Folder picker modal
+    // Native OS folder picker first (Finder/Explorer), Linux XDG portal, then built-in browser fallback
     OpenFolderPicker
     CloseFolderPicker
     FolderPickerParent
@@ -55,18 +59,17 @@ pub enum AppMsg {
     KeyInput { key: str, ctrl: bool, shift: bool }
     // Settings view
     SettingsSelectTab { tab: SettingsTab }
-    SettingsToggleThemeMenu
-    SettingsToggleMotionMenu
+    SettingsToggleMenu { menu: SettingsMenu }
     SettingsSelectTheme { key: str }
     SettingsReloadThemes
+    SettingsOpenThemesFolder
     SettingsToggleAdaptive
-    SettingsSelectMotion { setting: MotionSetting }
     SettingsCopyToml
-    SettingsToggleDefaultMode
+    SettingsSelectReadMode { mode: ReadMode }
     SettingsToggleDefaultRtl
     SettingsToggleCoverOffset
-    SettingsCycleFit
-    SettingsCyclePrefetch
+    SettingsSelectFit { fit: FitMode }
+    SettingsSelectPrefetch { ahead: u64 }
     SettingsToggleAutoHide
     SettingsToggleAutoScan
     SettingsToggleGroupFolders
@@ -81,4 +84,6 @@ pub enum AppMsg {
     // Global keyboard shortcut trigger & toast
     ToggleHelp
     DismissToast
+    DismissScanWarnings
+    DismissThemeWarnings
 }

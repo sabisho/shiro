@@ -310,13 +310,13 @@ pub fn brand_mark_style(p: ThemePalette) -> ui.Style {
     }
 }
 
-/// Applies a fade+slide view entrance using official `motion.GLIDE.enter` (zero custom springs).
+/// Applies a fade-only view entrance using official `motion.GLIDE.enter` (zero `enter_dy` text jitter).
 @budget(max_heap_allocs: 0)
 pub fn view_enter_style(base: ui.Style) -> ui.Style {
     ui.Style {
         fade_enter: true,
         fade_exit: true,
-        enter_dy: 8.0,
+        enter_dy: 0.0,
         transition: .Curve(motion.GLIDE.enter),
         ..base
     }

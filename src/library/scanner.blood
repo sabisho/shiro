@@ -437,9 +437,37 @@ pub fn scan_folder_with_options(
     now_ms: i64,
     opts: ScanOptions,
 ) -> ScanReport needs { std.sys.Fs } fails { bsqlite.Error } {
+    let never = std.sync.Shared.new_atomic<bool>(false)
+    let report = scan_folder_with_options_cancel(mut ldb, folder_id, folder_path, now_ms, opts, never) catch {
+        e => {
+            std.sync.Shared.release_atomic(move never)
+            fail e
+        }
+    }
+    std.sync.Shared.release_atomic(move never)
+    report
+}
+
+fn scan_is_cancelled(cancel: std.sync.Shared<std.sync.Atomic<bool>>) -> bool {
+    std.sync.Shared.with(cancel) { a => a.load(.Acquire) }
+}
+
+/// Incrementally scans a library folder with cooperative atomic cancellation so closing the app
+/// aborts promptly instead of waiting for every CBZ archive in the folder.
+pub fn scan_folder_with_options_cancel(
+    mut ldb: LibraryDb,
+    folder_id: i64,
+    folder_path: str,
+    now_ms: i64,
+    opts: ScanOptions,
+    cancel: std.sync.Shared<std.sync.Atomic<bool>>,
+) -> ScanReport needs { std.sys.Fs } fails { bsqlite.Error } {
     let report = ScanReport {
         stats: ScanStats.zero(),
         warnings: [],
+    }
+    if scan_is_cancelled(cancel) {
+        return report
     }
     let top_entries = std.sys.Fs.list(folder_path) catch { _ => {
         report.stats.errors += 1
@@ -461,6 +489,10 @@ pub fn scan_folder_with_options(
     let pending_tags: Map<i64, Vec<str>> = Map.new()
 
     for ent in top_entries {
+        if scan_is_cancelled(cancel) {
+            ldb.rollback_tx()
+            return report
+        }
         if ent.hidden || ent.name.starts_with(".") { continue }
         let full = std.path.join(folder_path, ent.name)
         if ent.kind == .Dir {
@@ -483,6 +515,10 @@ pub fn scan_folder_with_options(
             } else {
                 // Grouped series folder containing chapter subdirs and/or CBZ archives.
                 for child in sub {
+                    if scan_is_cancelled(cancel) {
+                        ldb.rollback_tx()
+                        return report
+                    }
                     if child.hidden || child.name.starts_with(".") { continue }
                     let child_full = std.path.join(full, child.name)
                     if child.kind == .Dir {

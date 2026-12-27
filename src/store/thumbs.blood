@@ -56,17 +56,37 @@ pub fn save_thumb_bytes(cache_dir: str, source_path: str, mtime: i64, size_bytes
     p
 }
 
-/// Encodes a `DecodedImage` as compact WebP and writes it to the disk thumbnail cache.
-/// Note: `pkg/image.webp_encode` borrows an owning `image.Image`; prefer
-/// `save_thumb_image_owned` when transferring ownership to avoid copying the RGBA buffer.
-pub fn save_thumb_image(cache_dir: str, source_path: str, mtime: i64, size_bytes: i64, img: view DecodedImage) -> str needs { std.sys.Fs } fails { std.sys.IoError, MediaError } {
+/// Saves raw encoded thumbnail bytes atomically and returns `(path, signed_byte_delta)`
+/// so callers can maintain an exact running cache byte count even across overwrites.
+pub fn save_thumb_bytes_delta(cache_dir: str, source_path: str, mtime: i64, size_bytes: i64, bytes: [u8]) -> (str, i64) needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.make_dir_all(cache_dir)?
+    let p = thumb_path(cache_dir, source_path, mtime, size_bytes)
+    let prev_bytes: i64 = match (try std.sys.Fs.stat(p)) {
+        .Ok(st) => st.len.to_i64(),
+        .Err(_) => 0i64,
+    }
+    std.sys.Fs.write_atomic(p, bytes)?
+    let delta = bytes.len().to_i64() - prev_bytes
+    (p, delta)
+}
+
+/// Encodes a `DecodedImage` as compact WebP, writes it atomically, and returns `(path, signed_byte_delta)`.
+pub fn save_thumb_image_delta(cache_dir: str, source_path: str, mtime: i64, size_bytes: i64, img: view DecodedImage) -> (str, i64) needs { std.sys.Fs } fails { std.sys.IoError, MediaError } {
     let tmp_img = image.Image {
         w: img.w,
         h: img.h,
         pixels: img.rgba.clone(),
     }
     let encoded = image.webp_encode(tmp_img) catch { _ => fail .Malformed }
-    save_thumb_bytes(cache_dir, source_path, mtime, size_bytes, encoded.view_of())?
+    save_thumb_bytes_delta(cache_dir, source_path, mtime, size_bytes, encoded.view_of())?
+}
+
+/// Encodes a `DecodedImage` as compact WebP and writes it to the disk thumbnail cache.
+/// Note: `pkg/image.webp_encode` borrows an owning `image.Image`; prefer
+/// `save_thumb_image_owned` when transferring ownership to avoid copying the RGBA buffer.
+pub fn save_thumb_image(cache_dir: str, source_path: str, mtime: i64, size_bytes: i64, img: view DecodedImage) -> str needs { std.sys.Fs } fails { std.sys.IoError, MediaError } {
+    let (p, _delta) = save_thumb_image_delta(cache_dir, source_path, mtime, size_bytes, img)?
+    p
 }
 
 /// Encodes an owned `DecodedImage` as compact WebP without cloning its RGBA pixel buffer

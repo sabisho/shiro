@@ -29,9 +29,6 @@ pub fn continue_view<Msg>(
     let body_st = v.style(text_style(p, FONT_BODY, ui.FACE_REGULAR, FONT_BODY * 1.45, p.ink_secondary))
     let scroll_st = v.style(ui.Style {
         overscroll: .Stretch,
-        fade_enter: true,
-        enter_dy: 8.0,
-        transition: .Curve(motion.GLIDE.enter),
     })
 
     let g_scroll = v.open_scroll("continue-scroll", ui.Box {
@@ -48,15 +45,24 @@ pub fn continue_view<Msg>(
     v.end(move g_hdr)
 
     if items.is_empty() {
-        let g_empty = v.open_col("continue-empty", ui.Box {
+        let empty_title_st = v.style(ui.Style {
+        text_align: .Some(.Center),
+        ..text_style(p, if is_phone { FONT_DISPLAY_MOBILE } else { FONT_PAGE_TITLE }, ui.FACE_BOLD, (if is_phone { FONT_DISPLAY_MOBILE } else { FONT_PAGE_TITLE }) * 1.35, p.ink_primary)
+    })
+    let empty_body_st = v.style(ui.Style {
+        text_align: .Some(.Center),
+        ..text_style(p, FONT_BODY, ui.FACE_REGULAR, FONT_BODY * 1.45, p.ink_secondary)
+    })
+    let g_empty = v.open_col("continue-empty", ui.Box {
             w: .Fill,
             h: .Fixed { pt: 220.0 },
+            pad: ui.Insets.xy(16.0, 0.0),
             gap: 12.0,
             align: .Center,
             justify: .Center,
         })
-        v.label_styled("Nothing in progress right now", page_title_st)
-        v.label_styled("Open any series from your library to pick up where you left off.", body_st)
+        v.text_box("empty-title", "Nothing in progress right now", .Fill, .Hug, empty_title_st)
+        v.text_box("empty-body", "Open any series from your library to pick up where you left off.", .Fill, .Hug, empty_body_st)
         primary_cta(mut v, "browse-lib-cta", "Browse Library", p, move on_browse_library)
         v.end(move g_empty)
     } else {
@@ -75,16 +81,19 @@ pub fn continue_view<Msg>(
             loop (i: u64 = start) {
                 if i >= end { break }
                 let ci = items[i]
-                let cp = ContinueCardProps {
-                    series_id: ci.id,
-                    title: ci.title.clone(),
-                    meta_label: ci.meta_label.clone(),
-                    progress: ci.progress,
-                    cover_image: ci.cover_image,
-                    width_pt: card_w,
-                    enable_shared: true,
-                }
-                continue_card(mut v, "citem-${ci.id}", p, cp, on_resume_series(ci.id))
+                continue_card_borrowed(
+                    mut v,
+                    "citem-${ci.id}",
+                    p,
+                    ci.id,
+                    ci.title,
+                    ci.meta_label,
+                    ci.progress,
+                    ci.cover_image,
+                    card_w,
+                    true,
+                    on_resume_series(ci.id),
+                )
                 continue(i + 1u64)
             }
             v.end(move g_row)

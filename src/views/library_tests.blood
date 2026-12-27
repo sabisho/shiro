@@ -3,12 +3,17 @@ namespace shiro
 @derive(Copy, Eq)
 priv enum LibraryTestMsg {
     AddFolder
-    CycleFilter
-    CycleSort
+    ToggleMenu { menu: LibraryMenu }
+    SelectFilter { filter: SeriesFilter }
+    SelectSort { sort: SeriesSort }
+    ClearFilters
     OpenSeries { id: i64 }
     ResumeSeries { id: i64 }
 }
 
+priv fn lib_toggle_menu(menu: LibraryMenu) -> LibraryTestMsg { .ToggleMenu { menu } }
+priv fn lib_select_filter(filter: SeriesFilter) -> LibraryTestMsg { .SelectFilter { filter } }
+priv fn lib_select_sort(sort: SeriesSort) -> LibraryTestMsg { .SelectSort { sort } }
 priv fn lib_open(id: i64) -> LibraryTestMsg { .OpenSeries { id } }
 priv fn lib_resume(id: i64) -> LibraryTestMsg { .ResumeSeries { id } }
 
@@ -70,7 +75,7 @@ test "library_view virtualizes 1500 series to visible window plus overscan" {
         viewport_h: 900.0,
         has_folders: true,
     }
-    library_view(mut scene.draft, p, props, items, [], [], .AddFolder, .CycleFilter, .CycleSort, lib_open, lib_resume)
+    library_view(mut scene.draft, p, props, items, [], [], .AddFolder, lib_toggle_menu, lib_select_filter, lib_select_sort, .ClearFilters, lib_open, lib_resume, .ClearFilters)
     let nodes = scene.draft.node_count()
     // 1500 full cards would emit > 7500 nodes; virtualized window stays tiny (< 600).
     assert nodes > 20u64
@@ -92,7 +97,7 @@ test "library_view renders quiet empty state when no folders configured" {
         viewport_h: 800.0,
         has_folders: false,
     }
-    library_view(mut scene.draft, p, props, [], [], ["Skipped 1 unreadable archive."], .AddFolder, .CycleFilter, .CycleSort, lib_open, lib_resume)
+    library_view(mut scene.draft, p, props, [], [], ["Skipped 1 unreadable archive."], .AddFolder, lib_toggle_menu, lib_select_filter, lib_select_sort, .ClearFilters, lib_open, lib_resume, .ClearFilters)
     assert scene.draft.node_count() > 5u64
     let _ = sh.is_open()
 }
@@ -127,7 +132,7 @@ test "library_view renders Continue strip on Phone vertical stack" {
         viewport_h: 844.0,
         has_folders: true,
     }
-    library_view(mut scene.draft, p, props, [], cont, [], .AddFolder, .CycleFilter, .CycleSort, lib_open, lib_resume)
+    library_view(mut scene.draft, p, props, [], cont, [], .AddFolder, lib_toggle_menu, lib_select_filter, lib_select_sort, .ClearFilters, lib_open, lib_resume, .ClearFilters)
     assert scene.draft.node_count() > 12u64
     let _ = sh.is_open()
 }

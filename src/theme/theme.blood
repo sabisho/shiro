@@ -202,22 +202,22 @@ pub fn ThemePalette.glass_rim_spec(p: ThemePalette) -> ui.GlassRim {
     if p.is_light {
         ui.GlassRim {
             width: 1.0,
-            glow_spread: 6.0,
-            glow: 0.08,
+            glow_spread: 8.0,
+            glow: 0.11,
             prism: 0.0,
-            sheen: 0.72,
-            corner: 0.55,
-            wash: 0.06,
+            sheen: 0.80,
+            corner: 0.62,
+            wash: 0.08,
         }
     } else {
         ui.GlassRim {
             width: 1.0,
-            glow_spread: 6.0,
-            glow: 0.05,
+            glow_spread: 8.0,
+            glow: 0.09,
             prism: 0.0,
-            sheen: 0.55,
-            corner: 0.42,
-            wash: 0.04,
+            sheen: 0.68,
+            corner: 0.52,
+            wash: 0.06,
         }
     }
 }
@@ -226,14 +226,23 @@ pub fn ThemePalette.glass_rim_spec(p: ThemePalette) -> ui.GlassRim {
 /// Callers needing a blocking modal scrim must override `blocks_input: true`.
 @budget(max_heap_allocs: 0)
 pub fn ThemePalette.glass_surface(p: ThemePalette, radius: f32) -> ui.Style {
-    ui.Style {
-        bg: .Some(p.glass_fill_top),
-        gradient: .Some(ui.Gradient {
+    // On Linux WGSL (no intra-window backdrop blur — UPSTREAM_TODOS.md UT-3),
+    // anchor every floating surface on opaque `glass_fallback` so text beneath never bleeds through.
+    let is_linux = std.os.target_os() == 0u8
+    let bg_fill = if is_linux { ui.Color.with_alpha(p.glass_fallback, 1.0) } else { p.glass_fill_top }
+    let bg_grad: Option<ui.Gradient> = if is_linux {
+        .None
+    } else {
+        .Some(ui.Gradient {
             from: p.glass_fill_top,
             to: p.glass_fill_bottom,
             vertical: true,
             rim_alpha: 0.0,
-        }),
+        })
+    }
+    ui.Style {
+        bg: .Some(bg_fill),
+        gradient: bg_grad,
         border: .Some(p.glass_rim),
         border_w: 1.0,
         radius,
@@ -253,14 +262,21 @@ pub fn ThemePalette.glass_surface(p: ThemePalette, radius: f32) -> ui.Style {
 /// Floating smoked-glass capsule pill style (`overlay: true, blocks_input: false`).
 @budget(max_heap_allocs: 0)
 pub fn ThemePalette.glass_pill(p: ThemePalette) -> ui.Style {
-    ui.Style {
-        bg: .Some(p.glass_fill_top),
-        gradient: .Some(ui.Gradient {
+    let is_linux = std.os.target_os() == 0u8
+    let bg_fill = if is_linux { ui.Color.with_alpha(p.glass_fallback, 1.0) } else { p.glass_fill_top }
+    let bg_grad: Option<ui.Gradient> = if is_linux {
+        .None
+    } else {
+        .Some(ui.Gradient {
             from: p.glass_fill_top,
             to: p.glass_fill_bottom,
             vertical: true,
             rim_alpha: 0.0,
-        }),
+        })
+    }
+    ui.Style {
+        bg: .Some(bg_fill),
+        gradient: bg_grad,
         border: .Some(p.glass_rim),
         border_w: 1.0,
         radius: RADIUS_PILL,

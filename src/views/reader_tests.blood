@@ -118,6 +118,9 @@ test "reader_view renders desktop spread RTL, phone 320pt split truncation, and 
     let laid_m = ui.engine.Laid.new(64u64)
     ui.engine.place(scene_m.draft.decl, 320.0, 640.0, text, mut laid_m)
     assert laid_m.target.len() > 8u64
+    let ctrl_id = ui.key("reader-root").child("hud-layer").child("hud-top").child("hud-controls-pill")
+    assert scene_m.draft.decl.find(ctrl_id.child("spread-toggle")).is_none()
+    assert scene_m.draft.decl.find(ctrl_id.child("webtoon-toggle")).is_some()
 
     // Hidden HUD emits zero floating pills
     let scene_h = ui.Scene.new<ReaderTestMsg>(1280.0, 720.0)

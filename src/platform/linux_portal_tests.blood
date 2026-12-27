@@ -1,0 +1,21 @@
+namespace shiro
+
+test "url_decode_path decodes percent-encoded spaces and CJK UTF-8 bytes" {
+    assert url_decode_path("/home/user/My%20Manga") == "/home/user/My Manga"
+    assert url_decode_path("/tmp/%E3%83%99%E3%83%AB%E3%82%BB%E3%83%AB%E3%82%AF") == "/tmp/ベルセルク"
+    assert url_decode_path("/plain/path%ZZ") == "/plain/path%ZZ"
+}
+
+test "parse_portal_response handles success, cancel, error, and fallback paths" {
+    let ok_line = "/org/freedesktop/portal/desktop/request/1_42/shiro_1: org.freedesktop.portal.Request.Response (uint32 0, {'uris': <['file:///home/reader/My%20Manga']>})"
+    assert parse_portal_response(ok_line) == .Selected { path: "/home/reader/My Manga" }
+
+    let cancel_line = "/org/freedesktop/portal/desktop/request/1_42/shiro_2: org.freedesktop.portal.Request.Response (uint32 1, @a{sv} {})"
+    assert parse_portal_response(cancel_line) == .Cancelled
+
+    let err_line = "/org/freedesktop/portal/desktop/request/1_42/shiro_3: org.freedesktop.portal.Request.Response (uint32 2, @a{sv} {})"
+    assert parse_portal_response(err_line) is .Failed { .. }
+
+    assert parse_portal_response("/home/reader/Manga\n") == .Selected { path: "/home/reader/Manga" }
+    assert parse_portal_response("") == .Cancelled
+}

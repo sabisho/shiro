@@ -210,6 +210,63 @@ pub fn read_mode_to_key(m: ReadMode) -> str {
     }
 }
 
+/// Monotonic deadline duration (ms) before Reader HUD auto-hides while idle.
+pub const HUD_AUTOHIDE_MS: u64 = 3500u64
+
+/// Monotonic deadline duration (ms) before debounced reader progress flushes to SQLite.
+pub const PROGRESS_FLUSH_MS: u64 = 1000u64
+
+/// Current monotonic timestamp in milliseconds.
+pub fn mono_now_ms() -> u64 needs { std.sys.Clock } {
+    std.sys.Clock.now() / 1_000_000u64
+}
+
+/// Returns milliseconds remaining until `deadline_ms` (`0` when due or unset).
+@budget(max_heap_allocs: 0)
+pub fn deadline_remaining_ms(now_ms: u64, deadline_ms: u64) -> u64 {
+    if deadline_ms == 0u64 || now_ms >= deadline_ms {
+        0u64
+    } else {
+        deadline_ms - now_ms
+    }
+}
+
+/// Computes the next event-loop poll wait (ms) from active work and monotonic deadlines.
+@budget(max_heap_allocs: 0)
+pub fn next_loop_wait_ms(
+    now_ms: u64,
+    has_active_work: bool,
+    hud_hide_at_ms: u64,
+    progress_flush_at_ms: u64,
+    active_poll_ms: u64,
+    idle_poll_ms: u64,
+) -> u64 {
+    if has_active_work {
+        return active_poll_ms
+    }
+    let wait = idle_poll_ms
+    if hud_hide_at_ms > 0u64 {
+        let rem = deadline_remaining_ms(now_ms, hud_hide_at_ms)
+        if rem < wait { wait = rem }
+    }
+    if progress_flush_at_ms > 0u64 {
+        let rem = deadline_remaining_ms(now_ms, progress_flush_at_ms)
+        if rem < wait { wait = rem }
+    }
+    if wait == 0u64 { 1u64 } else { wait }
+}
+
+/// Safely applies a signed byte delta to an unsigned running cache byte counter.
+@budget(max_heap_allocs: 0)
+pub fn apply_byte_delta(cur: u64, delta: i64) -> u64 {
+    if delta >= 0i64 {
+        cur.saturating_add(delta.to_u64())
+    } else {
+        let mag = (0i64 - delta).to_u64()
+        if mag >= cur { 0u64 } else { cur - mag }
+    }
+}
+
 /// Parses `ReadMode` from SQLite settings persistence.
 @budget(max_heap_allocs: 0)
 pub fn read_mode_from_key(k: str) -> ReadMode {
@@ -219,30 +276,5 @@ pub fn read_mode_from_key(k: str) -> ReadMode {
         .Webtoon
     } else {
         .Single
-    }
-}
-
-/// Serializes `MotionSetting` for SQLite settings persistence.
-@budget(max_heap_allocs: 0)
-pub fn motion_to_key(m: MotionSetting) -> str {
-    match m {
-        .System => "system",
-        .Full => "full",
-        .Reduced => "reduced",
-        .Instant => "instant",
-    }
-}
-
-/// Parses `MotionSetting` from SQLite settings persistence.
-@budget(max_heap_allocs: 0)
-pub fn motion_from_key(k: str) -> MotionSetting {
-    if k == "full" {
-        .Full
-    } else if k == "reduced" {
-        .Reduced
-    } else if k == "instant" {
-        .Instant
-    } else {
-        .System
     }
 }

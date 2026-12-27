@@ -74,14 +74,15 @@ pub fn switcher_width(viewport_w: f32) -> f32 {
     if avail < 560.0 { avail } else { 560.0 }
 }
 
-/// Renders the `Ctrl+K` Quick Switcher modal overlay (borrows `items` directly — zero per-frame clones).
-/// Emits zero nodes when `props.open == false`.
-pub fn switcher_modal<Msg>(
+/// Renders the `Ctrl+K` Quick Switcher modal overlay using pre-ranked `results`
+/// (zero per-frame title cloning or fuzzy re-ranking while idle or stepping selection).
+pub fn switcher_modal_ranked<Msg>(
     mut v: ui.View<Msg>,
     key: str,
     p: ThemePalette,
     props: SwitcherProps,
     items: [SwitcherItem],
+    results: [SwitcherResult],
     on_close: || -> Msg from {},
     move on_move_up: Msg,
     move on_move_down: Msg,
@@ -97,7 +98,6 @@ pub fn switcher_modal<Msg>(
     let inner_w = ui.nonneg_f32(modal_w - modal_pad * 2.0)
     let row_h: f32 = if is_phone { TOUCH_MIN } else { 42.0 }
 
-    let results = rank_switcher_items(items, props.query, SWITCHER_MAX_RESULTS)
     let result_count = results.len()
     let clamped_sel = if result_count == 0u64 {
         0u64
@@ -135,14 +135,31 @@ pub fn switcher_modal<Msg>(
     let ghost_st = v.style(ghost_btn_style(p))
     let rule_st = v.style(hairline_divider_style(p))
     let top_pad: f32 = if is_phone { 48.0 } else { 96.0 }
+    let header_title_st = v.style(text_style(p, FONT_SECTION_TITLE, ui.FACE_SEMIBOLD, FONT_SECTION_TITLE * 1.2, p.ink_primary))
 
-    let (g_scrim, g_dlg) = open_modal_shell(mut v, key, p, modal_w, modal_pad, top_pad, false, on_close)
+    let (g_scrim, g_anchor, g_dlg) = open_modal_shell(mut v, key, p, modal_w, modal_pad, top_pad, false, on_close)
     v.key(.Up, ui.Mods {}, move on_move_up)
     v.key(.Down, ui.Mods {}, move on_move_down)
     if result_count > 0u64 {
         let sel_id = items[results[clamped_sel].item_index].id
         v.key(.Enter, ui.Mods {}, on_select_id(sel_id))
     }
+
+    // Modal header naming Command Palette clearly (matches Ctrl+K mental model)
+    let g_hdr = v.open_row("palette-header", ui.Box {
+        w: .Fixed { pt: inner_w },
+        h: .Hug,
+        gap: 10.0,
+        align: .Center,
+        justify: .SpaceBetween,
+    })
+    v.label_styled("Command Palette", header_title_st)
+    if is_phone {
+        v.button_box("close-btn", "Close", .Hug, .Fixed { pt: TOUCH_MIN }, ghost_st, on_close())
+    } else {
+        keycap_chip(mut v, "esc-hint", "Esc", p)
+    }
+    v.end(move g_hdr)
 
     // Search input row
     let g_sr = v.open_row("search-row", ui.Box {
@@ -157,12 +174,7 @@ pub fn switcher_modal<Msg>(
         h: .Fixed { pt: field_h },
         style: field_st,
     }
-    v.field("query", "Search library", props.query, spec, on_query_change)
-    if is_phone {
-        v.button_box("close-btn", "Close", .Hug, .Fixed { pt: TOUCH_MIN }, ghost_st, on_close())
-    } else {
-        keycap_chip(mut v, "esc-hint", "Esc", p)
-    }
+    v.field("query", "Search commands, series, collections…", props.query, spec, on_query_change)
     v.end(move g_sr)
 
     v.rect("top-rule", ui.Box { w: .Fixed { pt: inner_w }, h: .Fixed { pt: 1.0 }, style: rule_st })
@@ -170,9 +182,9 @@ pub fn switcher_modal<Msg>(
     // Flat hairline result rows (never nested glass, strictly <= 10 results)
     if result_count == 0u64 {
         let msg = if items.is_empty() {
-            "Your library is empty"
+            "No commands or items available"
         } else {
-            "No matching series"
+            "No matching commands or series"
         }
         let g_empty = v.open_row("empty", ui.Box {
             w: .Fixed { pt: inner_w },
@@ -228,6 +240,26 @@ pub fn switcher_modal<Msg>(
         v.end(move g_res)
     }
 
-    v.end(move g_dlg)
-    v.end(move g_scrim)
+    close_modal_shell(mut v, move g_scrim, move g_anchor, move g_dlg)
+}
+
+/// Renders the `Ctrl+K` Quick Switcher modal overlay (borrows `items` directly).
+/// Emits zero nodes when `props.open == false`.
+pub fn switcher_modal<Msg>(
+    mut v: ui.View<Msg>,
+    key: str,
+    p: ThemePalette,
+    props: SwitcherProps,
+    items: [SwitcherItem],
+    on_close: || -> Msg from {},
+    move on_move_up: Msg,
+    move on_move_down: Msg,
+    on_query_change: |move str| -> Msg,
+    on_select_id: |i64| -> Msg,
+) {
+    if !props.open {
+        return
+    }
+    let results = rank_switcher_items(items, props.query, SWITCHER_MAX_RESULTS)
+    switcher_modal_ranked(mut v, key, p, props, items, results, on_close, move on_move_up, move on_move_down, on_query_change, on_select_id)
 }

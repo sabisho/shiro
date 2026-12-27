@@ -76,6 +76,6 @@ A strictly local, offline-first, zero-network native manga reader built end-to-e
 ## Accessibility & Inclusion
 
 - Full keyboard-only navigation across the library, quick switcher, settings, and reader.
-- Reduced-motion support (`ui.Window` preference: `.Full`, `.Reduced`, `.Instant`).
+- Native Blood motion tokens (`ui.motion.*`) running smoothly at `ui.MotionPref.Full` with zero `enter_dy` text jitter (no separate Motion picker in v1 Settings; see `DESIGN.md`).
 - HiDPI / sharp text and image scaling across desktop displays.
 - First-class Unicode and CJK script handling for Japanese, Korean, and Chinese titles and filenames.

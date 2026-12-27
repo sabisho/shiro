@@ -7,6 +7,7 @@ Workspace {
         "pkg/motion",
         "pkg/ui",
         "pkg/ui/authority",
+        "pkg/ui/desktop",
         "pkg/ui/doc",
         "pkg/ui/handoff",
         "pkg/ui/render_plan",
