@@ -63,26 +63,10 @@ pub fn cover_card_borrowed<Msg>(
     }
     let title_st = v.style(text_style(p, FONT_CARD_TITLE, ui.FACE_SEMIBOLD, title_lh, p.ink_primary))
     let meta_st = v.style(tabular_text_style(p, FONT_META, ui.FACE_MEDIUM, FONT_META * 1.25, p.ink_muted))
-    let placeholder_st = v.style(ui.Style {
-        bg: .Some(p.bg_bottom),
-        gradient: .Some(ui.Gradient {
-            from: p.bg_bottom,
-            to: p.bg_top,
-            vertical: true,
-            rim_alpha: 0.0,
-        }),
-    })
     let card_id = v.scope_id().child(key)
     let is_hov = v.hover_within(card_id)
     let lift = v.spring("${key}-lift", if is_hov { 1.0 } else { 0.0 }, motion.SWIFT)
     let lift_clamped = ui.clamp01(lift)
-    let cover_st = v.style(ui.Style {
-        shadow_blur: 18.0 + 12.0 * lift_clamped,
-        shadow_dy: 8.0 + 4.0 * lift_clamped,
-        shadow_alpha: p.shadow_alpha + 0.10 * lift_clamped,
-        ..cover_base
-    })
-    let cover_img_st = v.style(ui.Style { shadow_blur: 0.0, shadow_dy: 0.0, shadow_alpha: 0.0, ..cover_base })
     // Omit `fade_enter`/`enter_dy`/`transition` so titles never blur or jitter vertically,
     // and `v.spring("${key}-lift", ...)` never collides with `Style.transition` on the same node.
     let tile_st = v.style(ui.Style {
@@ -100,33 +84,23 @@ pub fn cover_card_borrowed<Msg>(
     })
     v.describe_click_label(title)
     v.on_click(move on_open)
-    let g_cov = v.open_stack("cover", ui.Box {
-        w: .Fixed { pt: w },
-        h: .Fixed { pt: h },
-        style: cover_st,
-        align: .Start,
-        justify: .Start,
-    })
-    if enable_shared {
-        v.shared(series_cover_shared_key(series_id))
-    }
-    if !cover_image.is_none() {
-        v.image_styled("art", ui.Size { w, h }, cover_image, cover_img_st)
-    } else {
-        v.rect("placeholder", ui.Box { w: .Fixed { pt: w }, h: .Fixed { pt: h }, style: placeholder_st })
-    }
-    if unread_count > 0u64 {
-        let g_bs = v.open_row("badge-slot", ui.Box {
-            w: .Fill,
-            h: .Hug,
-            pad: ui.Insets.all(8.0),
-            justify: .End,
-            align: .Start,
-        })
-        unread_badge(mut v, "unread", p, unread_count)
-        v.end(move g_bs)
-    }
-    v.end(move g_cov)
+    cover_frame(
+        mut v,
+        p,
+        CoverFrameSpec {
+            key: "cover",
+            series_id,
+            width_pt: w,
+            height_pt: h,
+            image: cover_image,
+            enable_shared,
+            unread_count,
+        },
+        cover_base,
+        18.0 + 12.0 * lift_clamped,
+        8.0 + 4.0 * lift_clamped,
+        p.shadow_alpha + 0.10 * lift_clamped,
+    )
     v.text_box(
         "title",
         title,

@@ -1,0 +1,76 @@
+namespace shiro
+
+// Shared borderless 2:3 squircle cover jacket (image or vertical gradient placeholder).
+// Reused by `cover_card.blood`, `continue_card.blood`, and `screens/detail.blood`.
+
+/// Options for rendering a cover jacket via `cover_frame`.
+pub struct CoverFrameSpec {
+    pub key: str
+    pub series_id: i64
+    pub width_pt: f32
+    pub height_pt: f32
+    pub image: ui.ImageId
+    pub enable_shared: bool = false
+    pub unread_count: u64 = 0u64
+}
+
+/// Renders a cover jacket stack with optional shared-element tag and unread corner badge.
+/// Callers pass `frame_base` (from `cover_art_style(p)` plus any hover lift or selection border).
+pub fn cover_frame<Msg>(
+    mut v: ui.View<Msg>,
+    p: ThemePalette,
+    spec: CoverFrameSpec,
+    frame_base: ui.Style,
+    shadow_blur: f32,
+    shadow_dy: f32,
+    shadow_alpha: f32,
+) {
+    let cover_st = v.style(ui.Style {
+        shadow_blur,
+        shadow_dy,
+        shadow_alpha,
+        ..frame_base
+    })
+    let cover_img_st = v.style(ui.Style {
+        shadow_blur: 0.0,
+        shadow_dy: 0.0,
+        shadow_alpha: 0.0,
+        ..frame_base
+    })
+    let placeholder_st = v.style(ui.Style {
+        bg: .Some(p.bg_bottom),
+        gradient: .Some(ui.Gradient {
+            from: p.bg_bottom,
+            to: p.bg_top,
+            vertical: true,
+            rim_alpha: 0.0,
+        }),
+    })
+    let g_cov = v.open_stack(spec.key, ui.Box {
+        w: .Fixed { pt: spec.width_pt },
+        h: .Fixed { pt: spec.height_pt },
+        style: cover_st,
+        align: .Start,
+        justify: .Start,
+    })
+    if spec.enable_shared {
+        v.shared(series_cover_shared_key(spec.series_id))
+    }
+    if !spec.image.is_none() {
+        v.image_styled("art", ui.Size { w: spec.width_pt, h: spec.height_pt }, spec.image, cover_img_st)
+    } else {
+        v.rect("placeholder", ui.Box { w: .Fixed { pt: spec.width_pt }, h: .Fixed { pt: spec.height_pt }, style: placeholder_st })
+    }
+    if spec.unread_count > 0u64 {
+        let g_bs = v.open_row("badge-slot", ui.Box {
+            w: .Fill,
+            h: .Hug,
+            pad: ui.Insets.all(8.0),
+            justify: .End,
+            align: .Start,
+        })
+        unread_badge(mut v, "unread", p, spec.unread_count)
+        v.end(move g_bs)
+    }
+    v.end(move g_cov)
+}

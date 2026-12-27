@@ -175,17 +175,6 @@ pub fn detail_view<Msg>(
         ..base_backdrop
     })
     let cover_base = cover_art_style(p)
-    let cover_st = v.style(cover_base)
-    let cover_img_st = v.style(ui.Style { shadow_blur: 0.0, shadow_dy: 0.0, shadow_alpha: 0.0, ..cover_base })
-    let placeholder_st = v.style(ui.Style {
-        bg: .Some(p.bg_bottom),
-        gradient: .Some(ui.Gradient {
-            from: p.bg_bottom,
-            to: p.bg_top,
-            vertical: true,
-            rim_alpha: 0.0,
-        }),
-    })
     let title_align: Option<ui.TextAlign> = if is_ultra_narrow { .Some(.Center) } else { .Some(.Left) }
     let title_st = v.style(ui.Style {
         text_align: title_align,
@@ -258,18 +247,22 @@ pub fn detail_view<Msg>(
             align: .Center,
             justify: .Center,
         })
-        let g_cov = v.open_stack("hero-cover", ui.Box {
-            w: .Fixed { pt: cover_w },
-            h: .Fixed { pt: cover_h },
-            style: cover_st,
-        })
-        v.shared(series_cover_shared_key(props.series_id))
-        if !props.cover_image.is_none() {
-            v.image_styled("art", ui.Size { w: cover_w, h: cover_h }, props.cover_image, cover_img_st)
-        } else {
-            v.rect("placeholder", ui.Box { w: .Fixed { pt: cover_w }, h: .Fixed { pt: cover_h }, style: placeholder_st })
-        }
-        v.end(move g_cov)
+        cover_frame(
+            mut v,
+            p,
+            CoverFrameSpec {
+                key: "hero-cover",
+                series_id: props.series_id,
+                width_pt: cover_w,
+                height_pt: cover_h,
+                image: props.cover_image,
+                enable_shared: true,
+            },
+            cover_base,
+            cover_base.shadow_blur,
+            cover_base.shadow_dy,
+            cover_base.shadow_alpha,
+        )
         v.text("hero-title", props.title, title_st)
         if !meta_line.is_empty() {
             v.text("hero-meta", meta_line, meta_st)
@@ -297,18 +290,22 @@ pub fn detail_view<Msg>(
             gap: hero_gap,
             align: .Start,
         })
-        let g_cov = v.open_stack("hero-cover", ui.Box {
-            w: .Fixed { pt: cover_w },
-            h: .Fixed { pt: cover_h },
-            style: cover_st,
-        })
-        v.shared(series_cover_shared_key(props.series_id))
-        if !props.cover_image.is_none() {
-            v.image_styled("art", ui.Size { w: cover_w, h: cover_h }, props.cover_image, cover_img_st)
-        } else {
-            v.rect("placeholder", ui.Box { w: .Fixed { pt: cover_w }, h: .Fixed { pt: cover_h }, style: placeholder_st })
-        }
-        v.end(move g_cov)
+        cover_frame(
+            mut v,
+            p,
+            CoverFrameSpec {
+                key: "hero-cover",
+                series_id: props.series_id,
+                width_pt: cover_w,
+                height_pt: cover_h,
+                image: props.cover_image,
+                enable_shared: true,
+            },
+            cover_base,
+            cover_base.shadow_blur,
+            cover_base.shadow_dy,
+            cover_base.shadow_alpha,
+        )
         let g_hi = v.open_col("hero-info", ui.Box {
             w: .Fixed { pt: text_col_w },
             h: .Hug,
