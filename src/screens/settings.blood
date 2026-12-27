@@ -433,11 +433,9 @@ pub fn settings_view<Msg>(
         pad: ui.Insets.xy(12.0, 8.0),
     })
     let warn_txt_st = v.style(text_style(p, FONT_META, ui.FACE_MEDIUM, FONT_META * 1.35, p.status_warning))
-    let tab_bar_st = v.style(surface_pill(p))
     // Keep the outer `.glass-slab` rock-solid (no unmount/remount fade or enter_dy)
     // so tab switches have zero card flash and zero vertical text jitter.
     let slab_st = v.style(surface_slab(p, RADIUS_SLAB))
-    let tab_plate_st = v.style(sliding_plate_style(p, RADIUS_PILL, .Capsule))
     let idle_tab_st = v.style(ui.Style {
         hover_bg: .Some(p.hairline),
         pressed_bg: .Some(p.surface_active),
@@ -469,69 +467,26 @@ pub fn settings_view<Msg>(
     })
     v.label_styled("Settings", page_title_st)
 
-    // 1. Persistent full-width `.glass-pill` tab bar with `LEAD`/`TRAIL` sliding plate.
-    // Both the sliding plate and the 4 tab slots use `gap: 0.0` fractional `open_grid` tracks
-    // with identical `cell_pad_x` insets so the active plate and hover pill match pixel-for-pixel
-    // at every viewport width, tier, DPI, and mid-spring rail collapse (zero `shell_content_width` math).
-    let bar_pad: f32 = if is_phone { 4.0 } else { 6.0 }
-    let cell_pad_x: f32 = 2.0
-    let tab_target = settings_tab_index(props.active_tab).to_f32()
-    let tab_lead = v.spring("set-tab-lead", tab_target, motion.LEAD)
-    let tab_trail = v.spring("set-tab-trail", tab_target, motion.TRAIL)
-    let plate_tracks = sliding_plate_tracks(tab_lead, tab_trail, SETTINGS_TAB_COUNT)
-    let tab_tracks: [ui.GridTrack] = [
-        ui.GridTrack.fr(1.0),
-        ui.GridTrack.fr(1.0),
-        ui.GridTrack.fr(1.0),
-        ui.GridTrack.fr(1.0),
-    ]
-    let g_tab_pill = v.open_stack("settings-tab-bar", ui.Box {
-        w: .Fill,
-        h: .Fixed { pt: tab_bar_h },
-        style: tab_bar_st,
-        pad: ui.Insets.xy(ui.nonneg_f32(bar_pad - cell_pad_x), bar_pad),
-        align: .Center,
-        justify: .Start,
-    })
-    let g_prail = v.open_grid("tab-plate-rail", ui.Box {
-        w: .Fill,
-        h: .Fill,
-        gap: 0.0,
-        align: .Center,
-    }, plate_tracks)
-    v.decorative()
-    v.spacer("tab-plate-lead", .Fill, .Fill)
-    let g_pcell = v.open_row("tab-plate-cell", ui.Box {
-        w: .Fill,
-        h: .Fill,
-        pad: ui.Insets.xy(cell_pad_x, 0.0),
-        align: .Center,
-        justify: .Center,
-    })
-    v.rect("tab-active-plate", ui.Box { w: .Fill, h: .Fill, style: tab_plate_st })
-    v.end(move g_pcell)
-    v.spacer("tab-plate-trail", .Fill, .Fill)
-    v.end(move g_prail)
-
-    let g_tab_grid = v.open_grid("settings-tab-grid", ui.Box {
-        w: .Fill,
-        h: .Fill,
-        gap: 0.0,
-        align: .Center,
-    }, tab_tracks)
+    // 1. Persistent full-width `.glass-pill` tab bar via shared `sliding_pill_bar`.
+    let tab_spec = PillBarSpec {
+        key: "settings-tab-bar",
+        plate_prefix: "tab",
+        grid_key: "settings-tab-grid",
+        spring_prefix: "set-tab",
+        count: SETTINGS_TAB_COUNT,
+        active_ix: settings_tab_index(props.active_tab),
+        height_pt: tab_bar_h,
+        bar_pad: if is_phone { 4.0 } else { 6.0 },
+        cell_pad_x: 2.0,
+    }
+    let (g_tab_bar, g_tab_grid) = open_sliding_pill_bar(mut v, p, tab_spec)
     loop (ix: u64 = 0u64) {
         if ix >= SETTINGS_TAB_COUNT { break }
         let tab = settings_tab_at(ix)
         let is_active = tab == props.active_tab
         let txt_st = if is_active { tab_txt_active } else { tab_txt_idle }
         let ico_ink = if is_active { p.accent_highlight } else { p.ink_muted }
-        let g_slot = v.open_row("tab-slot-$ix", ui.Box {
-            w: .Fill,
-            h: .Fill,
-            pad: ui.Insets.xy(cell_pad_x, 0.0),
-            align: .Center,
-            justify: .Center,
-        })
+        let g_slot = open_pill_slot(mut v, "tab", ix, 2.0)
         let g_t = if is_phone {
             v.open_col("tab-$ix", ui.Box {
                 w: .Fill,
@@ -559,8 +514,7 @@ pub fn settings_view<Msg>(
         v.end(move g_slot)
         continue(ix + 1u64)
     }
-    v.end(move g_tab_grid)
-    v.end(move g_tab_pill)
+    close_sliding_pill_bar(mut v, move g_tab_bar, move g_tab_grid)
 
     let scroll_st = v.style(ui.Style { overscroll: .Stretch })
     let g_scroll = v.open_scroll("settings-scroll", ui.Box {

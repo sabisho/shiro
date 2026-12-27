@@ -782,31 +782,13 @@ pub fn shell_frame<Msg>(
                 v.end(move g_tb)
             }
 
-            // Floating Phone Bottom Dock with `LEAD`/`TRAIL` sliding selection plate & crisp vector icons.
-            // Uses matching `gap: 0.0` fractional `open_grid` tracks + `cell_pad_x` so the active plate
-            // and hover pill always match pixel-for-pixel at every phone width.
-            let dock_pad: f32 = 6.0
-            let cell_pad_x: f32 = 2.0
-            let target = nav_dest_index(props.active).to_f32()
-            let lead = v.spring("dock-lead", target, motion.LEAD)
-            let trail = v.spring("dock-trail", target, motion.TRAIL)
-            let plate_tracks = sliding_plate_tracks(lead, trail, NAV_DEST_COUNT)
-            let dock_tracks: [ui.GridTrack] = [
-                ui.GridTrack.fr(1.0),
-                ui.GridTrack.fr(1.0),
-                ui.GridTrack.fr(1.0),
-                ui.GridTrack.fr(1.0),
-            ]
-
-            let plate_st = v.style(sliding_plate_style(p, RADIUS_PILL, .Capsule))
-            let idle_st = v.style(ui.Style {
+            // Floating Phone Bottom Dock via shared `sliding_pill_bar` (`LEAD`/`TRAIL` sliding plate).
+            let dock_idle_st = v.style(ui.Style {
                 hover_bg: .Some(p.hairline),
                 pressed_bg: .Some(p.surface_active),
                 radius: RADIUS_PILL,
                 corners: .Capsule,
             })
-            let dock_st = v.style(surface_pill(p))
-
             let g_da = v.open_col("dock-anchor", ui.Box {
                 w: .Fill,
                 h: .Fill,
@@ -814,41 +796,18 @@ pub fn shell_frame<Msg>(
                 align: .Center,
                 justify: .End,
             })
-            let g_dock = v.open_stack("bottom-dock", ui.Box {
-                w: .Fill,
-                h: .Fixed { pt: BOTTOM_NAV_H },
-                style: dock_st,
-                pad: ui.Insets.xy(ui.nonneg_f32(dock_pad - cell_pad_x), dock_pad),
-                align: .Center,
-                justify: .Start,
-            })
-            // Single shared sliding plate underneath all 4 targets
-            let g_prail = v.open_grid("dock-plate-rail", ui.Box {
-                w: .Fill,
-                h: .Fill,
-                gap: 0.0,
-                align: .Center,
-            }, plate_tracks)
-            v.decorative()
-            v.spacer("dock-plate-lead", .Fill, .Fill)
-            let g_pcell = v.open_row("dock-plate-cell", ui.Box {
-                w: .Fill,
-                h: .Fill,
-                pad: ui.Insets.xy(cell_pad_x, 0.0),
-                align: .Center,
-                justify: .Center,
-            })
-            v.rect("dock-active-plate", ui.Box { w: .Fill, h: .Fill, style: plate_st })
-            v.end(move g_pcell)
-            v.spacer("dock-plate-trail", .Fill, .Fill)
-            v.end(move g_prail)
-
-            let g_ditems = v.open_grid("dock-items", ui.Box {
-                w: .Fill,
-                h: .Fill,
-                gap: 0.0,
-                align: .Center,
-            }, dock_tracks)
+            let dock_spec = PillBarSpec {
+                key: "bottom-dock",
+                plate_prefix: "dock",
+                grid_key: "dock-items",
+                spring_prefix: "dock",
+                count: NAV_DEST_COUNT,
+                active_ix: nav_dest_index(props.active),
+                height_pt: BOTTOM_NAV_H,
+                bar_pad: 6.0,
+                cell_pad_x: 2.0,
+            }
+            let (g_dock, g_ditems) = open_sliding_pill_bar(mut v, p, dock_spec)
             loop (i: u64 = 0u64) {
                 if i >= NAV_DEST_COUNT { break }
                 let dest = nav_dest_at(i)
@@ -856,19 +815,13 @@ pub fn shell_frame<Msg>(
                 let ink = if active { p.ink_primary } else { p.ink_muted }
                 let ico_ink = if active { p.accent_highlight } else { p.ink_muted }
                 let lbl_st = v.style(text_style(p, FONT_META, ui.FACE_SEMIBOLD, FONT_META * 1.1, ink))
-                let g_slot = v.open_row("dock-slot-$i", ui.Box {
-                    w: .Fill,
-                    h: .Fill,
-                    pad: ui.Insets.xy(cell_pad_x, 0.0),
-                    align: .Center,
-                    justify: .Center,
-                })
+                let g_slot = open_pill_slot(mut v, "dock", i, 2.0)
                 let g_item = v.open_col("dock-$i", ui.Box {
                     w: .Fill,
                     h: .Fill,
                     min_w: TOUCH_MIN,
                     min_h: TOUCH_MIN,
-                    style: idle_st,
+                    style: dock_idle_st,
                     gap: 3.0,
                     align: .Center,
                     justify: .Center,
@@ -881,8 +834,7 @@ pub fn shell_frame<Msg>(
                 v.end(move g_slot)
                 continue(i + 1u64)
             }
-            v.end(move g_ditems)
-            v.end(move g_dock)
+            close_sliding_pill_bar(mut v, move g_dock, move g_ditems)
             v.end(move g_da)
         }
     }

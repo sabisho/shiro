@@ -4,21 +4,6 @@ namespace shiro
 // Every non-modal frosted overlay uses `surface_slab` / `surface_pill` (`overlay: true, blocks_input: false`).
 // Never nest glass inside another glass container.
 
-/// Computes the 3 fractional `ui.GridTrack` widths for a horizontal `LEAD`/`TRAIL` sliding plate.
-@budget(max_heap_allocs: 0)
-pub fn sliding_plate_tracks(lead: f32, trail: f32, count: u64) -> [ui.GridTrack; 3] {
-    let max_ix = if count <= 1u64 { 0.0 } else { (count - 1u64).to_f32() }
-    let raw_left = if lead < trail { lead } else { trail }
-    let raw_right = if lead > trail { lead } else { trail }
-    let left_f = if raw_left < 0.0 { 0.0 } else if raw_left > max_ix { max_ix } else { raw_left }
-    let right_f = if raw_right < left_f { left_f } else if raw_right > max_ix { max_ix } else { raw_right }
-    [
-        ui.GridTrack.fr(left_f),
-        ui.GridTrack.fr(right_f - left_f + 1.0),
-        ui.GridTrack.fr(max_ix - right_f),
-    ]
-}
-
 /// ThemePalette-styled select trigger button (`menu_surface_style()`, `focus_ring` when open).
 pub fn themed_select_trigger<Msg>(
     mut v: ui.View<Msg>,
