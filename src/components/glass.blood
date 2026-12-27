@@ -83,26 +83,6 @@ pub fn unread_badge<Msg>(
     }
 }
 
-/// Minimal `shiro` brand mark (`RADIUS_BRAND_MARK` squircle) with crisp geometric seal emblem.
-pub fn brand_mark<Msg>(
-    mut v: ui.View<Msg>,
-    key: str,
-    p: ThemePalette,
-    size_pt: f32,
-) {
-    let mark_st = v.style(brand_mark_style(p))
-    let mark_ink = p.accent_ink
-    v.row(key, ui.Box {
-        w: .Fixed { pt: size_pt },
-        h: .Fixed { pt: size_pt },
-        style: mark_st,
-        align: .Center,
-        justify: .Center,
-    }) { mut v =>
-        icon_shiro_mark(mut v, "emblem", size_pt * 0.72, mark_ink)
-    }
-}
-
 /// Non-modal floating unified-glass toast pill (`overlay: true, blocks_input: false`).
 /// Anchored at the top (top-center on Phone, top-right on Tablet/Desktop) so it never
 /// obscures the Phone Bottom Dock or Reader scrubber. Click anywhere on the pill to dismiss.

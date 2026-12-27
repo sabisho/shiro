@@ -1,0 +1,23 @@
+namespace shiro
+
+// Minimal `shiro` brand mark (`RADIUS_BRAND_MARK` squircle) with vector seal emblem.
+
+/// Renders the `shiro` brand emblem tile at `size_pt`.
+pub fn brand_mark<Msg>(
+    mut v: ui.View<Msg>,
+    key: str,
+    p: ThemePalette,
+    size_pt: f32,
+) {
+    let mark_st = v.style(brand_mark_style(p))
+    let mark_ink = p.accent_ink
+    v.row(key, ui.Box {
+        w: .Fixed { pt: size_pt },
+        h: .Fixed { pt: size_pt },
+        style: mark_st,
+        align: .Center,
+        justify: .Center,
+    }) { mut v =>
+        icon_shiro_mark(mut v, "emblem", size_pt * 0.72, mark_ink)
+    }
+}
