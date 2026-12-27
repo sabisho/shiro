@@ -63,9 +63,7 @@ pub fn collections_view<Msg>(
     let sec_st = v.style(text_style(p, FONT_META, ui.FACE_SEMIBOLD, FONT_META * 1.25, p.ink_muted))
     let empty_st = v.style(text_style(p, FONT_BODY, ui.FACE_REGULAR, FONT_BODY * 1.4, p.ink_muted))
     let rule_st = v.style(hairline_divider_style(p))
-    let scroll_st = v.style(ui.Style {
-        overscroll: .Stretch,
-    })
+    let scroll_st = v.style(scroll_stretch_style())
 
     let g_scroll = v.open_scroll("collections-scroll", ui.Box {
         w: .Fill,

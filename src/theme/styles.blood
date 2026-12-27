@@ -309,3 +309,243 @@ pub fn brand_mark_style(p: ThemePalette) -> ui.Style {
         shadow_alpha: if p.is_light { 0.14 } else { 0.28 },
     }
 }
+
+/// Shared stretch-overscroll style for vertical/horizontal scroll containers.
+@budget(max_heap_allocs: 0)
+pub fn scroll_stretch_style() -> ui.Style {
+    ui.Style { overscroll: .Stretch }
+}
+
+/// Shared child-clipping wrapper style (sliding rails, drawers, split-truncation labels).
+@budget(max_heap_allocs: 0)
+pub fn clip_children_style() -> ui.Style {
+    ui.Style { clip_children: true }
+}
+
+/// Empty plain style for unstyled interactive stage containers.
+@budget(max_heap_allocs: 0)
+pub fn plain_container_style() -> ui.Style {
+    ui.Style {}
+}
+
+/// Shared circular hover/press icon button style (shell header buttons & Reader HUD buttons).
+@budget(max_heap_allocs: 0)
+pub fn circle_icon_btn_style(p: ThemePalette) -> ui.Style {
+    ui.Style {
+        hover_bg: .Some(p.hairline),
+        pressed_bg: .Some(p.surface_active),
+        color: .Some(p.ink_primary),
+        radius: RADIUS_PILL,
+        corners: .Circle,
+    }
+}
+
+/// Shared flat hover/press row style used in rail navigation and action items.
+@budget(max_heap_allocs: 0)
+pub fn flat_ghost_row_style(p: ThemePalette) -> ui.Style {
+    ui.Style {
+        hover_bg: .Some(p.hairline),
+        pressed_bg: .Some(p.surface_active),
+        radius: RADIUS_CARD,
+        corners: .Squircle,
+    }
+}
+
+/// Shared idle capsule item style inside `open_sliding_pill_bar` (Phone dock & Settings tabs).
+@budget(max_heap_allocs: 0)
+pub fn idle_pill_tab_style(p: ThemePalette) -> ui.Style {
+    ui.Style {
+        hover_bg: .Some(p.hairline),
+        pressed_bg: .Some(p.surface_active),
+        radius: RADIUS_PILL,
+        corners: .Capsule,
+        color: .Some(p.ink_secondary),
+        hover_color: .Some(p.ink_primary),
+    }
+}
+
+/// Shared blocking overlay menu surface style wired from `p.menu_surface_style()`.
+@budget(max_heap_allocs: 0)
+pub fn menu_overlay_style(p: ThemePalette) -> ui.Style {
+    ui.Style {
+        overlay: true,
+        blocks_input: true,
+        ..p.menu_surface_style()
+    }
+}
+
+/// Applies explicit text alignment onto a tokenized typography style.
+@budget(max_heap_allocs: 0)
+pub fn align_style(base: ui.Style, align: Option<ui.TextAlign>) -> ui.Style {
+    ui.Style { text_align: align, ..base }
+}
+
+/// Wraps a backdrop style with child clipping for Series Detail.
+@budget(max_heap_allocs: 0)
+pub fn clipped_backdrop_style(base: ui.Style) -> ui.Style {
+    ui.Style { clip_children: true, ..base }
+}
+
+/// Hollow circular dot indicator for unread/new volume rows.
+@budget(max_heap_allocs: 0)
+pub fn dot_new_style(p: ThemePalette) -> ui.Style {
+    ui.Style {
+        border: .Some(p.accent_highlight),
+        border_w: 1.5,
+        radius: RADIUS_PILL,
+        corners: .Circle,
+    }
+}
+
+/// Compact circular color swatch dot for Settings theme previews.
+@budget(max_heap_allocs: 0)
+pub fn swatch_dot_style(fill: ui.Color, border: ui.Color) -> ui.Style {
+    ui.Style {
+        bg: .Some(fill),
+        border: .Some(border),
+        border_w: 1.0,
+        radius: RADIUS_PILL,
+        corners: .Circle,
+    }
+}
+
+/// Monospace code block style for Settings → Appearance custom theme guide.
+@budget(max_heap_allocs: 0)
+pub fn code_block_style(p: ThemePalette) -> ui.Style {
+    ui.Style {
+        bg: .Some(p.hairline),
+        radius: RADIUS_CARD,
+        corners: .Squircle,
+        pad: ui.Insets.all(14.0),
+        font: ui.Font {
+            size_pt: FONT_META,
+            face: ui.FACE_MONO,
+            explicit_face: true,
+            line_height: FONT_META * 1.5,
+            ..ui.Font.body()
+        },
+        color: .Some(p.ink_secondary),
+    }
+}
+
+/// Solid flat backdrop style for Reader images, placeholders, and matte canvas.
+@budget(max_heap_allocs: 0)
+pub fn solid_bg_style(bg: ui.Color) -> ui.Style {
+    ui.Style { bg: .Some(bg) }
+}
+
+/// Pure matte clipped Reader canvas backdrop.
+@budget(max_heap_allocs: 0)
+pub fn reader_canvas_style(p: ThemePalette) -> ui.Style {
+    ui.Style {
+        bg: .Some(p.reader_backdrop),
+        color: .Some(p.ink_primary),
+        clip_children: true,
+    }
+}
+
+/// Calm danger-tinted Reader page error card style.
+@budget(max_heap_allocs: 0)
+pub fn reader_error_card_style(p: ThemePalette) -> ui.Style {
+    ui.Style {
+        bg: .Some(p.danger_bg),
+        border: .Some(p.danger_border),
+        border_w: 1.0,
+        radius: RADIUS_CARD,
+        corners: .Squircle,
+        pad: ui.Insets.all(16.0),
+    }
+}
+
+/// Active mode chip style inside Reader top HUD pill.
+@budget(max_heap_allocs: 0)
+pub fn reader_chip_active_style(p: ThemePalette, is_phone: bool) -> ui.Style {
+    ui.Style {
+        bg: .Some(p.surface_active),
+        border: .Some(p.active_rim),
+        border_w: 1.0,
+        color: .Some(p.ink_primary),
+        radius: RADIUS_PILL,
+        corners: .Capsule,
+        pad: ui.Insets.xy(if is_phone { 10.0 } else { 12.0 }, 0.0),
+    }
+}
+
+/// Reader bottom warning pill style above scrubber.
+@budget(max_heap_allocs: 0)
+pub fn reader_warning_pill_style(p: ThemePalette) -> ui.Style {
+    ui.Style {
+        bg: .Some(p.glass_fallback),
+        border: .Some(p.glass_rim),
+        border_w: 1.0,
+        radius: RADIUS_PILL,
+        corners: .Capsule,
+        pad: ui.Insets.xy(14.0, 6.0),
+    }
+}
+
+/// Reader scrubber draggable thumb style.
+@budget(max_heap_allocs: 0)
+pub fn reader_scrubber_thumb_style(p: ThemePalette) -> ui.Style {
+    ui.Style {
+        bg: .Some(p.scrub_thumb),
+        border: .Some(p.accent_glow_a),
+        border_w: 1.5,
+        radius: RADIUS_PILL,
+        corners: .Circle,
+        shadow_blur: 6.0,
+        shadow_dy: 2.0,
+        shadow_alpha: 0.35,
+    }
+}
+
+/// Interactive search capsule wrapper style with hover/focus rims.
+@budget(max_heap_allocs: 0)
+pub fn search_capsule_style(p: ThemePalette) -> ui.Style {
+    ui.Style {
+        hover_border: .Some(p.active_rim),
+        pressed_border: .Some(p.focus_ring),
+        ..surface_pill(p)
+    }
+}
+
+/// Borderless inline search text-field style inside the shell search capsule.
+@budget(max_heap_allocs: 0)
+pub fn search_field_style(p: ThemePalette) -> ui.Style {
+    ui.Style {
+        bg: .Some(ui.Color.clear()),
+        hover_bg: .Some(ui.Color.clear()),
+        pressed_bg: .Some(ui.Color.clear()),
+        border: .None,
+        color: .Some(p.ink_primary),
+        caret_ink: .Some(p.focus_ring),
+        font: ui.Font {
+            size_pt: FONT_BODY,
+            face: ui.FACE_REGULAR,
+            explicit_face: true,
+            line_height: FONT_BODY * 1.2,
+            ..ui.Font.body()
+        },
+        pad: ui.Insets.xy(0.0, 8.0),
+    }
+}
+
+/// Command Palette search input field style.
+@budget(max_heap_allocs: 0)
+pub fn palette_field_style(p: ThemePalette) -> ui.Style {
+    ui.Style {
+        bg: .Some(p.hairline),
+        border: .Some(p.glass_rim),
+        border_w: 1.0,
+        radius: RADIUS_PILL,
+        corners: .Capsule,
+        color: .Some(p.ink_primary),
+        pad: ui.Insets.xy(14.0, 8.0),
+        font: ui.Font {
+            size_pt: FONT_BODY,
+            face: ui.FACE_REGULAR,
+            explicit_face: true,
+            ..ui.Font.body()
+        },
+    }
+}

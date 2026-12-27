@@ -210,9 +210,7 @@ pub fn library_view<Msg>(
     let count_st = v.style(tabular_text_style(p, FONT_META, ui.FACE_MEDIUM, FONT_META * 1.25, p.ink_muted))
     let body_st = v.style(text_style(p, FONT_BODY, ui.FACE_REGULAR, FONT_BODY * 1.45, p.ink_secondary))
     let ghost_st = v.style(ghost_btn_style(p))
-    let scroll_st = v.style(ui.Style {
-        overscroll: .Stretch,
-    })
+    let scroll_st = v.style(scroll_stretch_style())
 
     let g_root = v.open_stack("library-root", ui.Box {
         w: .Fill,

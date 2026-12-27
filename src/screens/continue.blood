@@ -27,9 +27,7 @@ pub fn continue_view<Msg>(
     let page_title_st = v.style(text_style(p, FONT_PAGE_TITLE, ui.FACE_BOLD, FONT_PAGE_TITLE * 1.15, p.ink_primary))
     let count_st = v.style(tabular_text_style(p, FONT_META, ui.FACE_MEDIUM, FONT_META * 1.25, p.ink_muted))
     let body_st = v.style(text_style(p, FONT_BODY, ui.FACE_REGULAR, FONT_BODY * 1.45, p.ink_secondary))
-    let scroll_st = v.style(ui.Style {
-        overscroll: .Stretch,
-    })
+    let scroll_st = v.style(scroll_stretch_style())
 
     let g_scroll = v.open_scroll("continue-scroll", ui.Box {
         w: .Fill,

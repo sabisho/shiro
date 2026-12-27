@@ -134,10 +134,10 @@ pub fn settings_frosted_overlay_count(props: SettingsViewProps) -> u64 {
 /// Renders 4 compact palette preview swatch dots beside the Theme dropdown.
 priv fn theme_swatch_dots<Msg>(mut v: ui.View<Msg>, key: str, p: ThemePalette) {
     let border_c = p.glass_rim
-    let d1 = v.style(ui.Style { bg: .Some(p.bg_top), border: .Some(border_c), border_w: 1.0, radius: RADIUS_PILL, corners: .Circle })
-    let d2 = v.style(ui.Style { bg: .Some(p.accent_a), border: .Some(border_c), border_w: 1.0, radius: RADIUS_PILL, corners: .Circle })
-    let d3 = v.style(ui.Style { bg: .Some(p.accent_highlight), border: .Some(border_c), border_w: 1.0, radius: RADIUS_PILL, corners: .Circle })
-    let d4 = v.style(ui.Style { bg: .Some(p.ink_primary), border: .Some(border_c), border_w: 1.0, radius: RADIUS_PILL, corners: .Circle })
+    let d1 = v.style(swatch_dot_style(p.bg_top, border_c))
+    let d2 = v.style(swatch_dot_style(p.accent_a, border_c))
+    let d3 = v.style(swatch_dot_style(p.accent_highlight, border_c))
+    let d4 = v.style(swatch_dot_style(p.ink_primary, border_c))
     let g = v.open_row(key, ui.Box { w: .Hug, h: .Hug, gap: 5.0, align: .Center })
     v.decorative()
     v.rect("s1", ui.Box { w: .Fixed { pt: 12.0 }, h: .Fixed { pt: 12.0 }, style: d1 })
@@ -350,14 +350,7 @@ pub fn settings_view<Msg>(
     // Keep the outer `.glass-slab` rock-solid (no unmount/remount fade or enter_dy)
     // so tab switches have zero card flash and zero vertical text jitter.
     let slab_st = v.style(surface_slab(p, RADIUS_SLAB))
-    let idle_tab_st = v.style(ui.Style {
-        hover_bg: .Some(p.hairline),
-        pressed_bg: .Some(p.surface_active),
-        radius: RADIUS_PILL,
-        corners: .Capsule,
-        color: .Some(p.ink_secondary),
-        hover_color: .Some(p.ink_primary),
-    })
+    let idle_tab_st = v.style(idle_pill_tab_style(p))
     let tab_font_pt: f32 = if is_phone { FONT_KEYCAP } else { FONT_BODY }
     let tab_line_h: f32 = if is_phone { FONT_KEYCAP * 1.2 } else { FONT_BODY * 1.15 }
     let tab_txt_active = v.style(text_style(p, tab_font_pt, ui.FACE_SEMIBOLD, tab_line_h, p.ink_primary))
@@ -430,7 +423,7 @@ pub fn settings_view<Msg>(
     }
     close_sliding_pill_bar(mut v, move g_tab_bar, move g_tab_grid)
 
-    let scroll_st = v.style(ui.Style { overscroll: .Stretch })
+    let scroll_st = v.style(scroll_stretch_style())
     let g_scroll = v.open_scroll("settings-scroll", ui.Box {
         w: .Fill,
         h: .Fill,
@@ -545,20 +538,7 @@ pub fn settings_view<Msg>(
             v.label_styled("Custom Theme Guide (.toml)", body_st)
             v.end(move g_gt)
             if props.guide_expanded {
-                let code_st = v.style(ui.Style {
-                    bg: .Some(p.hairline),
-                    radius: RADIUS_CARD,
-                    corners: .Squircle,
-                    pad: ui.Insets.all(14.0),
-                    font: ui.Font {
-                        size_pt: FONT_META,
-                        face: ui.FACE_MONO,
-                        explicit_face: true,
-                        line_height: FONT_META * 1.5,
-                        ..ui.Font.body()
-                    },
-                    color: .Some(p.ink_secondary),
-                })
+                let code_st = v.style(code_block_style(p))
                 let g_gb = v.open_col("guide-body", ui.Box {
                     w: .Fill,
                     h: .Hug,

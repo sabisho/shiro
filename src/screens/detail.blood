@@ -170,35 +170,18 @@ pub fn detail_view<Msg>(
         p.backdrop_style()
     }
     // Keep `detail-root` flush on the canvas (matching Library/Continue/Collections — no outer card box).
-    let backdrop_st = v.style(ui.Style {
-        clip_children: true,
-        ..base_backdrop
-    })
+    let backdrop_st = v.style(clipped_backdrop_style(base_backdrop))
     let cover_base = cover_art_style(p)
     let title_align: Option<ui.TextAlign> = if is_ultra_narrow { .Some(.Center) } else { .Some(.Left) }
-    let title_st = v.style(ui.Style {
-        text_align: title_align,
-        ..text_style(p, hero_fs, ui.FACE_BOLD, hero_fs * 1.12, p.ink_primary)
-    })
-    let meta_st = v.style(ui.Style {
-        text_align: title_align,
-        ..tabular_text_style(p, FONT_META, ui.FACE_MEDIUM, FONT_META * 1.3, p.ink_muted)
-    })
-    let body_st = v.style(ui.Style {
-        text_align: title_align,
-        ..text_style(p, FONT_BODY, ui.FACE_REGULAR, FONT_BODY * 1.48, p.ink_secondary)
-    })
+    let title_st = v.style(align_style(text_style(p, hero_fs, ui.FACE_BOLD, hero_fs * 1.12, p.ink_primary), title_align))
+    let meta_st = v.style(align_style(tabular_text_style(p, FONT_META, ui.FACE_MEDIUM, FONT_META * 1.3, p.ink_muted), title_align))
+    let body_st = v.style(align_style(text_style(p, FONT_BODY, ui.FACE_REGULAR, FONT_BODY * 1.48, p.ink_secondary), title_align))
     let section_st = v.style(text_style(p, FONT_SECTION_TITLE, ui.FACE_SEMIBOLD, FONT_SECTION_TITLE * 1.25, p.ink_primary))
     let vol_label_st = v.style(tabular_text_style(p, FONT_BODY, ui.FACE_SEMIBOLD, FONT_BODY * 1.25, p.ink_primary))
     let vol_sub_st = v.style(text_style(p, FONT_META, ui.FACE_REGULAR, FONT_META * 1.35, p.ink_secondary))
     let vol_pct_st = v.style(tabular_text_style(p, FONT_META, ui.FACE_MEDIUM, FONT_META * 1.25, p.ink_muted))
     let dot_st = v.style(dot_reading_style(p))
-    let dot_new_st = v.style(ui.Style {
-        border: .Some(p.accent_highlight),
-        border_w: 1.5,
-        radius: RADIUS_PILL,
-        corners: .Circle,
-    })
+    let dot_new_st = v.style(dot_new_style(p))
     let ghost_st = v.style(ghost_btn_style(p))
     let danger_st = v.style(danger_btn_style(p))
     let status_st = v.style(text_style(p, FONT_META, ui.FACE_SEMIBOLD, FONT_META * 1.2, p.accent_highlight))
@@ -214,7 +197,7 @@ pub fn detail_view<Msg>(
         align: .Start,
         justify: .Start,
     })
-    let scroll_st = v.style(ui.Style { overscroll: .Stretch })
+    let scroll_st = v.style(scroll_stretch_style())
     let g_scroll = v.open_scroll("detail-scroll", ui.Box {
         w: .Fill,
         h: .Fill,
@@ -427,11 +410,7 @@ pub fn detail_view<Msg>(
         } else {
             blocking_scrim(mut v, "menu-scrim", 0.0, on_toggle_menu())
 
-            let menu_st = v.style(ui.Style {
-                overlay: true,
-                blocks_input: true,
-                ..p.menu_surface_style()
-            })
+            let menu_st = v.style(menu_overlay_style(p))
             let place = clamp_popover_anchor(PopoverAnchorInput {
                 anchor_top: props.menu_anchor_top,
                 anchor_left: props.menu_anchor_left,
