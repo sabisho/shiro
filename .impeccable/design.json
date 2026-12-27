@@ -1,117 +1,326 @@
 {
   "schemaVersion": 2,
-  "generatedAt": "2026-12-27T02:55:00+05:30",
+  "generatedAt": "2026-12-27T07:42:00+05:30",
   "title": "Design System: shiro",
   "extensions": {
     "colorMeta": {
-      "blood-void": { "role": "neutral", "displayName": "Blood Void", "canonical": "#0D0D0D" },
-      "blood-ember": { "role": "neutral", "displayName": "Blood Ember", "canonical": "#141012" },
-      "chrome-glass": { "role": "surface", "displayName": "Floating Chrome Glass", "canonical": "rgba(36, 28, 31, 0.84)" },
-      "chrome-rim": { "role": "border", "displayName": "Chrome Rim", "canonical": "rgba(230, 228, 224, 0.15)" },
-      "focus-ring": { "role": "focus", "displayName": "Focus Ring", "canonical": "#FF4258" },
-      "accent-primary": { "role": "primary", "displayName": "Blood Crimson (AA Text-Safe)", "canonical": "#C01933" },
-      "accent-secondary": { "role": "secondary", "displayName": "Crimson Pulse (AA Text-Safe)", "canonical": "#D92640" },
-      "accent-glow": { "role": "accent", "displayName": "Crimson Glow (Non-Text Bars)", "canonical": "#DC1F3A" },
-      "accent-highlight": { "role": "tertiary", "displayName": "Parchment Gold (AA)", "canonical": "#D8C496" },
-      "ink-primary": { "role": "ink", "displayName": "Bone White", "canonical": "#E6E4E0" },
-      "ink-secondary": { "role": "ink", "displayName": "Bone Secondary", "canonical": "rgba(230, 228, 224, 0.84)" },
-      "ink-muted": { "role": "ink", "displayName": "Bone Muted (AA >= 4.5:1 on Glass)", "canonical": "rgba(230, 228, 224, 0.72)" },
-      "status-complete": { "role": "semantic", "displayName": "Complete Sage", "canonical": "#7FA67C" },
-      "status-warning": { "role": "semantic", "displayName": "Warning Parchment (AA)", "canonical": "#D8C496" },
-      "status-error": { "role": "semantic", "displayName": "Error Coral (AA Text-Safe)", "canonical": "#FF7B8C" },
-      "reader-backdrop": { "role": "surface", "displayName": "Reader Backdrop", "canonical": "#0A0A0A" }
+      "blood-void": {
+        "role": "neutral",
+        "displayName": "Blood Void",
+        "canonical": "#0D0D0D",
+        "tonalRamp": ["#050505", "#0D0D0D", "#181617", "#2B2729", "#474144", "#70686C", "#A8A0A4", "#E6E4E0"]
+      },
+      "blood-ember": {
+        "role": "neutral",
+        "displayName": "Blood Ember",
+        "canonical": "#141012",
+        "tonalRamp": ["#080607", "#141012", "#221A1E", "#382C32", "#594850", "#826F78", "#B5A5AD", "#EDE6E9"]
+      },
+      "chrome-glass": {
+        "role": "surface",
+        "displayName": "Floating Chrome Glass (Top)",
+        "canonical": "rgba(36, 28, 31, 0.84)",
+        "tonalRamp": ["#110D0F", "#241C1F", "#34282C", "#4A3A40", "#68545B", "#8D777F", "#BCAAB0", "#EFE8EA"]
+      },
+      "chrome-glass-bottom": {
+        "role": "surface",
+        "displayName": "Floating Chrome Glass (Bottom)",
+        "canonical": "rgba(17, 14, 16, 0.82)",
+        "tonalRamp": ["#090708", "#110E10", "#1F191C", "#332A2F", "#4F4249", "#73636B", "#A3949B", "#EAE4E7"]
+      },
+      "chrome-fallback": {
+        "role": "surface",
+        "displayName": "Chrome Fallback (No-Blur AA Anchor)",
+        "canonical": "rgba(20, 16, 18, 0.94)",
+        "tonalRamp": ["#0A0809", "#141012", "#221B1E", "#382D32", "#584850", "#806E77", "#B2A2AA", "#ECE6E9"]
+      },
+      "chrome-rim": {
+        "role": "neutral",
+        "displayName": "Chrome Rim",
+        "canonical": "rgba(230, 228, 224, 0.15)",
+        "tonalRamp": ["#1E1C1B", "#3A3735", "#5C5855", "#7F7A76", "#A49F9B", "#C6C2BD", "#E6E4E0", "#F7F6F4"]
+      },
+      "chrome-spec": {
+        "role": "neutral",
+        "displayName": "Chrome Specular Sheen",
+        "canonical": "rgba(255, 255, 255, 0.24)",
+        "tonalRamp": ["#262626", "#454545", "#666666", "#8A8A8A", "#ADADAD", "#CFCFCF", "#EBEBEB", "#FFFFFF"]
+      },
+      "surface-active": {
+        "role": "primary",
+        "displayName": "Active Selection Plate",
+        "canonical": "rgba(220, 31, 58, 0.20)",
+        "tonalRamp": ["#2E060C", "#4F0B16", "#781020", "#A6162D", "#DC1F3A", "#EB4D63", "#F58FA0", "#FDE0E5"]
+      },
+      "active-rim": {
+        "role": "primary",
+        "displayName": "Active Selection Rim",
+        "canonical": "rgba(255, 92, 112, 0.34)",
+        "tonalRamp": ["#3D0D14", "#661722", "#942232", "#C73549", "#FF5C70", "#FF8594", "#FFB3BC", "#FFE4E7"]
+      },
+      "hairline": {
+        "role": "neutral",
+        "displayName": "Flat Hairline Rule",
+        "canonical": "rgba(230, 228, 224, 0.10)",
+        "tonalRamp": ["#1A1918", "#33312F", "#524F4C", "#74706D", "#989490", "#BDB9B4", "#E6E4E0", "#F7F6F4"]
+      },
+      "menu-bg": {
+        "role": "surface",
+        "displayName": "Menu Surface Background",
+        "canonical": "#1A1819",
+        "tonalRamp": ["#0A090A", "#1A1819", "#2B2729", "#423D3F", "#615A5D", "#877F82", "#B5AEB1", "#ECE9EA"]
+      },
+      "focus-ring": {
+        "role": "primary",
+        "displayName": "Focus Ring",
+        "canonical": "#FF4258",
+        "tonalRamp": ["#3D090F", "#69101B", "#9E1929", "#D4263B", "#FF4258", "#FF7080", "#FFA3AE", "#FFE0E4"]
+      },
+      "focus-halo": {
+        "role": "primary",
+        "displayName": "Focus Halo",
+        "canonical": "rgba(255, 66, 88, 0.28)",
+        "tonalRamp": ["#3D090F", "#69101B", "#9E1929", "#D4263B", "#FF4258", "#FF7080", "#FFA3AE", "#FFE0E4"]
+      },
+      "accent-primary": {
+        "role": "primary",
+        "displayName": "Blood Crimson (AA Text-Safe)",
+        "canonical": "#C01933",
+        "tonalRamp": ["#2D060C", "#540A16", "#871124", "#C01933", "#DC3851", "#EA6A7E", "#F4A3B0", "#FCE3E7"]
+      },
+      "accent-secondary": {
+        "role": "secondary",
+        "displayName": "Crimson Pulse (AA Text-Safe)",
+        "canonical": "#D92640",
+        "tonalRamp": ["#33080E", "#5E0E1A", "#99192B", "#D92640", "#E84F65", "#F07F8F", "#F7B2BC", "#FDE6EA"]
+      },
+      "accent-glow": {
+        "role": "primary",
+        "displayName": "Crimson Glow (Progress & Tracks)",
+        "canonical": "#DC1F3A",
+        "tonalRamp": ["#30070D", "#590C18", "#961528", "#DC1F3A", "#EA4C62", "#F27C8D", "#F8B0BB", "#FDE6EA"]
+      },
+      "accent-glow-hi": {
+        "role": "primary",
+        "displayName": "Crimson Glow High",
+        "canonical": "#FF4258",
+        "tonalRamp": ["#3D090F", "#69101B", "#9E1929", "#D4263B", "#FF4258", "#FF7080", "#FFA3AE", "#FFE0E4"]
+      },
+      "accent-highlight": {
+        "role": "tertiary",
+        "displayName": "Parchment Gold (AA)",
+        "canonical": "#D8C496",
+        "tonalRamp": ["#2B2416", "#4D4129", "#75633F", "#A38D60", "#D8C496", "#E3D4B1", "#EFE5CE", "#F8F4EB"]
+      },
+      "ink-primary": {
+        "role": "neutral",
+        "displayName": "Bone White",
+        "canonical": "#E6E4E0",
+        "tonalRamp": ["#21201E", "#3D3B38", "#5E5B57", "#827E79", "#A8A49E", "#CCC9C3", "#E6E4E0", "#F7F6F4"]
+      },
+      "ink-secondary": {
+        "role": "neutral",
+        "displayName": "Bone Secondary",
+        "canonical": "rgba(230, 228, 224, 0.84)",
+        "tonalRamp": ["#21201E", "#3D3B38", "#5E5B57", "#827E79", "#A8A49E", "#CCC9C3", "#E6E4E0", "#F7F6F4"]
+      },
+      "ink-muted": {
+        "role": "neutral",
+        "displayName": "Bone Muted (AA >= 4.5:1 on Glass)",
+        "canonical": "rgba(230, 228, 224, 0.72)",
+        "tonalRamp": ["#21201E", "#3D3B38", "#5E5B57", "#827E79", "#A8A49E", "#CCC9C3", "#E6E4E0", "#F7F6F4"]
+      },
+      "dot-reading": {
+        "role": "primary",
+        "displayName": "Reading Indicator Dot",
+        "canonical": "#FF5C70",
+        "tonalRamp": ["#3D0D14", "#661722", "#942232", "#C73549", "#FF5C70", "#FF8594", "#FFB3BC", "#FFE4E7"]
+      },
+      "status-complete": {
+        "role": "tertiary",
+        "displayName": "Complete Sage",
+        "canonical": "#7FA67C",
+        "tonalRamp": ["#152115", "#253B24", "#3B5C3A", "#598057", "#7FA67C", "#9FC09D", "#C4D9C2", "#E8F1E7"]
+      },
+      "status-complete-ink": {
+        "role": "neutral",
+        "displayName": "Complete Sage Ink",
+        "canonical": "#0D140E",
+        "tonalRamp": ["#050805", "#0D140E", "#1A261C", "#2B3D2E", "#425946", "#647F68", "#94AD98", "#D9E5DB"]
+      },
+      "status-warning": {
+        "role": "tertiary",
+        "displayName": "Warning Parchment (AA)",
+        "canonical": "#D8C496",
+        "tonalRamp": ["#2B2416", "#4D4129", "#75633F", "#A38D60", "#D8C496", "#E3D4B1", "#EFE5CE", "#F8F4EB"]
+      },
+      "danger-ink": {
+        "role": "primary",
+        "displayName": "Danger Coral (AA Text-Safe)",
+        "canonical": "#FF7B8C",
+        "tonalRamp": ["#3B1218", "#66202A", "#963240", "#CC4F60", "#FF7B8C", "#FF9CA9", "#FFC2CA", "#FFE8EB"]
+      },
+      "danger-bg": {
+        "role": "primary",
+        "displayName": "Danger Tint Fill",
+        "canonical": "rgba(255, 123, 140, 0.14)",
+        "tonalRamp": ["#3B1218", "#66202A", "#963240", "#CC4F60", "#FF7B8C", "#FF9CA9", "#FFC2CA", "#FFE8EB"]
+      },
+      "danger-border": {
+        "role": "primary",
+        "displayName": "Danger Border",
+        "canonical": "rgba(255, 123, 140, 0.45)",
+        "tonalRamp": ["#3B1218", "#66202A", "#963240", "#CC4F60", "#FF7B8C", "#FF9CA9", "#FFC2CA", "#FFE8EB"]
+      },
+      "reader-backdrop": {
+        "role": "neutral",
+        "displayName": "Reader Matte Backdrop",
+        "canonical": "#0A0A0A",
+        "tonalRamp": ["#030303", "#0A0A0A", "#171717", "#2A2A2A", "#454545", "#6E6E6E", "#A6A6A6", "#EBEBEB"]
+      }
     },
-    "breakpoints": [
-      { "name": "phone-vertical", "value": "< 640pt (forced single-page Reader, Spread hidden, floating bottom dock)" },
-      { "name": "compact-tablet", "value": "640pt–1179pt (slide-over drawer, Spread toggle visible, defaults Single < 900pt)" },
-      { "name": "wide-desktop", "value": ">= 1180pt (collapsible 220pt left rail, full-width Settings pill bar + single active sheet)" }
+    "typographyMeta": {
+      "display-title": { "displayName": "Display Title", "purpose": "Unabridged fluid Series Detail hero title (desktop)." },
+      "display-mobile": { "displayName": "Display Mobile", "purpose": "Series Detail hero title at compact widths." },
+      "page-title": { "displayName": "Page Title", "purpose": "Top-level view headings (Library, Continue Reading, Collections & Folders, Settings)." },
+      "section-title": { "displayName": "Section Title", "purpose": "Brand wordmark, Settings card titles, and modal headers." },
+      "card-title": { "displayName": "Card Title", "purpose": "2-line clamped manga series titles below cover art." },
+      "body": { "displayName": "Body", "purpose": "Descriptions, summaries, row labels, and search input." },
+      "meta-tabular": { "displayName": "Meta Tabular", "purpose": "Chapter progress, folder counts, page counters, and Settings subtitles (tnum)." },
+      "keycap": { "displayName": "Keycap", "purpose": "Monospace keyboard shortcut chips." }
+    },
+    "shadows": [
+      { "name": "slab-float", "value": "0 10px 24px rgba(0, 0, 0, 0.34)", "purpose": "Floating rail, tablet drawer, Settings card, and modals." },
+      { "name": "pill-float", "value": "0 6px 18px rgba(0, 0, 0, 0.34)", "purpose": "Search capsule, circular triggers, bottom dock, Settings tab bar, Reader HUD." },
+      { "name": "sliding-plate", "value": "0 3px 10px rgba(0, 0, 0, 0.22)", "purpose": "Non-frosted active sliding selection plate." },
+      { "name": "cover-rest", "value": "0 8px 18px rgba(0, 0, 0, 0.34)", "purpose": "Borderless 2:3 cover jacket resting elevation." },
+      { "name": "cover-hover", "value": "0 12px 30px rgba(0, 0, 0, 0.44)", "purpose": "Borderless 2:3 cover jacket hover elevation (SWIFT)." },
+      { "name": "menu-surface", "value": "0 6px 16px rgba(0, 0, 0, 0.34)", "purpose": "Non-glass overflow menu and dropdown overlays." },
+      { "name": "primary-cta", "value": "0 4px 14px rgba(0, 0, 0, 0.28)", "purpose": "Primary crimson capsule action buttons." }
     ],
-    "radii": {
-      "cover": "10pt",
-      "card": "14pt",
-      "sheet": "20pt",
-      "slab": "22pt",
-      "modal": "18pt",
-      "pill": "999pt",
-      "brand-mark": "8pt",
-      "keycap": "6pt"
-    },
-    "bloodThemePresets": ["Blood", "Gruvbox", "Tokyo Night", "Pink Bliss"],
-    "customThemesDir": "~/.config/shiro/themes/*.toml",
-    "tomlThemeKeys": ["name", "is_light", "bg_top", "bg_bottom", "accent_a", "accent_b", "accent_highlight", "ink_primary", "reader_backdrop", "frost_strength"],
+    "motion": [
+      { "name": "INSTANT", "value": "0.10s / 0.10s, bounce 0.0", "purpose": "Hover and press feedback." },
+      { "name": "LEAD", "value": "0.15s", "purpose": "Leading edge of sliding selection plates." },
+      { "name": "TRAIL", "value": "0.22s", "purpose": "Trailing edge of sliding selection plates." },
+      { "name": "SWIFT", "value": "0.20s / 0.15s, bounce 0.0", "purpose": "Cover hover lift and Reader HUD fade/slide." },
+      { "name": "SNAP", "value": "0.25s, bounce 0.0", "purpose": "Settings toggle switches." },
+      { "name": "POP", "value": "0.25s / 0.20s, bounce 0.15 / 0.05", "purpose": "Collapsed top-bar expand-rail button and toasts." },
+      { "name": "GLIDE", "value": "0.28s / 0.23s, bounce 0.0", "purpose": "View transitions, tablet drawer slide, Settings card enter, cover stagger." },
+      { "name": "MORPH", "value": "0.30s / 0.27s, bounce 0.16 / 0.08", "purpose": "Shared-element cover handoff and open_modal_shell dialogs." },
+      { "name": "SETTLE", "value": "0.30s / 0.24s, bounce 0.0", "purpose": "Adaptive backdrop fade and accordion disclosures." },
+      { "name": "REFLOW", "value": "0.40s / 0.32s, bounce 0.0", "purpose": "Desktop sidebar full collapse (224pt -> 0pt)." }
+    ],
+    "breakpoints": [
+      { "name": "phone-vertical", "value": "< 640pt (forced single-page Reader, Spread hidden, 64pt floating bottom dock)" },
+      { "name": "compact-tablet", "value": "640pt–1179pt (slide-over drawer, Spread toggle visible, defaults Single < 900pt)" },
+      { "name": "wide-desktop", "value": ">= 1180pt (collapsible 224pt rail -> 0pt, floating expand pill, full Settings pill bar)" },
+      { "name": "compact-stack", "value": "< 380pt (centered Detail hero and compact 22pt title)" }
+    ],
+    "themeContractModule": "src/theme/theme.blood",
+    "presetsModule": "src/theme/presets.blood",
+    "stylesModule": "src/theme/styles.blood",
+    "iconsModule": "src/components/icons.blood",
     "glassMaterial": {
       "frost": 0.84,
+      "frostClamp": [0.68, 0.96],
       "maxFrostedPerFrame": 8,
+      "macMetalSource": "pkg/ui/mac/metal_mac.m",
       "nonModalRequiresBlocksInputFalse": true,
-      "nativeGradient": "ui.Gradient is axis-aligned (vertical: bool); glass sheen uses ui.GlassRim",
-      "crossPlatformNote": "macOS Metal blurs QUAD_FROST (max 8); Windows UI_CAP_GLASS unset & Linux WGSL omits blur — AA contrast holds without blur",
-      "bloodFill": "rgba(36,28,31,0.84) -> rgba(17,14,16,0.82)",
-      "gruvboxFill": "rgba(44,40,36,0.86) -> rgba(27,29,30,0.84)",
-      "tokyoFill": "rgba(30,33,48,0.86) -> rgba(20,22,32,0.84)",
-      "pinkFill": "rgba(255,255,255,0.88) -> rgba(255,238,246,0.84)"
+      "nativeGradient": "ui.Gradient (axis-aligned vertical: bool); rim lighting via ui.GlassRim",
+      "crossPlatformNote": "macOS Metal blurs QUAD_FROST (max 8); Windows and Linux WGSL render tinted rim-lit glass without backdrop blur — AA contrast verified against glass_fallback."
     },
-    "uiKitMap": {
-      "toggle": "ui.kit.switch",
-      "dropdown": "ui.kit.select",
-      "segmented": "ui.kit.segments",
-      "accordion": "ui.kit.accordion",
-      "dialog": "ui.kit.dialog",
-      "drawer": "ui.kit.drawer",
-      "popover": "ui.kit.popover",
-      "menu": "ui.kit.menu",
-      "toast": "ui.kit.toast_stack",
-      "counter": "ui.kit.Odometer"
-    },
-    "themeContractModule": "src/theme.blood (created in Phase 0)",
-    "adaptiveSeriesBackdrop": "pkg/kmeans + pkg/color -> ui.Gradient (Series Detail only, default ON)",
-    "motion": {
-      "engine": "Blood official ui.motion + pkg/motion closed-form analytical springs (zero custom math)",
-      "focalMoment": "View.shared(\"series-cover-${id}\") Library -> Series Detail cover handoff (ui.motion.MORPH, 0.30s/0.27s, bounce 0.16/0.08)",
-      "tokens": {
-        "hoverAndPress": "ui.motion.INSTANT (0.10s / 0.10s, bounce 0.0)",
-        "slidingPillPlate": "ui.motion.LEAD (0.15s) + ui.motion.TRAIL (0.22s) via ui.kit.segments pattern",
-        "hudAndScrims": "ui.motion.SWIFT (0.20s / 0.15s, bounce 0.0)",
-        "switches": "ui.motion.SNAP + ui.kit.SwitchSize.thumb press stretch (0.25s, bounce 0.0)",
-        "ctaToastsExpand": "ui.motion.POP (0.25s / 0.20s, bounce 0.15 / 0.05)",
-        "viewsDrawerReader": "ui.motion.GLIDE (0.28s / 0.23s, bounce 0.0)",
-        "coverHandoffAndModals": "ui.motion.MORPH (0.30s / 0.27s, bounce 0.16 / 0.08)",
-        "backdropAndAccordion": "ui.motion.SETTLE (0.30s / 0.24s, bounce 0.0)",
-        "sidebarCollapse": "ui.motion.REFLOW via View.spring_size() (0.40s / 0.32s, bounce 0.0)",
-        "overscroll": "ui.engine.rubber / band / unband (Apple RUBBER = 0.55)"
-      },
-      "prefApi": "ui.Session.set_motion(mut s, ui.MotionPref.{Full, Reduced, Instant})",
-      "staticAlways": ["frost blur strength", "idle 1000+ cover tiles", "manga page artwork (default Snap)"]
-    }
+    "customThemesDir": "~/.config/shiro/themes/*.toml",
+    "bloodThemePresets": ["Blood", "Gruvbox", "Tokyo Night", "Pink Bliss"]
   },
+  "components": [
+    {
+      "name": "Primary Button",
+      "kind": "button",
+      "refersTo": "primary-button",
+      "description": "High-emphasis crimson capsule CTA for Continue, Add Folder, and Browse Library.",
+      "html": "<button class=\"ds-btn-primary\" type=\"button\">Continue</button>",
+      "css": ".ds-btn-primary { background: linear-gradient(90deg, #C01933, #D92640); color: #FFFFFF; border: none; border-radius: 999px; padding: 10px 20px; font: 600 14px/1.2 system-ui, sans-serif; box-shadow: 0 4px 14px rgba(0,0,0,0.28); cursor: pointer; } .ds-btn-primary:hover { background: #D92640; } .ds-btn-primary:active { background: #C01933; } .ds-btn-primary:focus-visible { outline: 2px solid #FF4258; outline-offset: 2px; }"
+    },
+    {
+      "name": "Ghost Button",
+      "kind": "button",
+      "refersTo": "ghost-button",
+      "description": "Borderless secondary action pill with subtle hairline hover fill.",
+      "html": "<button class=\"ds-btn-ghost\" type=\"button\">Rescan</button>",
+      "css": ".ds-btn-ghost { background: transparent; color: rgba(230,228,224,0.84); border: none; border-radius: 999px; padding: 8px 12px; font: 500 14px/1.2 system-ui, sans-serif; cursor: pointer; } .ds-btn-ghost:hover { background: rgba(230,228,224,0.10); color: #E6E4E0; } .ds-btn-ghost:active { background: rgba(220,31,58,0.20); } .ds-btn-ghost:focus-visible { outline: 2px solid #FF4258; outline-offset: 2px; }"
+    },
+    {
+      "name": "Danger Button",
+      "kind": "button",
+      "refersTo": "danger-button",
+      "description": "Confirmation-gated destructive action pill (Reset Progress, Reset Prefs, Remove).",
+      "html": "<button class=\"ds-btn-danger\" type=\"button\">Remove</button>",
+      "css": ".ds-btn-danger { background: rgba(255,123,140,0.14); color: #FF7B8C; border: 1px solid rgba(255,123,140,0.45); border-radius: 999px; padding: 9px 16px; font: 600 14px/1.2 system-ui, sans-serif; cursor: pointer; } .ds-btn-danger:hover { background: rgba(255,123,140,0.22); } .ds-btn-danger:active { background: rgba(255,123,140,0.28); } .ds-btn-danger:focus-visible { outline: 2px solid #FF4258; outline-offset: 2px; }"
+    },
+    {
+      "name": "Inline Search Capsule",
+      "kind": "input",
+      "refersTo": "floating-bar",
+      "description": "48pt floating smoked-glass search bar with inline editing and Ctrl+K Quick Switcher chip.",
+      "html": "<div class=\"ds-search-capsule\"><svg width=\"16\" height=\"16\" viewBox=\"0 0 16 16\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.6\"><circle cx=\"6.8\" cy=\"6.8\" r=\"4.8\"/><path d=\"M10.4 10.4L14.2 14.2\"/></svg><input type=\"text\" placeholder=\"Search series, authors…\" /><kbd>Ctrl+K</kbd></div>",
+      "css": ".ds-search-capsule { display: flex; align-items: center; gap: 10px; height: 48px; padding: 0 16px; border-radius: 999px; background: linear-gradient(180deg, rgba(36,28,31,0.84), rgba(17,14,16,0.82)); border: 1px solid rgba(230,228,224,0.15); color: #E6E4E0; box-shadow: 0 6px 18px rgba(0,0,0,0.34); } .ds-search-capsule input { flex: 1; background: transparent; border: none; color: #E6E4E0; caret-color: #FF4258; font: 400 14px/1.2 system-ui, sans-serif; outline: none; } .ds-search-capsule kbd { font: 600 11px/1.1 ui-monospace, monospace; padding: 3px 6px; border-radius: 6px; background: rgba(230,228,224,0.10); color: rgba(230,228,224,0.84); } .ds-search-capsule:hover { border-color: rgba(255,92,112,0.34); } .ds-search-capsule:focus-within { border-color: #FF4258; }"
+    },
+    {
+      "name": "Borderless Cover Card",
+      "kind": "card",
+      "refersTo": "cover-art",
+      "description": "2:3 squircle manga cover floating directly on the matte canvas with zero box chrome.",
+      "html": "<button class=\"ds-cover-card\" type=\"button\"><div class=\"ds-cover-art\"><span class=\"ds-badge\">3</span></div><div class=\"ds-cover-title\">Vagabond</div><div class=\"ds-cover-meta\">21 / 37</div></button>",
+      "css": ".ds-cover-card { width: 168px; background: transparent; border: none; padding: 0; text-align: left; color: #E6E4E0; cursor: pointer; display: flex; flex-direction: column; gap: 8px; } .ds-cover-art { position: relative; width: 168px; height: 252px; border-radius: 10px; background: linear-gradient(180deg, #141012, #0D0D0D); box-shadow: 0 8px 18px rgba(0,0,0,0.34); transition: transform 0.2s, box-shadow 0.2s; } .ds-badge { position: absolute; top: 8px; right: 8px; min-width: 20px; padding: 2px 6px; border-radius: 999px; background: #C01933; color: #FFFFFF; font: 600 11px/1.2 system-ui, sans-serif; text-align: center; } .ds-cover-title { font: 600 14px/1.3 system-ui, sans-serif; color: #E6E4E0; } .ds-cover-meta { font: 500 12px/1.25 system-ui, sans-serif; font-variant-numeric: tabular-nums; color: rgba(230,228,224,0.72); } .ds-cover-card:hover .ds-cover-art { transform: translateY(-3px); box-shadow: 0 12px 30px rgba(0,0,0,0.44); } .ds-cover-card:active { opacity: 0.92; } .ds-cover-card:focus-visible .ds-cover-art { outline: 2px solid #FF4258; }"
+    },
+    {
+      "name": "Settings Pill Tab Bar",
+      "kind": "nav",
+      "refersTo": "floating-bar",
+      "description": "Persistent 4-tab smoked-glass bar with non-frosted LEAD/TRAIL sliding selection plate.",
+      "html": "<div class=\"ds-tab-bar\"><span class=\"ds-tab-plate\"></span><button class=\"ds-tab is-active\" type=\"button\">Appearance</button><button class=\"ds-tab\" type=\"button\">Reader</button><button class=\"ds-tab\" type=\"button\">Library</button><button class=\"ds-tab\" type=\"button\">Shortcuts</button></div>",
+      "css": ".ds-tab-bar { position: relative; display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; height: 56px; padding: 6px; border-radius: 999px; background: linear-gradient(180deg, rgba(36,28,31,0.84), rgba(17,14,16,0.82)); border: 1px solid rgba(230,228,224,0.15); box-shadow: 0 6px 18px rgba(0,0,0,0.34); } .ds-tab-plate { position: absolute; top: 6px; left: 6px; bottom: 6px; width: calc(25% - 5px); border-radius: 999px; background: rgba(220,31,58,0.20); border: 1px solid rgba(255,92,112,0.34); box-shadow: 0 3px 10px rgba(0,0,0,0.22); } .ds-tab { position: relative; background: transparent; border: none; border-radius: 999px; color: rgba(230,228,224,0.72); font: 500 14px/1.2 system-ui, sans-serif; cursor: pointer; } .ds-tab.is-active { color: #E6E4E0; font-weight: 600; } .ds-tab:hover { background: rgba(230,228,224,0.10); } .ds-tab:focus-visible { outline: 2px solid #FF4258; }"
+    },
+    {
+      "name": "Modal Shell",
+      "kind": "custom",
+      "refersTo": "modal-surface",
+      "description": "Shared blocking modal shell (open_modal_shell) with MORPH entrance and scrim-click dismiss.",
+      "html": "<div class=\"ds-modal\"><h3>Are you sure?</h3><p>Remove this folder from shiro? Your files remain safely on disk.</p><div class=\"ds-modal-acts\"><button class=\"ds-btn-ghost\" type=\"button\">Cancel</button><button class=\"ds-btn-danger\" type=\"button\">Remove</button></div></div>",
+      "css": ".ds-modal { width: 420px; padding: 20px; border-radius: 18px; background: linear-gradient(180deg, rgba(36,28,31,0.84), rgba(17,14,16,0.82)); border: 1px solid rgba(230,228,224,0.15); color: #E6E4E0; box-shadow: 0 10px 24px rgba(0,0,0,0.34); display: flex; flex-direction: column; gap: 16px; } .ds-modal h3 { margin: 0; font: 600 17px/1.25 system-ui, sans-serif; } .ds-modal p { margin: 0; font: 400 14px/1.45 system-ui, sans-serif; color: rgba(230,228,224,0.84); } .ds-modal-acts { display: flex; justify-content: flex-end; gap: 10px; }"
+    }
+  ],
   "narrative": {
     "northStar": "Quiet Gallery, Floating Glass",
-    "overview": "shiro removes chrome so manga art dominates every viewport. 2:3 squircle covers float borderless on a calm obsidian-to-ember canvas, while frosted Liquid Glass is reserved strictly for floating bars, Reader auto-hiding HUD, drawer, Quick Switcher modal, and mobile bottom navigation.",
+    "overview": "shiro strips chrome away so manga art commands every viewport. Borderless 2:3 squircle covers float directly on a calm, matte obsidian-to-ember canvas, carrying no permanent borders, stickers, or glass boxes. Floating frosted smoked glass belongs exclusively to transient or structural chrome — the collapsible desktop navigation rail, inline search capsule, circular expand/menu triggers, tablet drawer, phone bottom dock, Settings pill bar and active section card, Reader auto-hiding HUD, modals, and toasts.",
     "keyCharacteristics": [
-      "Borderless 2:3 squircle cover art floating directly on the matte theme canvas.",
-      "Floating frosted glass strictly on overlays, HUD, modals, and mobile bottom navigation.",
-      "3-tier adaptive shell: wide desktop (>=1180), split/tablet (640–1179), phone/vertical (<640).",
-      "4 WCAG AA themes (Blood default, Gruvbox, Tokyo Night, Pink Bliss) + ~/.config/shiro/themes/*.toml.",
-      "Adaptive Series Detail backdrop via pkg/kmeans + pkg/color; pure matte theme-matched Reader."
+      "Borderless 2:3 squircle cover art floating directly on the matte theme canvas with quiet unread badges (only when > 0) and 2-line CJK-safe titles.",
+      "One unified smoked-glass material (frost_strength: 0.84, clamped 0.68–0.96) with a 2-stop vertical gradient fill, optical ui.GlassRim, and non-blocking overlays (blocks_input: false).",
+      "3-tier adaptive shell across Desktop (>= 1180pt), Tablet (640–1179pt), and Phone (< 640pt) with 0pt full sidebar collapse on desktop.",
+      "4 built-in WCAG AA themes (Blood, Gruvbox, Tokyo Night, Pink Bliss) plus custom .toml themes with automatic contrast-safe fallback to Blood.",
+      "Adaptive Series Detail backdrop extracted from cover art (src/theme/adaptive.blood); Reader canvas remains pure matte theme backdrop."
     ],
     "rules": [
       { "name": "The Artwork First Rule", "body": "Cover art and manga pages carry zero tint, blur, stickers, or gradient badges at rest.", "section": "colors" },
-      { "name": "The Floating-Only Glass Rule", "body": "Never stack frosted glass inside frosted glass. Glass belongs strictly on floating navigation, overlays, HUD, modals, and the 4 Settings section sheets. Collections & Folders and Series Detail volume rows stay flat hairline rules.", "section": "elevation" },
-      { "name": "The Zero Jargon Rule", "body": "No internal package names, database labels, filesystem paths, or architecture notes in primary UI copy.", "section": "overview" },
-      { "name": "The Tokenized Theme Rule", "body": "Every color, border, scrim, option background, and focus ring reads from ThemePalette.", "section": "colors" }
+      { "name": "The Tokenized Theme Rule", "body": "Every color, border, scrim, option background, menu surface, and focus ring reads from ThemePalette (zero hardcoded hex literals in views).", "section": "colors" },
+      { "name": "The Floating-Only Glass Rule", "body": "Never stack frosted glass inside frosted glass. Glass belongs strictly on floating navigation, overlays, HUD, modals, and the active Settings card. Collections & Folders, Series Detail volume rows, Quick Switcher results, and Folder Picker rows stay flat 1pt hairline rules.", "section": "elevation" }
     ],
     "dos": [
-      "Do float 2:3 squircle manga covers borderless on the canvas.",
-      "Do reserve frosted Liquid Glass strictly for floating bars, bottom nav, drawer, Reader HUD, and modals.",
-      "Do enforce WCAG AA (>= 4.5:1) contrast across every theme preset and adaptive cover backdrop.",
-      "Do support all 3 adaptive tiers (>= 1180, 640–1179, < 640) with real navigation and single-page Reader.",
-      "Do use semantic focusable controls (>= 44x44pt on touch) and honor reduced-motion preferences."
+      "Do float 2:3 squircle manga covers borderless on the matte canvas (RADIUS_COVER = 10pt, zero box chrome).",
+      "Do reserve frosted smoked glass strictly for floating bars, tablet drawer, phone bottom dock, Settings pill bar & active card, Reader HUD, modals, and toasts (blocks_input: false on non-modal overlays, <= 8 simultaneous frosted layers).",
+      "Do keep every color, rim, scrim, menu surface, focus ring, radius, spacing, and spring sourced from src/theme/theme.blood, src/theme/presets.blood, src/theme/styles.blood, and ui.motion.*.",
+      "Do enforce WCAG AA (>= 4.5:1) contrast across all 4 built-in themes (including Pink Bliss light mode) and untinted glass_fallback fills.",
+      "Do support all 3 adaptive tiers (>= 1180pt, 640–1179pt, < 640pt) with >= 44×44pt touch targets, single-page Reader below 640pt, and 0pt full sidebar collapse on desktop.",
+      "Do gate every irreversible action (Reset Progress, Reset Prefs, Remove folder, Remove series, Mark All Read) behind open_modal_shell.",
+      "Do mirror the Reader scrubber and turn chevrons in RTL mode and keep volume subtitles/labels readable with split truncation on the title pill."
     ],
     "donts": [
-      "Don't wrap every cover card or volume row inside glowing bordered glass boxes.",
-      "Don't stamp ADAPTIVE GRADIENT, READING, or bright gradient stickers onto cover jackets.",
-      "Don't leak internal package names, raw paths, or spec notes into UI copy.",
-      "Don't hide navigation below 820px without providing a drawer or thumb-zone bottom bar.",
-      "Don't force a 2-page spread on narrow/portrait screens."
+      "Don't nest frosted glass inside frosted glass (sliding plates, dropdown menus, list rows, and Settings rows stay flat).",
+      "Don't wrap every cover tile or volume row in bordered glowing boxes or stamp stickers (READING, ADAPTIVE GRADIENT) onto cover art.",
+      "Don't hardcode hex literals in views or components outside src/theme/theme.blood and src/theme/presets.blood.",
+      "Don't leak internal package names (pkg/*), SQLite, raw filesystem paths, or architecture notes into primary UI copy.",
+      "Don't combine View.spring with Style.transition/Style.animate on the same node, animate frost blur strength, or run idle animations on 1,000+ cover tiles.",
+      "Don't force a 2-page spread on < 640pt phones or build an in-app color picker (custom themes live in ~/.config/shiro/themes/*.toml)."
     ]
   }
 }

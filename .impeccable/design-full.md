@@ -131,12 +131,12 @@ components:
 
 Light themes explicitly set `color-scheme: light` and light-tinted borders (`rgba(52,26,41,0.16)`) so native menus and control outlines remain crisp instead of disappearing into white glass.
 
-### Unified Glass & Control Token Matrix (`src/theme.blood` Contract)
+### Unified Glass & Control Token Matrix (`src/theme/theme.blood` Contract)
 
 Every floating glass surface reads from **one** material tuple (`ui.Glass.Surface` / `ui.Glass.Pill`, `frost: 0.84`, `ui.GlassRim` sheen/rim, `1pt` border). In the HTML preview, the specular top-to-bottom tint uses a CSS `165°` gradient + `blur(26px) saturate(145%)`; in native Blood `pkg/ui`, `ui.Gradient` is strictly 2-stop axis-aligned (`vertical: bool`), while diagonal glass light comes from `ui.GlassRim { width, glow_spread, glow, prism, sheen, corner, wash }`. Contrast is verified `>= 4.5:1` muted / `>= 6.36:1` primary even over pure `#FFFFFF` manga pages (dark themes) and `#000000` covers (`Pink Bliss`).
 
 > **Verified `pkg/ui` Cross-Platform & Overlay Caveats (Phase 0 Source Audit):**
-> - **`MAX_FROSTED = 8` hard limit (`mac/metal_mac.m:103`):** macOS blurs at most 8 `QUAD_FROST` overlay quads per frame (any beyond draw unfrosted). Our maximum simultaneous count is **5** (mobile Settings + bottom dock + modal + toast) — never add per-tile or per-row frost.
+> - **`MAX_FROSTED = 8` hard limit (`pkg/ui/mac/metal_mac.m`):** macOS blurs at most 8 `QUAD_FROST` overlay quads per frame (any beyond draw unfrosted). Our maximum simultaneous count is **5** (mobile Settings + bottom dock + modal + toast) — never add per-tile or per-row frost.
 > - **Windows & Linux blur parity:** `win/shell_win.c` leaves `UI_CAP_GLASS` unset and `linux/shaders.wgsl.inc` currently omits backdrop blur — both render tinted rim-lit glass cleanly, so `glass_fill` / `glass_fallback` **must** remain AA-readable without blur.
 > - **`blocks_input: false`:** `ui.Style { overlay: true }` defaults to `blocks_input: true`. Always pass **`blocks_input: false`** on non-modal frosted surfaces (sidebar rail, search bar, Settings pill bar, active Settings card, bottom dock, Reader HUD) so clicks and focus pass through normally.
 
@@ -303,7 +303,7 @@ Before shipping any new view, sheet, setting, or control in `shiro`, match these
 | Cover-to-detail navigation | `View.shared("series-cover-${id}")` | Borderless `2:3` squircle cover | `ui.motion.MORPH` |
 | Rolling digit counter | `ui.kit.Odometer.with_spring` | Tabular numerals (`tnum`) | `ui.motion.SWIFT` |
 
-- **Tokens only:** In Blood code, read every color, radius, spacing, glass stop, and spring from `src/theme.blood` (`ThemePalette`) and `ui.motion.*`. Zero hardcoded hex colors or magic durations.
+- **Tokens only:** In Blood code, read every color, radius, spacing, glass stop, and spring from `src/theme/theme.blood` (`ThemePalette`) and `ui.motion.*`. Zero hardcoded hex colors or magic durations.
 - **Responsive check:** Test `>= 1180pt` (rail), `640–1179pt` (drawer), `< 640pt` (bottom dock, forced single-page Reader, hidden Spread toggle), and `320pt` ultra-thin width. Touch targets `>= 44×44pt`.
 - **Edge cases:** 80+ char isekai titles, unspaced CJK titles, split-truncation Reader pill (`· Vol. X` never clips), RTL scrubber mirroring, empty/loading/error states, and zero developer jargon.
 - **Accessibility:** Full keyboard reachability, visible `:focus-visible` ring, `aria-current` / `role="tablist"` / `aria-hidden` parity, `MotionPref.Reduced` + `.Instant` support, and WCAG AA `>= 4.5:1` across all 4 presets including **Pink Bliss** light mode.
