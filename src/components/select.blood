@@ -1,10 +1,9 @@
 namespace shiro
 
-// Unified smoked-glass & flat hairline UI primitives derived strictly from `ThemePalette`.
-// Every non-modal frosted overlay uses `surface_slab` / `surface_pill` (`overlay: true, blocks_input: false`).
-// Never nest glass inside another glass container.
+// ThemePalette-styled select trigger, anchored dropdown popover, and `< 640pt` bottom sheet.
+// Uses `blocking_scrim` (`scrim.blood`) and `open_bottom_sheet_shell` (`modal.blood`).
 
-/// ThemePalette-styled select trigger button (`menu_surface_style()`, `focus_ring` when open).
+/// Renders the select trigger button (`menu_surface_style()`, `focus_ring` when open).
 pub fn themed_select_trigger<Msg>(
     mut v: ui.View<Msg>,
     key: str,
