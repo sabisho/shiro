@@ -14,7 +14,7 @@
 flowchart TD
     subgraph UI["UI Thread (pkg/ui + ui.Session / ui.Window)"]
         Loop["app/loop.blood<br/>Event loop & texture lifecycle"]
-        Theme["theme.blood / theme/*<br/>ThemePalette & Style builders"]
+        Theme["theme/*<br/>ThemePalette & Style builders"]
         Views["views/*<br/>Library, Detail, Reader,<br/>Quick Switcher, Settings"]
         TexCache["render/tex_cache.blood<br/>GPU ImageId LRU + budgets"]
     end
@@ -122,13 +122,13 @@ bloody-read/
 ├── .impeccable/               # design.json, surfaces/, mocks/shiro-preview.html, audit/
 └── src/
     ├── main.blood             # Entry: provide Host/PoolTasks/WindowHost, boot loop
-    ├── theme.blood            # Single-source ThemePalette, radii, spacing, glass & preset tokens
     ├── app/
     │   ├── state.blood        # AppState, Route, LibraryFilter, ReaderState, Settings
     │   ├── msg.blood          # Typed Msg enum (UI, keyboard, worker results, timers)
     │   ├── update.blood       # Pure state transitions + Cmd/Worker job dispatch
     │   └── loop.blood         # ui.Window event loop, wakeup drain, GPU texture sync
     ├── theme/
+    │   ├── theme.blood        # Single-source ThemePalette, radii, spacing, glass & preset tokens
     │   ├── presets.blood      # Blood (default), Gruvbox, Tokyo Night, Pink Bliss
     │   ├── toml_loader.blood  # Discover & parse ~/.config/shiro/themes/*.toml via pkg/toml
     │   ├── adaptive.blood     # pkg/kmeans + pkg/color dominant 2-color gradient extractor
@@ -305,7 +305,7 @@ Each phase ends with passing `nix develop -c blood test` + runnable verification
 
 | Phase | Deliverable | Exit Criteria |
 |---|---|---|
-| **0. Scaffold & Verify Deps** | `package.blood`, add official deps, create `src/theme.blood` from `DESIGN.md`, verify `pkg/image` support for PNG/JPEG/WebP/AVIF/JXL, verify `View.text_box` 2-line CJK clip & Linux frost/glass behavior. | Minimal `shiro` window opens on GPU with Blood backdrop gradient and `blood check && blood lint && blood build` clean. |
+| **0. Scaffold & Verify Deps** | `package.blood`, add official deps, create `src/theme/theme.blood` from `DESIGN.md`, verify `pkg/image` support for PNG/JPEG/WebP/AVIF/JXL, verify `View.text_box` 2-line CJK clip & Linux frost/glass behavior. | Minimal `shiro` window opens on GPU with Blood backdrop gradient and `blood check && blood lint && blood build` clean. |
 | **1. Theme Engine & Glass Kit** | `src/theme/*` (4 presets + `pkg/toml` loader + `pkg/kmeans` adaptive extractor) and `src/components/*` (unified glass rail, search capsule, pill bar, squircle cover card, continue card, progress bar). | Showcase renders all glass/pill/motion primitives (`<= 8` frosted overlays), loads a test `.toml` theme, and switches live. |
 | **2. Local Storage & Scanner** | `src/store/*` (`bsqlite` schema, prepared statements, WAL, thumb cache), `src/library/*` (natural CJK/numeric sort, incremental scanner), `src/media/*` (`zip`, `image`, `ComicInfo.xml`). | Unit tests pass against synthetic CBZ/ZIP archives, image folders, Unicode/CJK names, and `ComicInfo.xml` via `MemFs` / `TempDir`. |
 | **3. Library Home, Detail & Switcher** | `src/views/shell.blood` (3-tier adaptive), `library.blood` (virtualized grid + Continue strip + empty state), `detail.blood` (shared-element `MORPH` handoff + adaptive backdrop + flat hairline volumes), `folder_picker.blood`, `/` search & `Ctrl+K` switcher. | Smooth scrolling with synthetic 1,000+ series index; `h/j/k/l` navigation; real local folder populates covers async; zero UI blocking. |

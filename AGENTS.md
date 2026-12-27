@@ -16,7 +16,7 @@ Read [PRODUCT.md](PRODUCT.md), [DESIGN.md](DESIGN.md), and [ARCHITECTURE.md](ARC
    - **Overlay rules:** always pass **`blocks_input: false`** on non-modal `overlay: true` surfaces (defaults to `true`!). Keep **simultaneous frosted overlays `<= 8`** (`MAX_FROSTED = 8` in `mac/metal_mac.m`). Ensure AA contrast even without backdrop blur (Windows/Linux render tinted rim-lit glass). `ui.Gradient` is strictly horizontal/vertical (`vertical: bool`), not diagonal.
    - **Floating-only glass:** never nest glass inside glass. `Collections & Folders` lists and `Series Detail` volume rows stay flat `1pt` hairline rules.
 3. **Tokenized theming — zero hardcoded hex literals in views.**
-   - Once Phase 0 creates `src/theme.blood`, **every** color, rim, scrim, focus ring, switch track, danger state, radius, spacing, and motion token must come from `ThemePalette` / design tokens. Note `ui.tokens.Theme` is strictly `.Dark | .Light` — pair `ui.kit` headless FSMs (`AccordionState`, `PopoverState`, `ToastQueue`, `SwitchPose`, `SwitchTrack`, `Odometer`) with `ThemePalette`-styled `ui.View` primitives (or `ThemeScopeStack`) for custom presets.
+   - Once Phase 0 creates `src/theme/theme.blood`, **every** color, rim, scrim, focus ring, switch track, danger state, radius, spacing, and motion token must come from `ThemePalette` / design tokens. Note `ui.tokens.Theme` is strictly `.Dark | .Light` — pair `ui.kit` headless FSMs (`AccordionState`, `PopoverState`, `ToastQueue`, `SwitchPose`, `SwitchTrack`, `Odometer`) with `ThemePalette`-styled `ui.View` primitives (or `ThemeScopeStack`) for custom presets.
    - Built-in presets: **Blood** *(default)*, **Gruvbox**, **Tokyo Night**, **Pink Bliss** *(light)*. Custom themes live strictly in `~/.config/shiro/themes/*.toml` (picked via `ui.kit.select`). Never build an in-app color picker.
 4. **3-tier adaptive layout with one canonical `640pt` Phone/Tablet seam.**
    - **`>= 1180pt` (Desktop):** collapsible inset floating glass rail (`256pt` / `[` shortcut), full-width search bar.
@@ -28,7 +28,7 @@ Read [PRODUCT.md](PRODUCT.md), [DESIGN.md](DESIGN.md), and [ARCHITECTURE.md](ARC
    - Wire Settings → Motion to `ui.Session.set_motion(mut s, pref)`. Never combine `View.spring` with `Style.animate` / `Style.transition` on the same node. Use `Style { fade_enter, fade_exit }` for fades so `MotionPref.Reduced` preserves smooth fades. Never animate `frost` blur strength or idle 1,000+ cover tiles.
 6. **Strict product scope & copy hygiene.**
    - **Offline-first, zero network, zero telemetry.**
-   - **Media scope:** CBZ/ZIP archives and image folders strictly limited to **PNG, JPEG, WebP, AVIF, and JPEG-XL (`.jxl`)**. Do not add unsupported formats or custom decoders.
+   - **Media scope:** CBZ/ZIP archives and image folders only. In v1, **PNG, JPEG, and WebP** decode natively; **AVIF and JPEG-XL (`.jxl`)** are recognized and reported as unsupported until `pkg/image` adds codecs. Do not add unsupported formats or custom decoders.
    - **Zero jargon:** never put package names (`pkg/*`), `SQLite`, raw paths, or spec notes in primary UI copy.
    - **Long-title & CJK rules:** 2-line clamp on grid/continue/volume titles (`overflow-wrap: anywhere`), unabridged fluid hero title on Series Detail, and **split truncation** on the Reader title pill (`series_name` ellipses first; `· Vol. X` never truncates).
    - **RTL Reader:** when reading RTL, mirror scrubber and chevrons (`dir="rtl"`, `‹` = Next, `›` = Prev).

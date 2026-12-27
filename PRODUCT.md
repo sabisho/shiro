@@ -4,7 +4,7 @@
 
 ## Platform
 
-desktop (adaptive down to vertical monitors, split panes, and mobile viewports)
+adaptive
 
 ## Stack
 
@@ -31,7 +31,7 @@ A strictly local, offline-first, zero-network native manga reader built end-to-e
 ## Capabilities and Constraints
 
 ### Confirmed v1 capabilities
-- **Local media ingestion:** Folders of images and CBZ/ZIP archives only, strictly limited to **PNG, JPEG, WebP, AVIF, and JPEG-XL (`.jxl`)** image files (no GIF/BMP/TIFF, no PDF, no OPDS/self-hosted servers, no online sources/extensions in v1).
+- **Local media ingestion:** Folders of images and CBZ/ZIP archives only. In v1, **PNG, JPEG, and WebP** decode natively; **AVIF and JPEG-XL (`.jxl`)** are detected and surfaced with non-blocking warnings until codec support lands in `pkg/image` (no GIF/BMP/TIFF, no PDF, no OPDS/self-hosted servers, no online sources/extensions in v1).
 - **Offline-first & zero network:** Purely local files; automatic incremental diff scan on app startup (plus manual rescan `Ctrl+R`); covers extracted from archives/folders; optional read-only `ComicInfo.xml` metadata parsing.
 - **GPU-rendered reading modes:** RTL/LTR single-page, double-page spreads, and vertical webtoon/long-strip scrolling with zero-stutter prefetching, zoom/pan, and distraction-free fullscreen.
 - **Library management:** Series grouping, reading status, progress tracking, collections/tags, local search/filtering, and a primary view combining a Continue Reading strip with the full series cover grid.

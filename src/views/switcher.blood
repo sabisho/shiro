@@ -58,11 +58,10 @@ pub fn rank_switcher_items(
     out
 }
 
-/// Props for the pure `switcher_modal` view function.
+/// Props for the pure `switcher_modal` view function (items slice borrowed zero-copy).
 pub struct SwitcherProps {
     pub open: bool
     pub query: str
-    pub items: Vec<SwitcherItem>
     pub selected_index: u64
     pub viewport_w: f32
     pub viewport_h: f32
@@ -75,14 +74,15 @@ pub fn switcher_width(viewport_w: f32) -> f32 {
     if avail < 560.0 { avail } else { 560.0 }
 }
 
-/// Renders the `Ctrl+K` Quick Switcher modal overlay.
+/// Renders the `Ctrl+K` Quick Switcher modal overlay (borrows `items` directly — zero per-frame clones).
 /// Emits zero nodes when `props.open == false`.
 pub fn switcher_modal<Msg>(
     mut v: ui.View<Msg>,
     key: str,
     p: ThemePalette,
     props: SwitcherProps,
-    on_close: || -> Msg,
+    items: [SwitcherItem],
+    on_close: || -> Msg from {},
     move on_move_up: Msg,
     move on_move_down: Msg,
     on_query_change: |move str| -> Msg,
@@ -97,7 +97,7 @@ pub fn switcher_modal<Msg>(
     let inner_w = ui.nonneg_f32(modal_w - modal_pad * 2.0)
     let row_h: f32 = if is_phone { TOUCH_MIN } else { 42.0 }
 
-    let results = rank_switcher_items(props.items, props.query, SWITCHER_MAX_RESULTS)
+    let results = rank_switcher_items(items, props.query, SWITCHER_MAX_RESULTS)
     let result_count = results.len()
     let clamped_sel = if result_count == 0u64 {
         0u64
@@ -107,21 +107,6 @@ pub fn switcher_modal<Msg>(
         props.selected_index
     }
 
-    let scrim_st = v.style(ui.Style {
-        bg: .Some(ui.Color.srgb(0u8, 0u8, 0u8, if p.is_light { 0.30 } else { 0.56 })),
-        overlay: true,
-        blocks_input: true,
-        fade_enter: true,
-        fade_exit: true,
-        transition: .Curve(motion.SWIFT.enter),
-    })
-    let modal_st = v.style(ui.Style {
-        fade_enter: true,
-        fade_exit: true,
-        enter_dy: 10.0,
-        transition: .Curve(motion.MORPH.enter),
-        ..surface_slab(p, RADIUS_MODAL)
-    })
     let field_st = v.style(ui.Style {
         bg: .Some(p.hairline),
         border: .Some(p.glass_rim),
@@ -151,27 +136,13 @@ pub fn switcher_modal<Msg>(
     let rule_st = v.style(hairline_divider_style(p))
     let top_pad: f32 = if is_phone { 48.0 } else { 96.0 }
 
-    let g_scrim = v.open_stack(key, ui.Box {
-        w: .Fill,
-        h: .Fill,
-        style: scrim_st,
-        align: .Center,
-        justify: .Start,
-        pad: ui.Insets { left: 16.0, top: top_pad, right: 16.0, bottom: 16.0 },
-    })
-    v.on_key(.Escape, ui.Mods {}, on_close())
-    v.on_key(.Up, ui.Mods {}, move on_move_up)
-    v.on_key(.Down, ui.Mods {}, move on_move_down)
-
-    let g_dlg = v.open_col("switcher-dialog", ui.Box {
-        w: .Fixed { pt: modal_w },
-        h: .Hug,
-        style: modal_st,
-        pad: ui.Insets.all(modal_pad),
-        gap: 12.0,
-        align: .Start,
-    })
-    v.describe_dialog()
+    let (g_scrim, g_dlg) = open_modal_shell(mut v, key, p, modal_w, modal_pad, top_pad, false, on_close)
+    v.key(.Up, ui.Mods {}, move on_move_up)
+    v.key(.Down, ui.Mods {}, move on_move_down)
+    if result_count > 0u64 {
+        let sel_id = items[results[clamped_sel].item_index].id
+        v.key(.Enter, ui.Mods {}, on_select_id(sel_id))
+    }
 
     // Search input row
     let g_sr = v.open_row("search-row", ui.Box {
@@ -198,7 +169,7 @@ pub fn switcher_modal<Msg>(
 
     // Flat hairline result rows (never nested glass, strictly <= 10 results)
     if result_count == 0u64 {
-        let msg = if props.items.is_empty() {
+        let msg = if items.is_empty() {
             "Your library is empty"
         } else {
             "No matching series"
@@ -220,7 +191,7 @@ pub fn switcher_modal<Msg>(
         loop (i: u64 = 0u64) {
             if i >= result_count { break }
             let res = results[i]
-            let item = props.items[res.item_index]
+            let item = items[res.item_index]
             let is_sel = i == clamped_sel
             let row_st = if is_sel { active_row_st } else { idle_row_st }
             let id = item.id
@@ -234,6 +205,7 @@ pub fn switcher_modal<Msg>(
                 align: .Center,
                 justify: .SpaceBetween,
             })
+            v.describe(if is_sel { ui.SELECTABLE | ui.SELECTED } else { ui.SELECTABLE }, "")
             v.on_click(on_select_id(id))
             let g_left = v.open_row("left", ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center })
             v.text("title", item.title, title_st)

@@ -32,6 +32,34 @@ pub fn active_pill_style(p: ThemePalette) -> ui.Style {
     }
 }
 
+/// Shared sliding selection plate moved strictly by `v.spring` (`LEAD` + `TRAIL`).
+/// Intentionally omits `Style.transition` and `Style.animate` so Blood never double-slides.
+@budget(max_heap_allocs: 0)
+pub fn sliding_plate_style(p: ThemePalette, radius: f32, corners: ui.CornerShape) -> ui.Style {
+    ui.Style {
+        bg: .Some(p.surface_active),
+        border: .Some(p.active_rim),
+        border_w: 1.0,
+        radius,
+        corners,
+        shadow_blur: 10.0,
+        shadow_dy: 3.0,
+        shadow_alpha: if p.is_light { 0.08 } else { 0.22 },
+    }
+}
+
+/// Subtle 1pt top-edge specular sheen token helper matching `--glass-spec`.
+@budget(max_heap_allocs: 0)
+pub fn glass_spec_color(p: ThemePalette) -> ui.Color {
+    p.glass_spec
+}
+
+/// Keyboard focus ring style wired from `p.focus_ring`.
+@budget(max_heap_allocs: 0)
+pub fn focus_ring_color(p: ThemePalette) -> ui.Color {
+    p.focus_ring
+}
+
 /// Primary capsule call-to-action button (`accent_a -> accent_b` with verified `accent_ink`).
 @budget(max_heap_allocs: 0)
 pub fn primary_cta_style(p: ThemePalette) -> ui.Style {
@@ -46,6 +74,7 @@ pub fn primary_cta_style(p: ThemePalette) -> ui.Style {
             rim_alpha: 0.0,
         }),
         color: .Some(p.accent_ink),
+        text_align: .Some(.Center),
         radius: RADIUS_PILL,
         corners: .Capsule,
         font: ui.Font {
@@ -69,6 +98,7 @@ pub fn ghost_btn_style(p: ThemePalette) -> ui.Style {
         pressed_bg: .Some(p.surface_active),
         color: .Some(p.ink_secondary),
         hover_color: .Some(p.ink_primary),
+        text_align: .Some(.Center),
         radius: RADIUS_PILL,
         corners: .Capsule,
         font: ui.Font {
@@ -91,6 +121,7 @@ pub fn danger_btn_style(p: ThemePalette) -> ui.Style {
         border: .Some(p.danger_border),
         border_w: 1.0,
         color: .Some(p.danger_ink),
+        text_align: .Some(.Center),
         radius: RADIUS_PILL,
         corners: .Capsule,
         font: ui.Font {
@@ -273,6 +304,9 @@ pub fn brand_mark_style(p: ThemePalette) -> ui.Style {
         radius: RADIUS_BRAND_MARK,
         corners: .Squircle,
         color: .Some(p.accent_ink),
+        shadow_blur: 12.0,
+        shadow_dy: 4.0,
+        shadow_alpha: if p.is_light { 0.14 } else { 0.28 },
     }
 }
 

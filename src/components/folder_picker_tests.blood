@@ -14,17 +14,17 @@ priv fn fp_close() -> FolderPickerTestMsg { .Close }
 priv fn fp_enter(_p: str) -> FolderPickerTestMsg { .EnterDir }
 
 test "FolderPickerState clamps keyboard selection and joins selected path" {
-    let st = FolderPickerState.new("/library".clone())
+    let st = FolderPickerState.new("/library")
     st.move_selection(1i64)
     assert st.selected_index == 0u64
     assert st.selected_name() is .None
     assert st.selected_path() is .None
 
-    let dirs: Vec<str> = ["Action".clone(), "Drama".clone(), "SciFi".clone()]
-    st.set_entries("/library/manga".clone(), move dirs)
+    let dirs: Vec<str> = ["Action", "Drama", "SciFi"]
+    st.set_entries("/library/manga", move dirs)
     assert st.selected_index == 0u64
-    assert st.selected_name() == .Some("Action".clone())
-    assert st.selected_path() == .Some("/library/manga/Action".clone())
+    assert st.selected_name() == .Some("Action")
+    assert st.selected_path() == .Some("/library/manga/Action")
 
     st.move_selection(-5i64)
     assert st.selected_index == 0u64
@@ -49,7 +49,7 @@ test "folder_breadcrumbs emits clean leaf names without raw full paths" {
 test "parent_directory resolves parent cleanly and stops at root" {
     assert parent_directory("/") is .None
     assert parent_directory("") is .None
-    assert parent_directory("/Users/reader/Manga") == .Some("/Users/reader".clone())
+    assert parent_directory("/Users/reader/Manga") == .Some("/Users/reader")
 }
 
 test "list_subdirectories filters files and hidden dirs cleanly" {
@@ -79,13 +79,12 @@ test "list_subdirectories filters files and hidden dirs cleanly" {
 test "folder_picker_modal renders on Desktop and Phone with clean dialog role" {
     let p = ThemePalette.blood()
     let sh = ui.Window.headless(p.ui_theme())
-    let st = FolderPickerState.new("/home/reader/Manga".clone())
-    let dirs: Vec<str> = ["Akira".clone(), "Blame".clone(), "Monster".clone()]
-    st.set_entries("/home/reader/Manga".clone(), move dirs)
+    let st = FolderPickerState.new("/home/reader/Manga")
+    let dirs: Vec<str> = ["Akira", "Blame", "Monster"]
+    st.set_entries("/home/reader/Manga", move dirs)
 
     let scene_d = ui.Scene.new<FolderPickerTestMsg>(1280.0, 800.0)
     let props_d = FolderPickerProps {
-        state: st,
         viewport_w: 1280.0,
         viewport_h: 800.0,
     }
@@ -94,6 +93,7 @@ test "folder_picker_modal renders on Desktop and Phone with clean dialog role" {
         "fp-d",
         p,
         props_d,
+        st,
         fp_close,
         .Parent,
         .Confirm,
@@ -103,10 +103,9 @@ test "folder_picker_modal renders on Desktop and Phone with clean dialog role" {
     )
     assert scene_d.draft.node_count() > 10u64
 
-    let st_p = FolderPickerState.new("/home/reader/Manga".clone())
+    let st_p = FolderPickerState.new("/home/reader/Manga")
     let scene_p = ui.Scene.new<FolderPickerTestMsg>(390.0, 844.0)
     let props_p = FolderPickerProps {
-        state: st_p,
         viewport_w: 390.0,
         viewport_h: 844.0,
     }
@@ -115,6 +114,7 @@ test "folder_picker_modal renders on Desktop and Phone with clean dialog role" {
         "fp-p",
         ThemePalette.pink_bliss(),
         props_p,
+        st_p,
         fp_close,
         .Parent,
         .Confirm,

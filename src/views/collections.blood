@@ -1,0 +1,134 @@
+namespace shiro
+
+// Dedicated flat 1pt hairline Collections & Folders view (Floating-Only Glass Rule —
+// ZERO nested glass cards!). Routes straight into filtered Library on click.
+
+/// Lightweight display item for a folder row with live series count.
+pub struct BrowseFolderRow {
+    pub id: i64
+    pub name: str
+    pub series_count: u64
+}
+
+/// Renders one flat 1pt hairline browse row.
+priv fn browse_hairline_row<Msg>(
+    mut v: ui.View<Msg>,
+    key: str,
+    p: ThemePalette,
+    label: str,
+    count: u64,
+    is_phone: bool,
+    move on_press: Msg,
+) {
+    let name_st = v.style(text_style(p, FONT_BODY, ui.FACE_SEMIBOLD, FONT_BODY * 1.3, p.ink_primary))
+    let cnt_st = v.style(tabular_text_style(p, FONT_META, ui.FACE_SEMIBOLD, FONT_META * 1.25, p.accent_highlight))
+    let hover_st = v.style(ui.Style { hover_bg: .Some(p.hairline) })
+    let rule_st = v.style(hairline_divider_style(p))
+
+    let g = v.open_col(key, ui.Box { w: .Fill, h: .Hug, gap: 0.0 })
+    let g_row = v.open_row("row", ui.Box {
+        w: .Fill,
+        min_h: if is_phone { 52.0 } else { 48.0 },
+        pad: ui.Insets.xy(8.0, 10.0),
+        gap: 12.0,
+        style: hover_st,
+        align: .Center,
+        justify: .SpaceBetween,
+    })
+    v.describe_click_label("$label ($count)")
+    v.on_click(move on_press)
+    v.label_styled(label, name_st)
+    v.label_styled("$count", cnt_st)
+    v.end(move g_row)
+    v.spacer_styled("rule", .Fill, .Fixed { pt: 1.0 }, rule_st)
+    v.end(move g)
+}
+
+/// Dedicated Collections & Folders browse view with Status, Collections, and Folders sections.
+pub fn collections_view<Msg>(
+    mut v: ui.View<Msg>,
+    p: ThemePalette,
+    viewport_w: f32,
+    unread_count: u64,
+    completed_count: u64,
+    collections: [CollectionRow],
+    folders: [BrowseFolderRow],
+    on_filter_status: |SeriesFilter| -> Msg,
+    on_filter_collection: |i64| -> Msg,
+    on_filter_folder: |i64| -> Msg,
+) {
+    let is_phone = viewport_tier(viewport_w) is .Phone
+    let page_title_st = v.style(text_style(p, FONT_PAGE_TITLE, ui.FACE_BOLD, FONT_PAGE_TITLE * 1.15, p.ink_primary))
+    let sec_st = v.style(text_style(p, FONT_META, ui.FACE_SEMIBOLD, FONT_META * 1.25, p.ink_muted))
+    let empty_st = v.style(text_style(p, FONT_BODY, ui.FACE_REGULAR, FONT_BODY * 1.4, p.ink_muted))
+    let rule_st = v.style(hairline_divider_style(p))
+    let scroll_st = v.style(ui.Style {
+        overscroll: .Stretch,
+        fade_enter: true,
+        enter_dy: 8.0,
+        transition: .Curve(motion.GLIDE.enter),
+    })
+
+    let g_scroll = v.open_scroll("collections-scroll", ui.Box {
+        w: .Fill,
+        h: .Fill,
+        style: scroll_st,
+        gap: 24.0,
+        align: .Start,
+    })
+
+    v.label_styled("Collections & Folders", page_title_st)
+
+    // Status group
+    let g_st = v.open_col("grp-status", ui.Box { w: .Fill, h: .Hug, gap: 6.0 })
+    let g_sh = v.open_row("hdr", ui.Box { w: .Fill, h: .Hug, pad: ui.Insets.xy(8.0, 0.0) })
+    v.label_styled("Status", sec_st)
+    v.end(move g_sh)
+    v.spacer_styled("top-rule", .Fill, .Fixed { pt: 1.0 }, rule_st)
+    browse_hairline_row(mut v, "st-unread", p, "Unread", unread_count, is_phone, on_filter_status(.Unread))
+    browse_hairline_row(mut v, "st-done", p, "Completed", completed_count, is_phone, on_filter_status(.Completed))
+    v.end(move g_st)
+
+    // Collections group
+    let g_cl = v.open_col("grp-collections", ui.Box { w: .Fill, h: .Hug, gap: 6.0 })
+    let g_ch = v.open_row("hdr", ui.Box { w: .Fill, h: .Hug, pad: ui.Insets.xy(8.0, 0.0) })
+    v.label_styled("Collections", sec_st)
+    v.end(move g_ch)
+    v.spacer_styled("top-rule", .Fill, .Fixed { pt: 1.0 }, rule_st)
+    if collections.is_empty() {
+        let g_ec = v.open_row("col-empty", ui.Box { w: .Fill, h: .Fixed { pt: 48.0 }, pad: ui.Insets.xy(8.0, 0.0), align: .Center })
+        v.label_styled("No collections yet", empty_st)
+        v.end(move g_ec)
+    } else {
+        loop (i: u64 = 0u64) {
+            if i >= collections.len() { break }
+            let col = collections[i]
+            let cnt = if col.series_count > 0i64 { col.series_count.to_u64() } else { 0u64 }
+            browse_hairline_row(mut v, "col-${col.id}", p, col.name, cnt, is_phone, on_filter_collection(col.id))
+            continue(i + 1u64)
+        }
+    }
+    v.end(move g_cl)
+
+    // Folders group
+    let g_fl = v.open_col("grp-folders", ui.Box { w: .Fill, h: .Hug, gap: 6.0 })
+    let g_fh = v.open_row("hdr", ui.Box { w: .Fill, h: .Hug, pad: ui.Insets.xy(8.0, 0.0) })
+    v.label_styled("Folders", sec_st)
+    v.end(move g_fh)
+    v.spacer_styled("top-rule", .Fill, .Fixed { pt: 1.0 }, rule_st)
+    if folders.is_empty() {
+        let g_ef = v.open_row("fld-empty", ui.Box { w: .Fill, h: .Fixed { pt: 48.0 }, pad: ui.Insets.xy(8.0, 0.0), align: .Center })
+        v.label_styled("No folders added yet", empty_st)
+        v.end(move g_ef)
+    } else {
+        loop (i: u64 = 0u64) {
+            if i >= folders.len() { break }
+            let fld = folders[i]
+            browse_hairline_row(mut v, "fld-${fld.id}", p, fld.name, fld.series_count, is_phone, on_filter_folder(fld.id))
+            continue(i + 1u64)
+        }
+    }
+    v.end(move g_fl)
+
+    v.end(move g_scroll)
+}

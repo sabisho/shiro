@@ -45,10 +45,19 @@ pub struct ReaderViewProps {
     pub total_pages: u64 = 1u64
     pub left_slot: ReaderPageSlot
     pub right_slot: Option<ReaderPageSlot> = .None
-    pub webtoon_slots: Vec<ReaderPageSlot> = []
     pub webtoon_total_h: f32 = 0.0
     pub webtoon_scroll_y: f32 = 0.0
     pub warning_label: str = ""
+    /// Incremented when toggling Single/Spread/Webtoon so `MORPH` transition replays cleanly.
+    pub mode_rev: u64 = 0u64
+    /// `-1` for previous page, `+1` for next page, `0` initial (drives directional turn slide).
+    pub turn_dir: i8 = 0i8
+}
+
+/// Returns the `ui.Id` of `webtoon-scroll` so the caller can read `scene.scroll_of(id)`
+/// for real Webtoon virtualization.
+pub fn webtoon_scroll_node_id<Msg>(mut v: ui.View<Msg>) -> ui.Id {
+    v.scope_id().child("reader-keys").child("reader-root").child("webtoon-scroll")
 }
 
 /// Applies the canonical `640pt` seam: Spread is forced to Single Page below `BP_TABLET`.
@@ -137,7 +146,7 @@ priv fn render_page_slot<Msg>(
     let meta_st = v.style(tabular_text_style(p, FONT_META, ui.FACE_MEDIUM, FONT_META * 1.3, p.ink_muted))
     let err_txt_st = v.style(text_style(p, FONT_BODY, ui.FACE_MEDIUM, FONT_BODY * 1.4, p.danger_ink))
 
-    let g = v.open_stack(key, ui.Box {
+    let g = v.open_col(key, ui.Box {
         w: .Fixed { pt: box_w },
         h: .Fixed { pt: box_h },
         align: .Center,
@@ -179,11 +188,13 @@ priv fn render_page_slot<Msg>(
 }
 
 /// Renders the distraction-free GPU Reader view with split-truncation title pill,
-/// canonical `640pt` seam, RTL mirrored scrubber, and auto-hiding smoked-glass HUD.
+/// canonical `640pt` seam, interactive RTL mirrored scrubber (`on_drag`), smooth HUD fade/slide,
+/// and page-turn / mode-swap transitions.
 pub fn reader_view<Msg>(
     mut v: ui.View<Msg>,
     p: ThemePalette,
     props: ReaderViewProps,
+    webtoon_slots: [ReaderPageSlot],
     move on_back: Msg,
     move on_toggle_hud: Msg,
     move on_toggle_rtl: Msg,
@@ -191,6 +202,7 @@ pub fn reader_view<Msg>(
     move on_toggle_webtoon: Msg,
     on_prev_page: || -> Msg,
     on_next_page: || -> Msg,
+    on_seek: |u64| -> Msg,
 ) {
     let tier = viewport_tier(props.viewport_w)
     let is_phone = tier is .Phone
@@ -227,7 +239,7 @@ pub fn reader_view<Msg>(
             })
             v.on_click(move on_toggle_hud)
             let slot_max_w = if props.viewport_w > 920.0 { 920.0 } else { ui.nonneg_f32(props.viewport_w) }
-            let n_slots = props.webtoon_slots.len()
+            let n_slots = webtoon_slots.len()
             if n_slots == 0u64 {
                 render_page_slot(mut v, "wt-fallback", p, props.left_slot, slot_max_w, props.viewport_h, 1.0)
             } else {
@@ -238,7 +250,7 @@ pub fn reader_view<Msg>(
                 let used_h: f32 = top_pad_h
                 loop (i: u64 = 0u64) {
                     if i >= n_slots { break }
-                    let s = props.webtoon_slots[i]
+                    let s = webtoon_slots[i]
                     let sz = fit_page_size(s.width, s.height, slot_max_w, 10000.0, 1.0)
                     render_page_slot(mut v, "wt-${s.page_idx}", p, s, slot_max_w, sz.h, 1.0)
                     used_h += sz.h
@@ -254,10 +266,17 @@ pub fn reader_view<Msg>(
         .Spread => {
             let spread_gap: f32 = 4.0
             let half_w = ui.nonneg_f32((props.viewport_w - spread_gap) * 0.5)
-            let g_stage = v.open_row("spread-stage", ui.Box {
+            let stage_st = v.style(ui.Style {
+                fade_enter: true,
+                enter_dy: if props.turn_dir > 0i8 { 8.0 } else if props.turn_dir < 0i8 { -8.0 } else { 0.0 },
+                transition: .Curve(if props.mode_rev > 0u64 { motion.MORPH.enter } else { motion.GLIDE.enter }),
+            })
+            let stage_key = "spread-stage-${props.page_idx}-${props.mode_rev}"
+            let g_stage = v.open_row(stage_key, ui.Box {
                 w: .Fill,
                 h: .Fill,
                 gap: spread_gap,
+                style: stage_st,
                 align: .Center,
                 justify: .Center,
                 pad: ui.Insets {
@@ -282,9 +301,16 @@ pub fn reader_view<Msg>(
             v.end(move g_stage)
         }
         .Single => {
-            let g_stage = v.open_row("single-stage", ui.Box {
+            let stage_st = v.style(ui.Style {
+                fade_enter: true,
+                enter_dy: if props.turn_dir > 0i8 { 8.0 } else if props.turn_dir < 0i8 { -8.0 } else { 0.0 },
+                transition: .Curve(if props.mode_rev > 0u64 { motion.MORPH.enter } else { motion.GLIDE.enter }),
+            })
+            let stage_key = "single-stage-${props.page_idx}-${props.mode_rev}"
+            let g_stage = v.open_row(stage_key, ui.Box {
                 w: .Fill,
                 h: .Fill,
+                style: stage_st,
                 align: .Center,
                 justify: .Center,
                 pad: ui.Insets {
@@ -300,33 +326,23 @@ pub fn reader_view<Msg>(
         }
     }
 
-    // Split floating unified-glass auto-hiding HUD (max 4 simultaneous frosted pills, `blocks_input: false`)
-    if props.hud_visible {
-        let top_pill_st = v.style(hud_fade_style(surface_pill(p), -8.0))
-        let bot_pill_st = v.style(hud_fade_style(surface_pill(p), 8.0))
+    // Split floating unified-glass auto-hiding HUD driven smoothly by `v.spring("reader-hud", ..., motion.SWIFT)`.
+    // Zero abrupt unmount — pills slide +/-10pt while fading opacity 1.0 -> 0.0!
+    let hud_t = v.spring("reader-hud", if props.hud_visible { 1.0 } else { 0.0 }, motion.SWIFT)
+    let hud_alpha = ui.clamp01(hud_t)
+    if props.hud_visible || hud_alpha > 0.005 {
+        let top_pill_st = v.style(ui.Style { opacity: hud_alpha, ..surface_pill(p) })
+        let bot_pill_st = v.style(ui.Style { opacity: hud_alpha, ..surface_pill(p) })
+        let slide_px = (1.0 - hud_alpha) * 10.0
         let icon_btn_st = v.style(ui.Style {
             hover_bg: .Some(p.hairline),
             pressed_bg: .Some(p.surface_active),
             color: .Some(p.ink_primary),
+            text_align: .Some(.Center),
             radius: RADIUS_PILL,
             corners: .Circle,
             font: ui.Font {
                 size_pt: FONT_SECTION_TITLE,
-                face: ui.FACE_SEMIBOLD,
-                explicit_face: true,
-                ..ui.Font.body()
-            },
-        })
-        let chip_btn_st = v.style(ui.Style {
-            hover_bg: .Some(p.hairline),
-            pressed_bg: .Some(p.surface_active),
-            color: .Some(p.ink_secondary),
-            hover_color: .Some(p.ink_primary),
-            radius: RADIUS_PILL,
-            corners: .Capsule,
-            pad: ui.Insets.xy(if is_phone { 10.0 } else { 12.0 }, 0.0),
-            font: ui.Font {
-                size_pt: FONT_META,
                 face: ui.FACE_SEMIBOLD,
                 explicit_face: true,
                 ..ui.Font.body()
@@ -337,6 +353,7 @@ pub fn reader_view<Msg>(
             border: .Some(p.active_rim),
             border_w: 1.0,
             color: .Some(p.ink_primary),
+            text_align: .Some(.Center),
             radius: RADIUS_PILL,
             corners: .Capsule,
             pad: ui.Insets.xy(if is_phone { 10.0 } else { 12.0 }, 0.0),
@@ -356,7 +373,12 @@ pub fn reader_view<Msg>(
         let g_hud = v.open_col("hud-layer", ui.Box {
             w: .Fill,
             h: .Fill,
-            pad: ui.Insets.all(edge_pad),
+            pad: ui.Insets {
+                left: edge_pad,
+                top: ui.nonneg_f32(edge_pad - slide_px),
+                right: edge_pad,
+                bottom: ui.nonneg_f32(edge_pad - slide_px),
+            },
             justify: .SpaceBetween,
             align: .Center,
         })
@@ -370,7 +392,7 @@ pub fn reader_view<Msg>(
             justify: .SpaceBetween,
         })
 
-        // Pill 1: Back circle
+        // Pill 1: Back circle (crisp vector chevron matching shiro-preview.html)
         let g_back = v.open_row("hud-back-pill", ui.Box {
             w: .Fixed { pt: hud_btn_h },
             h: .Fixed { pt: hud_btn_h },
@@ -378,7 +400,17 @@ pub fn reader_view<Msg>(
             align: .Center,
             justify: .Center,
         })
-        v.button_box("back-btn", "‹", .Fixed { pt: hud_btn_h }, .Fixed { pt: hud_btn_h }, icon_btn_st, move on_back)
+        let g_back_btn = v.open_row("back-btn", ui.Box {
+            w: .Fixed { pt: hud_btn_h },
+            h: .Fixed { pt: hud_btn_h },
+            style: icon_btn_st,
+            align: .Center,
+            justify: .Center,
+        })
+        v.describe_click_label("Back")
+        v.on_click(move on_back)
+        icon_chevron_left(mut v, "back-ico", 18.0, p.ink_primary)
+        v.end(move g_back_btn)
         v.end(move g_back)
 
         // Pill 2: Split-truncation Title pill (`series_name` ellipses first; `· ${volume_label}` NEVER truncates)
@@ -413,7 +445,7 @@ pub fn reader_view<Msg>(
         }
         v.end(move g_title)
 
-        // Pill 3: Controls pill (Spread toggle HIDDEN strictly below `640pt`!)
+        // Pill 3: Controls pill — sleek vector icon buttons (Spread toggle HIDDEN strictly below `640pt`!)
         let ctrl_pill_h: f32 = if is_phone { TOUCH_MIN + 4.0 } else { hud_btn_h }
         let ctrl_btn_h: f32 = if is_phone { TOUCH_MIN } else { hud_btn_h - 4.0 }
         let g_ctrl = v.open_row("hud-controls-pill", ui.Box {
@@ -421,18 +453,48 @@ pub fn reader_view<Msg>(
             h: .Fixed { pt: ctrl_pill_h },
             style: top_pill_st,
             pad: ui.Insets.xy(4.0, 0.0),
-            gap: 4.0,
+            gap: 2.0,
             align: .Center,
         })
-        let dir_label = if props.rtl { "RTL" } else { "LTR" }
-        let dir_btn_w: f32 = if is_phone { 56.0 } else { 58.0 }
-        v.button_box("dir-toggle", dir_label, .Fixed { pt: dir_btn_w }, .Fixed { pt: ctrl_btn_h }, chip_btn_st, move on_toggle_rtl)
+        let g_dir = v.open_row("dir-toggle", ui.Box {
+            w: .Fixed { pt: ctrl_btn_h },
+            h: .Fixed { pt: ctrl_btn_h },
+            style: icon_btn_st,
+            align: .Center,
+            justify: .Center,
+        })
+        v.describe_click_label(if props.rtl { "Reading direction: Right to Left" } else { "Reading direction: Left to Right" })
+        v.on_click(move on_toggle_rtl)
+        icon_direction(mut v, "dir-ico", 17.0, props.rtl, p.ink_primary)
+        v.end(move g_dir)
         if show_spread_toggle {
-            let spread_label = if eff_mode is .Spread { "Spread" } else { "Single" }
-            let spread_st = if eff_mode is .Spread { chip_active_st } else { chip_btn_st }
-            v.button_box("spread-toggle", spread_label, .Hug, .Fixed { pt: ctrl_btn_h }, spread_st, move on_toggle_spread)
-            let wt_st = if eff_mode is .Webtoon { chip_active_st } else { chip_btn_st }
-            v.button_box("webtoon-toggle", "Scroll", .Hug, .Fixed { pt: ctrl_btn_h }, wt_st, move on_toggle_webtoon)
+            let spread_active = eff_mode is .Spread
+            let spread_bg_st = if spread_active { chip_active_st } else { icon_btn_st }
+            let g_sp = v.open_row("spread-toggle", ui.Box {
+                w: .Fixed { pt: ctrl_btn_h },
+                h: .Fixed { pt: ctrl_btn_h },
+                style: spread_bg_st,
+                align: .Center,
+                justify: .Center,
+            })
+            v.describe_click_label(if spread_active { "Switch to Single page" } else { "Switch to Double spread" })
+            v.on_click(move on_toggle_spread)
+            icon_page_mode(mut v, "mode-ico", 17.0, spread_active, if spread_active { p.accent_highlight } else { p.ink_primary })
+            v.end(move g_sp)
+
+            let wt_active = eff_mode is .Webtoon
+            let wt_bg_st = if wt_active { chip_active_st } else { icon_btn_st }
+            let g_wt = v.open_row("webtoon-toggle", ui.Box {
+                w: .Fixed { pt: ctrl_btn_h },
+                h: .Fixed { pt: ctrl_btn_h },
+                style: wt_bg_st,
+                align: .Center,
+                justify: .Center,
+            })
+            v.describe_click_label(if wt_active { "Switch to Page mode" } else { "Switch to Vertical scroll" })
+            v.on_click(move on_toggle_webtoon)
+            icon_scroll(mut v, "wt-ico", 16.0, if wt_active { p.accent_highlight } else { p.ink_primary })
+            v.end(move g_wt)
         }
         v.end(move g_ctrl)
         v.end(move g_top)
@@ -485,28 +547,105 @@ pub fn reader_view<Msg>(
             justify: .SpaceBetween,
         })
         // In RTL, left chevron `‹` advances to Next page and right chevron `›` goes to Prev page.
+        let g_sl = v.open_row("scrub-left", ui.Box {
+            w: .Fixed { pt: chev_size },
+            h: .Fixed { pt: chev_size },
+            style: icon_btn_st,
+            align: .Center,
+            justify: .Center,
+        })
         if props.rtl {
-            v.button_box("scrub-left", "‹", .Fixed { pt: chev_size }, .Fixed { pt: chev_size }, icon_btn_st, on_next_page())
+            v.describe_click_label("Next page")
+            v.on_click(on_next_page())
         } else {
-            v.button_box("scrub-left", "‹", .Fixed { pt: chev_size }, .Fixed { pt: chev_size }, icon_btn_st, on_prev_page())
+            v.describe_click_label("Previous page")
+            v.on_click(on_prev_page())
         }
+        icon_chevron_left(mut v, "ico", 17.0, p.ink_primary)
+        v.end(move g_sl)
+
+        // Wires official `scrubber_fraction` & `page_from_scrubber` for interactive RTL-mirrored drag seeking!
+        let scrub_ratio = scrubber_fraction(props.page_idx, props.total_pages, props.rtl)
+        let thumb_sz: f32 = 14.0
+        let thumb_st = v.style(ui.Style {
+            bg: .Some(p.scrub_thumb),
+            border: .Some(p.accent_glow_a),
+            border_w: 1.5,
+            radius: RADIUS_PILL,
+            corners: .Circle,
+            shadow_blur: 6.0,
+            shadow_dy: 2.0,
+            shadow_alpha: 0.35,
+        })
+        let thumb_x = ui.nonneg_f32((track_w - thumb_sz) * scrub_ratio)
+        let total_pgs = props.total_pages
+        let cur_pg = props.page_idx
+        let is_rtl = props.rtl
+        let g_scrub_wrap = v.open_stack("scrubber-wrap", ui.Box {
+            w: .Fixed { pt: track_w },
+            h: .Fixed { pt: if is_phone { TOUCH_MIN } else { 32.0 } },
+            align: .Center,
+            justify: .Start,
+        })
+        v.describe_range(
+            (cur_pg + 1u64).to_f32(),
+            1.0,
+            total_pgs.to_f32(),
+            true,
+            true,
+        )
+        v.on_drag(|ev: ui.DragEvent| -> Option<Msg> {
+            if ev.kind is .Cancel { return .None }
+            let span = ev.rect.w - thumb_sz
+            let r = if span > 0.0 {
+                (ev.x - ev.rect.x - thumb_sz * 0.5) / span
+            } else {
+                0.0
+            }
+            let target = page_from_scrubber(r, total_pgs, is_rtl)
+            if target == cur_pg { .None } else { .Some(on_seek(target)) }
+        })
         let g_track = v.open_row("scrubber-track", ui.Box {
             w: .Fixed { pt: track_w },
-            h: .Fixed { pt: 6.0 },
+            h: .Fixed { pt: 4.0 },
             style: track_st,
             align: .Center,
             justify: track_justify,
         })
         if fill_w > 0.0 {
-            v.spacer_styled("scrubber-fill", .Fixed { pt: fill_w }, .Fixed { pt: 6.0 }, fill_st)
+            v.spacer_styled("scrubber-fill", .Fixed { pt: fill_w }, .Fixed { pt: 4.0 }, fill_st)
         }
         v.end(move g_track)
-        v.label_styled(props.page_label, page_st)
-        if props.rtl {
-            v.button_box("scrub-right", "›", .Fixed { pt: chev_size }, .Fixed { pt: chev_size }, icon_btn_st, on_prev_page())
-        } else {
-            v.button_box("scrub-right", "›", .Fixed { pt: chev_size }, .Fixed { pt: chev_size }, icon_btn_st, on_next_page())
+        let g_thumb_rail = v.open_row("thumb-rail", ui.Box {
+            w: .Fixed { pt: track_w },
+            h: .Fixed { pt: thumb_sz },
+            align: .Center,
+            justify: .Start,
+        })
+        if thumb_x > 0.0 {
+            v.spacer("thumb-lead", .Fixed { pt: thumb_x }, .Fill)
         }
+        v.spacer_styled("scrubber-thumb", .Fixed { pt: thumb_sz }, .Fixed { pt: thumb_sz }, thumb_st)
+        v.end(move g_thumb_rail)
+        v.end(move g_scrub_wrap)
+
+        v.label_styled(props.page_label, page_st)
+        let g_sr = v.open_row("scrub-right", ui.Box {
+            w: .Fixed { pt: chev_size },
+            h: .Fixed { pt: chev_size },
+            style: icon_btn_st,
+            align: .Center,
+            justify: .Center,
+        })
+        if props.rtl {
+            v.describe_click_label("Previous page")
+            v.on_click(on_prev_page())
+        } else {
+            v.describe_click_label("Next page")
+            v.on_click(on_next_page())
+        }
+        icon_chevron_right(mut v, "ico", 17.0, p.ink_primary)
+        v.end(move g_sr)
         v.end(move g_scrub)
         v.end(move g_bot)
         v.end(move g_hud)

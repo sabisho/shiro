@@ -1,7 +1,7 @@
 namespace shiro
 
 // Single source of truth for shiro's design tokens (DESIGN.md v2).
-// Zero hardcoded hex literals should appear outside `src/theme.blood` and `src/theme/presets.blood`.
+// Zero hardcoded hex literals should appear outside `src/theme/theme.blood` and `src/theme/presets.blood`.
 
 // --- Platform & Overlay Hard Constraints ---
 pub const MAX_FROSTED: u64 = 8u64
@@ -228,6 +228,12 @@ pub fn ThemePalette.glass_rim_spec(p: ThemePalette) -> ui.GlassRim {
 pub fn ThemePalette.glass_surface(p: ThemePalette, radius: f32) -> ui.Style {
     ui.Style {
         bg: .Some(p.glass_fill_top),
+        gradient: .Some(ui.Gradient {
+            from: p.glass_fill_top,
+            to: p.glass_fill_bottom,
+            vertical: true,
+            rim_alpha: 0.0,
+        }),
         border: .Some(p.glass_rim),
         border_w: 1.0,
         radius,
@@ -249,6 +255,12 @@ pub fn ThemePalette.glass_surface(p: ThemePalette, radius: f32) -> ui.Style {
 pub fn ThemePalette.glass_pill(p: ThemePalette) -> ui.Style {
     ui.Style {
         bg: .Some(p.glass_fill_top),
+        gradient: .Some(ui.Gradient {
+            from: p.glass_fill_top,
+            to: p.glass_fill_bottom,
+            vertical: true,
+            rim_alpha: 0.0,
+        }),
         border: .Some(p.glass_rim),
         border_w: 1.0,
         radius: RADIUS_PILL,
@@ -263,6 +275,28 @@ pub fn ThemePalette.glass_pill(p: ThemePalette) -> ui.Style {
         shadow_dy: 6.0,
         shadow_alpha: p.shadow_alpha,
     }
+}
+
+/// Shared menu/dropdown surface style wired from `p.menu_bg` and `p.menu_ink`.
+@budget(max_heap_allocs: 0)
+pub fn ThemePalette.menu_surface_style(p: ThemePalette) -> ui.Style {
+    ui.Style {
+        bg: .Some(p.menu_bg),
+        border: .Some(p.glass_rim),
+        border_w: 1.0,
+        radius: RADIUS_CARD,
+        corners: .Squircle,
+        color: .Some(p.menu_ink),
+        shadow_blur: 16.0,
+        shadow_dy: 6.0,
+        shadow_alpha: p.shadow_alpha,
+    }
+}
+
+/// Focus halo border color wired from `p.focus_halo`.
+@budget(max_heap_allocs: 0)
+pub fn ThemePalette.focus_halo_color(p: ThemePalette) -> ui.Color {
+    p.focus_halo
 }
 
 /// Vertical root canvas backdrop style (axis-aligned 2-stop gradient).

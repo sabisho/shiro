@@ -49,7 +49,7 @@ test "library_view virtualizes 1500 series to visible window plus overscan" {
         items.push(LibraryItem {
             id: i.to_i64() + 1i64,
             title: "Series $i",
-            meta_label: "1 / 12".clone(),
+            meta_label: "1 / 12",
             unread_count: if i % 3u64 == 0u64 { 2u64 } else { 0u64 },
             progress: 0.25,
             cover_image: ui.ImageId.none(),
@@ -61,19 +61,16 @@ test "library_view virtualizes 1500 series to visible window plus overscan" {
     let sh = ui.Window.headless(p.ui_theme())
     let scene = ui.Scene.new<LibraryTestMsg>(1440.0, 900.0)
     let props = LibraryViewProps {
-        items: move items,
-        continue_items: [],
         total_count: 1500u64,
-        filter_label: "All".clone(),
-        sort_label: "Title".clone(),
-        search_query: "".clone(),
+        filter_label: "All",
+        sort_label: "Title",
+        search_query: "",
         scroll_offset: 3400.0,
         viewport_w: 1440.0,
         viewport_h: 900.0,
         has_folders: true,
-        warnings: [],
     }
-    library_view(mut scene.draft, p, props, .AddFolder, .CycleFilter, .CycleSort, lib_open, lib_resume)
+    library_view(mut scene.draft, p, props, items, [], [], .AddFolder, .CycleFilter, .CycleSort, lib_open, lib_resume)
     let nodes = scene.draft.node_count()
     // 1500 full cards would emit > 7500 nodes; virtualized window stays tiny (< 600).
     assert nodes > 20u64
@@ -86,19 +83,16 @@ test "library_view renders quiet empty state when no folders configured" {
     let sh = ui.Window.headless(p.ui_theme())
     let scene = ui.Scene.new<LibraryTestMsg>(1280.0, 800.0)
     let props = LibraryViewProps {
-        items: [],
-        continue_items: [],
         total_count: 0u64,
-        filter_label: "".clone(),
-        sort_label: "".clone(),
-        search_query: "".clone(),
+        filter_label: "",
+        sort_label: "",
+        search_query: "",
         scroll_offset: 0.0,
         viewport_w: 1280.0,
         viewport_h: 800.0,
         has_folders: false,
-        warnings: ["Skipped 1 unreadable archive.".clone()],
     }
-    library_view(mut scene.draft, p, props, .AddFolder, .CycleFilter, .CycleSort, lib_open, lib_resume)
+    library_view(mut scene.draft, p, props, [], [], ["Skipped 1 unreadable archive."], .AddFolder, .CycleFilter, .CycleSort, lib_open, lib_resume)
     assert scene.draft.node_count() > 5u64
     let _ = sh.is_open()
 }
@@ -109,34 +103,31 @@ test "library_view renders Continue strip on Phone vertical stack" {
     let cont: Vec<ContinueCardItem> = [
         ContinueCardItem {
             id: 1i64,
-            title: "転生したらスライムだった件".clone(),
-            meta_label: "Ch. 92".clone(),
+            title: "転生したらスライムだった件",
+            meta_label: "Ch. 92",
             progress: 0.72,
             cover_image: ui.ImageId.none(),
         },
         ContinueCardItem {
             id: 2i64,
-            title: "Vagabond".clone(),
-            meta_label: "Vol. 14".clone(),
+            title: "Vagabond",
+            meta_label: "Vol. 14",
             progress: 0.45,
             cover_image: ui.ImageId.none(),
         },
     ]
     let scene = ui.Scene.new<LibraryTestMsg>(390.0, 844.0)
     let props = LibraryViewProps {
-        items: [],
-        continue_items: move cont,
         total_count: 0u64,
-        filter_label: "All".clone(),
-        sort_label: "Recent".clone(),
-        search_query: "".clone(),
+        filter_label: "All",
+        sort_label: "Recent",
+        search_query: "",
         scroll_offset: 0.0,
         viewport_w: 390.0,
         viewport_h: 844.0,
         has_folders: true,
-        warnings: [],
     }
-    library_view(mut scene.draft, p, props, .AddFolder, .CycleFilter, .CycleSort, lib_open, lib_resume)
+    library_view(mut scene.draft, p, props, [], cont, [], .AddFolder, .CycleFilter, .CycleSort, lib_open, lib_resume)
     assert scene.draft.node_count() > 12u64
     let _ = sh.is_open()
 }

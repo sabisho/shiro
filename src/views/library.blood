@@ -30,10 +30,8 @@ pub struct ContinueCardItem {
     pub cover_image: ui.ImageId
 }
 
-/// Props for the pure `library_view` function (no store/library/media imports).
+/// Props for the pure `library_view` function (no store/library/media imports; slices borrowed zero-copy).
 pub struct LibraryViewProps {
-    pub items: Vec<LibraryItem>
-    pub continue_items: Vec<ContinueCardItem>
     pub total_count: u64
     pub filter_label: str
     pub sort_label: str
@@ -42,7 +40,10 @@ pub struct LibraryViewProps {
     pub viewport_w: f32
     pub viewport_h: f32
     pub has_folders: bool
-    pub warnings: Vec<str>
+    pub rail_collapsed: bool = false
+    /// Keyboard-selected index inside `items` (wired from `resolve_key` `h/j/k/l`).
+    pub selected_idx: u64 = 0u64
+    pub show_selection: bool = false
 }
 
 /// Returns the grid gap token for a viewport tier.
@@ -127,12 +128,21 @@ pub fn continue_columns(tier: ViewportTier) -> u64 {
     }
 }
 
+/// Returns the `ui.Id` of `library-scroll` so the caller can read `scene.scroll_of(id)`
+/// on the next frame for real 1,000+ series virtualization.
+pub fn library_scroll_node_id<Msg>(mut v: ui.View<Msg>) -> ui.Id {
+    v.scope_id().child("shell-keys").child("shell-root").child("content-slot").child("library-scroll")
+}
+
 /// Renders the Library Home view: warning banners, Continue Reading strip,
-/// quiet empty state, or virtualized 2:3 cover grid.
+/// quiet empty state, or virtualized 2:3 cover grid (borrows slices directly — zero per-frame clones).
 pub fn library_view<Msg>(
     mut v: ui.View<Msg>,
     p: ThemePalette,
     props: LibraryViewProps,
+    items: [LibraryItem],
+    continue_items: [ContinueCardItem],
+    warnings: [str],
     move on_add_folder: Msg,
     move on_cycle_filter: Msg,
     move on_cycle_sort: Msg,
@@ -141,12 +151,12 @@ pub fn library_view<Msg>(
 ) {
     let tier = viewport_tier(props.viewport_w)
     let is_phone = tier is .Phone
-    let avail_w = shell_content_width(props.viewport_w, false)
+    let avail_w = shell_content_width(props.viewport_w, props.rail_collapsed)
     let gap = grid_gap_for_tier(tier)
     let cols = grid_columns(avail_w, tier)
     let card_w = card_width_for_grid(avail_w, cols, gap)
     let row_h = grid_row_height(card_w, gap)
-    let item_count = props.items.len()
+    let item_count = items.len()
     let (first_row, end_row) = visible_row_range(
         item_count,
         cols,
@@ -187,12 +197,12 @@ pub fn library_view<Msg>(
     })
 
     // Non-blocking inline warnings (scan / codec notices)
-    if !props.warnings.is_empty() {
+    if !warnings.is_empty() {
         let g_warns = v.open_col("warnings", ui.Box { w: .Fill, h: .Hug, gap: 8.0 })
         loop (i: u64 = 0u64) {
-            if i >= props.warnings.len() { break }
+            if i >= warnings.len() { break }
             let g_w = v.open_row("warn-$i", ui.Box { w: .Fill, h: .Hug, style: warn_st, align: .Center })
-            v.text("msg", props.warnings[i], warn_txt_st)
+            v.text("msg", warnings[i], warn_txt_st)
             v.end(move g_w)
             continue(i + 1u64)
         }
@@ -218,11 +228,13 @@ pub fn library_view<Msg>(
     }
 
     // Continue Reading strip (3 cols Desktop / 2 cols Tablet / 1 col stack Phone)
-    if !props.continue_items.is_empty() {
+    if !continue_items.is_empty() {
         let c_cols = continue_columns(tier)
         let c_gap: f32 = if is_phone { 10.0 } else { GRID_GAP }
         let c_card_w = card_width_for_grid(avail_w, c_cols, c_gap)
-        let max_continue = std.num.min<u64>(props.continue_items.len(), if is_phone { 3u64 } else { c_cols })
+        let max_continue = std.num.min<u64>(continue_items.len(), if is_phone { 3u64 } else { c_cols })
+        let vis_start = first_row * cols
+        let vis_end = std.num.min<u64>(end_row * cols, item_count)
         let g_cs = v.open_col("continue-section", ui.Box { w: .Fill, h: .Hug, gap: 12.0 })
         v.label_styled("Continue", section_title_st)
         let g_cont = if is_phone {
@@ -232,7 +244,17 @@ pub fn library_view<Msg>(
         }
         loop (i: u64 = 0u64) {
             if i >= max_continue { break }
-            let ci = props.continue_items[i]
+            let ci = continue_items[i]
+            // Enable shared-element morph on Continue cards when not duplicated in the visible grid window.
+            let in_visible_grid = false
+            loop (gi: u64 = vis_start) {
+                if gi >= vis_end { break }
+                if items[gi].id == ci.id {
+                    in_visible_grid = true
+                    break
+                }
+                continue(gi + 1u64)
+            }
             let cp = ContinueCardProps {
                 series_id: ci.id,
                 title: ci.title.clone(),
@@ -240,8 +262,7 @@ pub fn library_view<Msg>(
                 progress: ci.progress,
                 cover_image: ci.cover_image,
                 width_pt: c_card_w,
-                // Keep shared-element key unique on the Library cover grid when a series appears in both strips.
-                enable_shared: false,
+                enable_shared: !in_visible_grid,
             }
             continue_card(mut v, "cont-$i", p, cp, on_resume_series(ci.id))
             continue(i + 1u64)
@@ -316,7 +337,7 @@ pub fn library_view<Msg>(
             })
             loop (ix: u64 = row_start) {
                 if ix >= row_end { break }
-                let item = props.items[ix]
+                let item = items[ix]
                 let cp = CoverCardProps {
                     series_id: item.id,
                     title: item.title.clone(),
@@ -325,6 +346,8 @@ pub fn library_view<Msg>(
                     unread_count: item.unread_count,
                     width_pt: card_w,
                     enable_shared: true,
+                    is_selected: props.show_selection && ix == props.selected_idx,
+                    stagger_idx: ix - row_start + (r - first_row) * cols,
                 }
                 cover_card(mut v, "tile-${item.id}", p, cp, on_open_series(item.id))
                 continue(ix + 1u64)

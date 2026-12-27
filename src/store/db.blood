@@ -638,6 +638,14 @@ pub fn LibraryDb.reset_series_progress(mut ldb: LibraryDb, series_id: i64) needs
     ldb.recompute_series_counts(series_id)?
 }
 
+/// Removes a series and its dependent chapters/tags/collection links (`ON DELETE CASCADE`).
+pub fn LibraryDb.remove_series(mut ldb: LibraryDb, series_id: i64) needs { std.sys.Fs } fails { bsqlite.Error } {
+    let _ = ldb.db.exec_params(
+        "DELETE FROM series WHERE id = ?1",
+        [.Int(series_id)],
+    )?
+}
+
 pub fn LibraryDb.set_series_accents(mut ldb: LibraryDb, series_id: i64, accent_top: Option<str>, accent_bottom: Option<str>) needs { std.sys.Fs } fails { bsqlite.Error } {
     ldb.stmt_set_accents.clear_bindings()?
     ldb.stmt_set_accents.bind(1u32, val_opt_text(accent_top))?

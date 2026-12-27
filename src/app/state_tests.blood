@@ -40,3 +40,78 @@ test "draw_app renders library route cleanly on headless window" {
     assert scene.draft.node_count() > 0u64
     let _ = sh.is_open()
 }
+
+test "pick_resume_chapter_id picks most recently read incomplete, else first unread, else first" {
+    let chs: Vec<ChapterRow> = [
+        ChapterRow {
+            id: 1i64, series_id: 1i64, path: "/a/1.cbz", title: "Vol. 1",
+            chapter_num: .Some(1.0), volume_num: .Some(1.0), kind: "cbz",
+            page_count: 100i64, mtime: 0i64, size_bytes: 0i64,
+            last_page: 99i64, completed: true, new_flag: false, last_read_at: .Some(10i64),
+        },
+        ChapterRow {
+            id: 2i64, series_id: 1i64, path: "/a/2.cbz", title: "Vol. 2",
+            chapter_num: .Some(2.0), volume_num: .Some(2.0), kind: "cbz",
+            page_count: 100i64, mtime: 0i64, size_bytes: 0i64,
+            last_page: 12i64, completed: false, new_flag: false, last_read_at: .Some(50i64),
+        },
+        ChapterRow {
+            id: 3i64, series_id: 1i64, path: "/a/3.cbz", title: "Vol. 3",
+            chapter_num: .Some(3.0), volume_num: .Some(3.0), kind: "cbz",
+            page_count: 100i64, mtime: 0i64, size_bytes: 0i64,
+            last_page: 0i64, completed: false, new_flag: true, last_read_at: .None,
+        },
+    ]
+    assert pick_resume_chapter_id(chs) == .Some(2i64)
+}
+
+test "dispatch_prepare and dispatch_commit keep draw_app node count stable across clicks" {
+    provide { std.sys.Host, ui.WindowHost } {
+        let td = std.r#test.TempDir.with_prefix("shiro-click-") catch { _ => assert false }
+        let base = td.path().clone()
+        let db_path = std.path.join(base, "library.db")
+        let ldb = LibraryDb.open(db_path) catch { _ => { std.r#test.TempDir.close(move td) catch { _ => () }; assert false } }
+        let paths = AppPaths {
+            data_dir: base.clone(),
+            db_path,
+            thumb_dir: std.path.join(base, "thumbs"),
+            themes_dir: std.path.join(base, "themes"),
+            home_dir: base.clone(),
+        }
+        let state = AppState.new(move paths)
+        let sh = ui.Window.headless(state.palette.ui_theme())
+        let scene = ui.Scene.new<AppMsg>(1280.0, 800.0)
+        draw_app(state, mut scene.draft)
+        let first_count = scene.draft.node_count()
+
+        // Simulate clicking ToggleRail using the exact dispatch_prepare/dispatch_commit protocol.
+        let sink = ui.dispatch_prepare(mut scene)
+        handle_app_msg(mut state, mut ldb, mut sh, .ToggleRail)
+        ui.dispatch_commit(mut scene, move sink)
+        assert state.rail_collapsed
+        draw_app(state, mut scene.draft)
+        let collapsed_count = scene.draft.node_count()
+        assert collapsed_count < first_count + 10u64
+
+        // Simulate navigating to Settings and back.
+        let sink2 = ui.dispatch_prepare(mut scene)
+        handle_app_msg(mut state, mut ldb, mut sh, .Nav { dest: .Settings })
+        ui.dispatch_commit(mut scene, move sink2)
+        assert state.route is .Settings
+        draw_app(state, mut scene.draft)
+        assert scene.draft.node_count() > 20u64
+
+        // Simulate help overlay & toast dismiss.
+        let sink3 = ui.dispatch_prepare(mut scene)
+        handle_app_msg(mut state, mut ldb, mut sh, .ToggleHelp)
+        ui.dispatch_commit(mut scene, move sink3)
+        assert state.help_open
+        draw_app(state, mut scene.draft)
+        assert scene.draft.node_count() > 30u64
+
+        ldb.close()
+        scene.close()
+        std.r#test.TempDir.close(move td) catch { _ => () }
+        let _ = sh.is_open()
+    }
+}

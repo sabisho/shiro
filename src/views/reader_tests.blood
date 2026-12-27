@@ -9,10 +9,12 @@ priv enum ReaderTestMsg {
     ToggleWebtoon
     PrevPage
     NextPage
+    Seek { page_idx: u64 }
 }
 
 priv fn rd_prev() -> ReaderTestMsg { .PrevPage }
 priv fn rd_next() -> ReaderTestMsg { .NextPage }
+priv fn rd_seek(page_idx: u64) -> ReaderTestMsg { .Seek { page_idx } }
 
 priv fn sample_slot(idx: u64) -> ReaderPageSlot {
     ReaderPageSlot {
@@ -63,8 +65,8 @@ test "reader_view renders desktop spread RTL, phone 320pt split truncation, and 
     // Desktop Spread RTL with HUD visible (4 frosted pills <= MAX_FROSTED)
     let scene_d = ui.Scene.new<ReaderTestMsg>(1440.0, 900.0)
     let props_d = ReaderViewProps {
-        series_name: "Vagabond".clone(),
-        volume_label: "Vol. 14".clone(),
+        series_name: "Vagabond",
+        volume_label: "Vol. 14",
         mode: .Spread,
         rtl: true,
         hud_visible: true,
@@ -73,19 +75,18 @@ test "reader_view renders desktop spread RTL, phone 320pt split truncation, and 
         zoom: 1.0,
         pan_x: 0.0,
         pan_y: 0.0,
-        page_label: "12 / 24".clone(),
+        page_label: "12 / 24",
         page_idx: 11u64,
         total_pages: 24u64,
         left_slot: sample_slot(11u64),
         right_slot: .Some(sample_slot(12u64)),
-        webtoon_slots: [],
         webtoon_total_h: 0.0,
         webtoon_scroll_y: 0.0,
         warning_label: "",
     }
     assert reader_hud_overlay_count(props_d) == 4u64
     assert reader_hud_overlay_count(props_d) <= MAX_FROSTED
-    reader_view(mut scene_d.draft, p, props_d, .Back, .ToggleHud, .ToggleRtl, .ToggleSpread, .ToggleWebtoon, rd_prev, rd_next)
+    reader_view(mut scene_d.draft, p, props_d, [], .Back, .ToggleHud, .ToggleRtl, .ToggleSpread, .ToggleWebtoon, rd_prev, rd_next, rd_seek)
     let laid_d = ui.engine.Laid.new(64u64)
     ui.engine.place(scene_d.draft.decl, 1440.0, 900.0, text, mut laid_d)
     assert laid_d.target.len() > 10u64
@@ -93,8 +94,8 @@ test "reader_view renders desktop spread RTL, phone 320pt split truncation, and 
     // Phone 320pt with very long series name (Spread forced to Single, toggle hidden)
     let scene_m = ui.Scene.new<ReaderTestMsg>(320.0, 640.0)
     let props_m = ReaderViewProps {
-        series_name: "A Very Long Unabridged Series Title That Must Truncate Before The Volume Label".clone(),
-        volume_label: "Vol. 14".clone(),
+        series_name: "A Very Long Unabridged Series Title That Must Truncate Before The Volume Label",
+        volume_label: "Vol. 14",
         mode: .Spread,
         rtl: true,
         hud_visible: true,
@@ -103,17 +104,16 @@ test "reader_view renders desktop spread RTL, phone 320pt split truncation, and 
         zoom: 1.0,
         pan_x: 0.0,
         pan_y: 0.0,
-        page_label: "1 / 24".clone(),
+        page_label: "1 / 24",
         page_idx: 0u64,
         total_pages: 24u64,
         left_slot: sample_slot(0u64),
         right_slot: .Some(sample_slot(1u64)),
-        webtoon_slots: [],
         webtoon_total_h: 0.0,
         webtoon_scroll_y: 0.0,
         warning_label: "",
     }
-    reader_view(mut scene_m.draft, ThemePalette.pink_bliss(), props_m, .Back, .ToggleHud, .ToggleRtl, .ToggleSpread, .ToggleWebtoon, rd_prev, rd_next)
+    reader_view(mut scene_m.draft, ThemePalette.pink_bliss(), props_m, [], .Back, .ToggleHud, .ToggleRtl, .ToggleSpread, .ToggleWebtoon, rd_prev, rd_next, rd_seek)
     let count_with_hud = scene_m.draft.node_count()
     let laid_m = ui.engine.Laid.new(64u64)
     ui.engine.place(scene_m.draft.decl, 320.0, 640.0, text, mut laid_m)
@@ -122,8 +122,8 @@ test "reader_view renders desktop spread RTL, phone 320pt split truncation, and 
     // Hidden HUD emits zero floating pills
     let scene_h = ui.Scene.new<ReaderTestMsg>(1280.0, 720.0)
     let props_h = ReaderViewProps {
-        series_name: "Vagabond".clone(),
-        volume_label: "Vol. 14".clone(),
+        series_name: "Vagabond",
+        volume_label: "Vol. 14",
         mode: .Single,
         rtl: false,
         hud_visible: false,
@@ -132,18 +132,17 @@ test "reader_view renders desktop spread RTL, phone 320pt split truncation, and 
         zoom: 1.0,
         pan_x: 0.0,
         pan_y: 0.0,
-        page_label: "1 / 10".clone(),
+        page_label: "1 / 10",
         page_idx: 0u64,
         total_pages: 10u64,
         left_slot: sample_slot(0u64),
         right_slot: .None,
-        webtoon_slots: [],
         webtoon_total_h: 0.0,
         webtoon_scroll_y: 0.0,
         warning_label: "",
     }
     assert reader_hud_overlay_count(props_h) == 0u64
-    reader_view(mut scene_h.draft, p, props_h, .Back, .ToggleHud, .ToggleRtl, .ToggleSpread, .ToggleWebtoon, rd_prev, rd_next)
+    reader_view(mut scene_h.draft, p, props_h, [], .Back, .ToggleHud, .ToggleRtl, .ToggleSpread, .ToggleWebtoon, rd_prev, rd_next, rd_seek)
     assert scene_h.draft.node_count() < count_with_hud
     let _ = sh.is_open()
 }
@@ -153,8 +152,8 @@ test "reader_view emits valid Webtoon scroll layout" {
     let scene = ui.Scene.new<ReaderTestMsg>(800.0, 1000.0)
     let slots: Vec<ReaderPageSlot> = [sample_slot(0u64), sample_slot(1u64), sample_slot(2u64)]
     let props = ReaderViewProps {
-        series_name: "Solo Leveling".clone(),
-        volume_label: "Ch. 1".clone(),
+        series_name: "Solo Leveling",
+        volume_label: "Ch. 1",
         mode: .Webtoon,
         rtl: false,
         hud_visible: true,
@@ -163,16 +162,15 @@ test "reader_view emits valid Webtoon scroll layout" {
         zoom: 1.0,
         pan_x: 0.0,
         pan_y: 0.0,
-        page_label: "2 / 3".clone(),
+        page_label: "2 / 3",
         page_idx: 1u64,
         total_pages: 3u64,
         left_slot: sample_slot(0u64),
         right_slot: .None,
-        webtoon_slots: move slots,
         webtoon_total_h: 4000.0,
         webtoon_scroll_y: 200.0,
         warning_label: "",
     }
-    reader_view(mut scene.draft, p, props, .Back, .ToggleHud, .ToggleRtl, .ToggleSpread, .ToggleWebtoon, rd_prev, rd_next)
+    reader_view(mut scene.draft, p, props, slots, .Back, .ToggleHud, .ToggleRtl, .ToggleSpread, .ToggleWebtoon, rd_prev, rd_next, rd_seek)
     assert scene.draft.node_count() > 15u64
 }

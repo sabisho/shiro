@@ -80,13 +80,14 @@ test "resolve_key mirrors Reader horizontal keys for RTL vs LTR" {
     assert resolve_key(mut ks, .Reader, "ArrowRight", false, false, true) == .PrevPage
     assert resolve_key(mut ks, .Reader, "l", false, false, true) == .PrevPage
 
-    // Reader controls & zoom
+    // Reader controls & zoom (standardized on shiro-preview.html bindings)
     assert resolve_key(mut ks, .Reader, "Space", false, false, true) == .NextPage
     assert resolve_key(mut ks, .Reader, "Space", false, true, true) == .PrevPage
     assert resolve_key(mut ks, .Reader, "f", false, false, false) == .ToggleFullscreen
-    assert resolve_key(mut ks, .Reader, "d", false, false, false) == .ToggleDirection
-    assert resolve_key(mut ks, .Reader, "s", false, false, false) == .ToggleSpread
-    assert resolve_key(mut ks, .Reader, "t", false, false, false) == .ToggleHud
+    assert resolve_key(mut ks, .Reader, "d", false, false, false) == .ToggleSpread
+    assert resolve_key(mut ks, .Reader, "r", false, false, false) == .ToggleDirection
+    assert resolve_key(mut ks, .Reader, "o", false, false, false) == .ToggleCoverOffset
+    assert resolve_key(mut ks, .Reader, "m", false, false, false) == .ToggleHud
     assert resolve_key(mut ks, .Reader, "+", false, false, false) == .ZoomIn
     assert resolve_key(mut ks, .Reader, "-", false, false, false) == .ZoomOut
     assert resolve_key(mut ks, .Reader, "0", false, false, false) == .ZoomReset

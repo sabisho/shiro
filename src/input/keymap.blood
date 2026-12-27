@@ -1,8 +1,8 @@
 namespace shiro
 
 // Single-source keyboard shortcut registry and zero-allocation key resolver.
-// Every view (Settings → Shortcuts, Help Cheat Sheet, keycap hints) reads from
-// `shortcuts_registry()` so shortcut documentation can never drift.
+// Standardized on shiro-preview.html bindings (`d` = layout, `r` = RTL, `o` = cover offset, `m` = HUD).
+// Every view (Settings → Shortcuts, Help Cheat Sheet, keycap hints) reads from `shortcuts_registry()`.
 
 /// Single human-facing keyboard shortcut definition.
 pub struct ShortcutDef {
@@ -42,6 +42,7 @@ pub enum InputAction {
     ToggleFullscreen
     ToggleDirection
     ToggleSpread
+    ToggleCoverOffset
     ToggleHud
     ZoomIn
     ZoomOut
@@ -68,10 +69,11 @@ pub fn shortcuts_registry() -> Vec<ShortcutDef> {
         ShortcutDef { keys: "Esc", action_label: "Go back or close overlay", group: "Navigation" },
         ShortcutDef { keys: "Space / Arrows", action_label: "Turn page (mirrors in RTL)", group: "Reader" },
         ShortcutDef { keys: "h / l", action_label: "Previous / Next page (mirrors in RTL)", group: "Reader" },
+        ShortcutDef { keys: "d", action_label: "Toggle Single / Spread view", group: "Reader" },
+        ShortcutDef { keys: "r", action_label: "Switch reading direction (RTL / LTR)", group: "Reader" },
+        ShortcutDef { keys: "o", action_label: "Toggle cover page offset", group: "Reader" },
+        ShortcutDef { keys: "m", action_label: "Show or hide reading controls", group: "Reader" },
         ShortcutDef { keys: "f", action_label: "Toggle fullscreen", group: "Reader" },
-        ShortcutDef { keys: "d", action_label: "Switch reading direction (RTL / LTR)", group: "Reader" },
-        ShortcutDef { keys: "s", action_label: "Toggle Single / Spread view", group: "Reader" },
-        ShortcutDef { keys: "t / Enter", action_label: "Show or hide reading controls", group: "Reader" },
         ShortcutDef { keys: "+ / - / 0", action_label: "Zoom in, zoom out, or reset zoom", group: "Reader" },
     ]
 }
@@ -191,10 +193,12 @@ pub fn resolve_key(
             } else if key == "f" || key == "F" {
                 .ToggleFullscreen
             } else if key == "d" || key == "D" {
-                .ToggleDirection
-            } else if key == "s" || key == "S" {
                 .ToggleSpread
-            } else if key == "t" || key == "T" || key == "Enter" {
+            } else if key == "r" || key == "R" {
+                .ToggleDirection
+            } else if key == "o" || key == "O" {
+                .ToggleCoverOffset
+            } else if key == "m" || key == "M" || key == "Enter" {
                 .ToggleHud
             } else if key == "+" || key == "=" {
                 .ZoomIn

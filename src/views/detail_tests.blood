@@ -13,6 +13,7 @@ priv enum DetailTestMsg {
     OpenChapter { id: i64 }
 }
 
+priv fn dt_toggle_menu() -> DetailTestMsg { .ToggleMenu }
 priv fn dt_cancel() -> DetailTestMsg { .CancelConfirm }
 priv fn dt_open_ch(id: i64) -> DetailTestMsg { .OpenChapter { id } }
 
@@ -20,16 +21,16 @@ priv fn sample_volumes() -> Vec<VolumeRowItem> {
     [
         VolumeRowItem {
             chapter_id: 101i64,
-            label: "Vol. 1".clone(),
-            subtitle: "The Beginning of a Very Long Unbroken Light Novel Chapter Title".clone(),
+            label: "Vol. 1",
+            subtitle: "The Beginning of a Very Long Unbroken Light Novel Chapter Title",
             progress_pct: 100u64,
             completed: true,
             is_new: false,
         },
         VolumeRowItem {
             chapter_id: 102i64,
-            label: "Vol. 2".clone(),
-            subtitle: "転生したらスライムだった件 第二巻".clone(),
+            label: "Vol. 2",
+            subtitle: "転生したらスライムだった件 第二巻",
             progress_pct: 48u64,
             completed: false,
             is_new: true,
@@ -85,7 +86,7 @@ test "detail_view renders adaptive backdrop, overflow menu, and confirm dialog" 
         props_d,
         .Back,
         .Continue,
-        .ToggleMenu,
+        dt_toggle_menu,
         .ReqMarkAll,
         .ReqReset,
         .ReqRemove,
@@ -121,7 +122,7 @@ test "detail_view renders adaptive backdrop, overflow menu, and confirm dialog" 
         props_n,
         .Back,
         .Continue,
-        .ToggleMenu,
+        dt_toggle_menu,
         .ReqMarkAll,
         .ReqReset,
         .ReqRemove,

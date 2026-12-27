@@ -1,11 +1,13 @@
 namespace shiro
 
 // Persistent full-width `.glass-pill` tab bar (STRICTLY 4 tabs: Appearance · Reader · Library · Shortcuts)
-// above ONE full-width `.glass-slab` section card with flat `1pt` hairline rows (zero nested glass).
-// ZERO in-app color picker; custom `.toml` themes are selected from disk and reloaded cleanly.
-// All destructive actions are gated behind a confirmation dialog (`blocks_input: true` modal scrim).
+// with `LEAD`/`TRAIL` sliding plate & crisp vector icons, above ONE full-width `.glass-slab` section card.
+// Appearance uses `ui.kit.select` dropdowns + 4 theme swatch dots (zero in-app color picker).
+// Reader & Library expose full preview parity. Shortcuts uses a 2-column desktop grid + Reset Prefs.
+// All destructive actions use the shared `open_modal_shell` confirmation dialog.
 
 pub const SETTINGS_TAB_COUNT: u64 = 4u64
+pub const TOML_SAMPLE_TEXT: str = "name = \"My Theme\"\nis_light = false\nbg_top = \"#0D0D0D\"\nbg_bottom = \"#141012\"\naccent_a = \"#C01933\"\naccent_b = \"#D92640\"\naccent_highlight = \"#D8C496\"\nink_primary = \"#E6E4E0\"\nreader_backdrop = \"#0A0A0A\"\nfrost_strength = 0.84"
 
 /// Canonical 4 Settings tabs (strictly NO `All` tab).
 @derive(Copy, Eq, Hash, Show)
@@ -35,6 +37,17 @@ pub fn settings_tab_at(ix: u64) -> SettingsTab {
         1u64 => .Reader,
         2u64 => .Library,
         _ => .Shortcuts,
+    }
+}
+
+/// Numeric index of `t` for sliding selection-plate springs.
+@budget(max_heap_allocs: 0)
+pub fn settings_tab_index(t: SettingsTab) -> u64 {
+    match t {
+        .Appearance => 0u64,
+        .Reader => 1u64,
+        .Library => 2u64,
+        .Shortcuts => 3u64,
     }
 }
 
@@ -94,22 +107,26 @@ pub struct SettingsFolderItem {
     pub series_count_label: str
 }
 
-/// Props for the pure `settings_view` function.
+/// Props for the pure `settings_view` function (slices borrowed directly — zero per-frame clones).
 pub struct SettingsViewProps {
     pub active_tab: SettingsTab = .Appearance
     pub viewport_w: f32 = 1280.0
-    pub theme_options: Vec<SettingsThemeOption> = []
+    pub rail_collapsed: bool = false
     pub active_theme_key: str = "blood"
+    pub theme_menu_open: bool = false
+    pub motion_menu_open: bool = false
     pub adaptive_backdrop_enabled: bool = true
     pub motion_setting: MotionSetting = .System
     pub default_read_mode_label: str = "Single Page"
     pub default_rtl: bool = true
     pub cover_offset: bool = true
+    pub image_scaling_label: str = "Fit Screen"
+    pub prefetch_label: str = "3 pages ahead"
+    pub auto_hide_hud: bool = true
     pub auto_scan: bool = true
-    pub folders: Vec<SettingsFolderItem> = []
-    /// Single-source shortcut definitions supplied from `shortcuts_registry()`.
-    pub shortcuts: Vec<ShortcutDef> = []
-    pub theme_warnings: Vec<str> = []
+    pub group_folders: bool = true
+    pub import_comic_info: bool = true
+    pub thumb_cache_label: str = "0 MB stored locally"
     pub guide_expanded: bool = false
     pub confirm_dialog_open: bool = false
     pub confirm_label: str = ""
@@ -122,7 +139,8 @@ pub fn settings_frosted_overlay_count(props: SettingsViewProps) -> u64 {
     if props.confirm_dialog_open { 3u64 } else { 2u64 }
 }
 
-/// Renders a flat `ThemePalette`-styled toggle switch matching `ui.kit.REGULAR_SWITCH` geometry.
+/// Renders a `ThemePalette`-styled toggle switch with real `v.spring` `SNAP` thumb glide
+/// matching `ui.kit.REGULAR_SWITCH` geometry (zero `Style.transition` to prevent double-sliding).
 priv fn themed_switch<Msg>(
     mut v: ui.View<Msg>,
     key: str,
@@ -132,18 +150,41 @@ priv fn themed_switch<Msg>(
     move on_toggle: Msg,
 ) {
     let sz = ui.kit.REGULAR_SWITCH
-    let track_bg = if checked { p.accent_a } else { p.switch_off_track }
+    let pos = v.spring("${key}-pos", if checked { 1.0 } else { 0.0 }, motion.SNAP)
+    let clamped = ui.clamp01(pos)
     let track_st = v.style(ui.Style {
-        bg: .Some(track_bg),
+        bg: .Some(p.switch_off_track),
+        border: .Some(p.glass_rim),
+        border_w: 1.0,
         radius: RADIUS_PILL,
         corners: .Capsule,
-        pad: ui.Insets.all(2.0),
-        transition: .Curve(motion.SNAP.enter),
     })
+    let accent_st = v.style(ui.Style {
+        bg: .Some(p.accent_a),
+        gradient: .Some(ui.Gradient {
+            from: p.accent_a,
+            to: p.accent_b,
+            vertical: false,
+            rim_alpha: 0.0,
+        }),
+        opacity: clamped,
+        radius: RADIUS_PILL,
+        corners: .Capsule,
+    })
+    let knob = sz.thumb(clamped, 0.0)
+    let rail_pad = ui.Insets {
+        left: ui.nonneg_f32(knob.x),
+        top: ui.nonneg_f32(knob.y),
+        right: ui.nonneg_f32(sz.w - knob.w - knob.x),
+        bottom: ui.nonneg_f32(knob.y),
+    }
     let thumb_st = v.style(ui.Style {
         bg: .Some(p.switch_thumb),
         radius: RADIUS_PILL,
         corners: .Capsule,
+        shadow_blur: 2.0,
+        shadow_dy: 0.5,
+        shadow_alpha: 0.24,
     })
     let hit_h = if min_touch_h > sz.h { min_touch_h } else { sz.h }
     let g_hit = v.open_row(key, ui.Box {
@@ -154,16 +195,41 @@ priv fn themed_switch<Msg>(
     })
     v.describe_switch(checked)
     v.on_click(move on_toggle)
-    let g_track = v.open_row("track", ui.Box {
+    let g_track = v.open_stack("track", ui.Box {
         w: .Fixed { pt: sz.w },
         h: .Fixed { pt: sz.h },
         style: track_st,
         align: .Center,
-        justify: if checked { .End } else { .Start },
+        justify: .Start,
     })
-    v.spacer_styled("thumb", .Fixed { pt: sz.thumb_w - 4.0 }, .Fixed { pt: sz.h - 4.0 }, thumb_st)
+    v.spacer_styled("accent", .Fill, .Fill, accent_st)
+    let g_rail = v.open_row("rail", ui.Box {
+        w: .Fill,
+        h: .Fill,
+        pad: rail_pad,
+        align: .Center,
+        justify: .Start,
+    })
+    v.spacer_styled("thumb", .Fixed { pt: knob.w }, .Fixed { pt: knob.h }, thumb_st)
+    v.end(move g_rail)
     v.end(move g_track)
     v.end(move g_hit)
+}
+
+/// Renders 4 compact palette preview swatch dots beside the Theme dropdown.
+priv fn theme_swatch_dots<Msg>(mut v: ui.View<Msg>, key: str, p: ThemePalette) {
+    let border_c = p.glass_rim
+    let d1 = v.style(ui.Style { bg: .Some(p.bg_top), border: .Some(border_c), border_w: 1.0, radius: RADIUS_PILL, corners: .Circle })
+    let d2 = v.style(ui.Style { bg: .Some(p.accent_a), border: .Some(border_c), border_w: 1.0, radius: RADIUS_PILL, corners: .Circle })
+    let d3 = v.style(ui.Style { bg: .Some(p.accent_highlight), border: .Some(border_c), border_w: 1.0, radius: RADIUS_PILL, corners: .Circle })
+    let d4 = v.style(ui.Style { bg: .Some(p.ink_primary), border: .Some(border_c), border_w: 1.0, radius: RADIUS_PILL, corners: .Circle })
+    let g = v.open_row(key, ui.Box { w: .Hug, h: .Hug, gap: 5.0, align: .Center })
+    v.decorative()
+    v.spacer_styled("s1", .Fixed { pt: 12.0 }, .Fixed { pt: 12.0 }, d1)
+    v.spacer_styled("s2", .Fixed { pt: 12.0 }, .Fixed { pt: 12.0 }, d2)
+    v.spacer_styled("s3", .Fixed { pt: 12.0 }, .Fixed { pt: 12.0 }, d3)
+    v.spacer_styled("s4", .Fixed { pt: 12.0 }, .Fixed { pt: 12.0 }, d4)
+    v.end(move g)
 }
 
 /// Renders a flat `1pt` hairline setting row with a themed toggle switch.
@@ -256,31 +322,46 @@ pub fn settings_view<Msg>(
     mut v: ui.View<Msg>,
     p: ThemePalette,
     props: SettingsViewProps,
+    theme_options: [SettingsThemeOption],
+    folders: [SettingsFolderItem],
+    shortcuts: [ShortcutDef],
+    theme_warnings: [str],
     on_select_tab: |SettingsTab| -> Msg,
+    move on_toggle_theme_menu: Msg,
     on_select_theme: |str| -> Msg,
     move on_reload_themes: Msg,
     move on_toggle_adaptive: Msg,
+    move on_toggle_motion_menu: Msg,
     on_select_motion: |MotionSetting| -> Msg,
+    move on_copy_toml: Msg,
     move on_toggle_guide: Msg,
     move on_cycle_read_mode: Msg,
     move on_toggle_rtl: Msg,
     move on_toggle_cover_offset: Msg,
+    move on_cycle_fit: Msg,
+    move on_cycle_prefetch: Msg,
+    move on_toggle_auto_hide: Msg,
+    move on_rescan: Msg,
     move on_toggle_auto_scan: Msg,
+    move on_toggle_group_folders: Msg,
+    move on_toggle_comic_info: Msg,
+    move on_clear_thumbs: Msg,
     move on_add_folder: Msg,
     on_request_remove_folder: |i64| -> Msg,
     move on_request_reset_all: Msg,
-    on_cancel_confirm: || -> Msg,
+    move on_request_reset_prefs: Msg,
+    on_cancel_confirm: || -> Msg from {},
     move on_confirm_action: Msg,
 ) {
     let tier = viewport_tier(props.viewport_w)
     let is_phone = tier is .Phone
-    let pad_x: f32 = if is_phone { PAGE_PAD_MOBILE } else { PAGE_PAD }
     let tab_bar_h: f32 = if is_phone { SETTINGS_TAB_H_MOBILE } else { SETTINGS_TAB_H }
     let btn_h: f32 = if is_phone { TOUCH_MIN } else { 36.0 }
 
     let page_title_st = v.style(text_style(p, FONT_PAGE_TITLE, ui.FACE_BOLD, FONT_PAGE_TITLE * 1.15, p.ink_primary))
     let section_st = v.style(text_style(p, FONT_SECTION_TITLE, ui.FACE_SEMIBOLD, FONT_SECTION_TITLE * 1.25, p.ink_primary))
     let body_st = v.style(text_style(p, FONT_BODY, ui.FACE_REGULAR, FONT_BODY * 1.4, p.ink_secondary))
+    let row_title_st = v.style(text_style(p, FONT_BODY, ui.FACE_SEMIBOLD, FONT_BODY * 1.3, p.ink_primary))
     let meta_st = v.style(tabular_text_style(p, FONT_META, ui.FACE_MEDIUM, FONT_META * 1.3, p.ink_muted))
     let warn_box_st = v.style(ui.Style {
         bg: .Some(ui.Color.scale_alpha(p.status_warning, 0.12)),
@@ -295,11 +376,11 @@ pub fn settings_view<Msg>(
     let slab_st = v.style(ui.Style {
         fade_enter: true,
         fade_exit: true,
-        enter_dy: 6.0,
+        enter_dy: 8.0,
         transition: .Curve(motion.GLIDE.enter),
         ..surface_slab(p, RADIUS_SLAB)
     })
-    let active_tab_st = v.style(active_pill_style(p))
+    let tab_plate_st = v.style(sliding_plate_style(p, RADIUS_PILL, .Capsule))
     let idle_tab_st = v.style(ui.Style {
         hover_bg: .Some(p.hairline),
         radius: RADIUS_PILL,
@@ -308,7 +389,7 @@ pub fn settings_view<Msg>(
         hover_color: .Some(p.ink_primary),
     })
     let tab_txt_active = v.style(text_style(p, if is_phone { FONT_META } else { FONT_BODY }, ui.FACE_SEMIBOLD, FONT_BODY * 1.2, p.ink_primary))
-    let tab_txt_idle = v.style(text_style(p, if is_phone { FONT_META } else { FONT_BODY }, ui.FACE_MEDIUM, FONT_BODY * 1.2, p.ink_secondary))
+    let tab_txt_idle = v.style(text_style(p, if is_phone { FONT_META } else { FONT_BODY }, ui.FACE_MEDIUM, FONT_BODY * 1.2, p.ink_muted))
     let ghost_st = v.style(ghost_btn_style(p))
     let danger_st = v.style(danger_btn_style(p))
     let cta_st = v.style(primary_cta_style(p))
@@ -318,27 +399,13 @@ pub fn settings_view<Msg>(
         border: .Some(p.active_rim),
         border_w: 1.0,
         color: .Some(p.ink_primary),
+        text_align: .Some(.Center),
         radius: RADIUS_PILL,
         corners: .Capsule,
         pad: ui.Insets.xy(12.0, 0.0),
         font: ui.Font {
             size_pt: FONT_META,
             face: ui.FACE_SEMIBOLD,
-            explicit_face: true,
-            ..ui.Font.body()
-        },
-    })
-    let chip_idle_st = v.style(ui.Style {
-        bg: .Some(p.hairline),
-        hover_bg: .Some(p.surface_active),
-        color: .Some(p.ink_secondary),
-        hover_color: .Some(p.ink_primary),
-        radius: RADIUS_PILL,
-        corners: .Capsule,
-        pad: ui.Insets.xy(12.0, 0.0),
-        font: ui.Font {
-            size_pt: FONT_META,
-            face: ui.FACE_MEDIUM,
             explicit_face: true,
             ..ui.Font.body()
         },
@@ -350,43 +417,89 @@ pub fn settings_view<Msg>(
         align: .Start,
         justify: .Start,
     })
+    let g_layout = v.open_col("settings-layout", ui.Box {
+        w: .Fill,
+        h: .Fill,
+        gap: if is_phone { 12.0 } else { 16.0 },
+        align: .Start,
+    })
     v.label_styled("Settings", page_title_st)
 
-    // 1. Persistent full-width `.glass-pill` tab bar (STRICTLY 4 equal-width tabs, NO `All` tab)
-    // Mounted ABOVE `settings-scroll` so it remains pinned while section content scrolls underneath.
+    // 1. Persistent full-width `.glass-pill` tab bar with `LEAD`/`TRAIL` sliding plate
+    let bar_pad: f32 = 6.0
+    let bar_gap: f32 = 4.0
+    let bar_w = shell_content_width(props.viewport_w, props.rail_collapsed)
+    let bar_inner_w = ui.nonneg_f32(bar_w - bar_pad * 2.0)
+    let slot_step = (bar_inner_w + bar_gap) / SETTINGS_TAB_COUNT.to_f32()
+    let tab_target = settings_tab_index(props.active_tab).to_f32()
+    let tab_lead = v.spring("set-tab-lead", tab_target, motion.LEAD)
+    let tab_trail = v.spring("set-tab-trail", tab_target, motion.TRAIL)
+    let plate_left_ix = if tab_lead < tab_trail { tab_lead } else { tab_trail }
+    let plate_right_ix = if tab_lead > tab_trail { tab_lead } else { tab_trail }
+    let plate_left = ui.nonneg_f32(plate_left_ix * slot_step)
+    let plate_w = ui.nonneg_f32((plate_right_ix - plate_left_ix + 1.0) * slot_step - bar_gap)
+
     let tab_tracks: [ui.GridTrack] = [
         ui.GridTrack.fr(1.0),
         ui.GridTrack.fr(1.0),
         ui.GridTrack.fr(1.0),
         ui.GridTrack.fr(1.0),
     ]
-    let g_tab_pill = v.open_row("settings-tab-bar", ui.Box {
+    let g_tab_pill = v.open_stack("settings-tab-bar", ui.Box {
         w: .Fill,
         h: .Fixed { pt: tab_bar_h },
         style: tab_bar_st,
-        pad: ui.Insets.all(6.0),
+        pad: ui.Insets.all(bar_pad),
         align: .Center,
+        justify: .Start,
     })
+    let g_prail = v.open_row("tab-plate-rail", ui.Box {
+        w: .Fill,
+        h: .Fill,
+        align: .Center,
+        justify: .Start,
+    })
+    v.decorative()
+    if plate_left > 0.0 {
+        v.spacer("tab-plate-lead", .Fixed { pt: plate_left }, .Fill)
+    }
+    v.spacer_styled("tab-active-plate", .Fixed { pt: plate_w }, .Fill, tab_plate_st)
+    v.end(move g_prail)
+
     let g_tab_grid = v.open_grid("settings-tab-grid", ui.Box {
         w: .Fill,
         h: .Fill,
-        gap: 4.0,
+        gap: bar_gap,
         align: .Center,
     }, tab_tracks)
     loop (ix: u64 = 0u64) {
         if ix >= SETTINGS_TAB_COUNT { break }
         let tab = settings_tab_at(ix)
         let is_active = tab == props.active_tab
-        let t_st = if is_active { active_tab_st } else { idle_tab_st }
         let txt_st = if is_active { tab_txt_active } else { tab_txt_idle }
-        let g_t = v.open_row("tab-$ix", ui.Box {
-            w: .Fill,
-            h: .Fixed { pt: if is_phone { TOUCH_MIN } else { tab_bar_h - 12.0 } },
-            style: t_st,
-            align: .Center,
-            justify: .Center,
-        })
+        let ico_ink = if is_active { p.accent_highlight } else { p.ink_muted }
+        let g_t = if is_phone {
+            v.open_col("tab-$ix", ui.Box {
+                w: .Fill,
+                h: .Fixed { pt: TOUCH_MIN },
+                style: idle_tab_st,
+                gap: 3.0,
+                align: .Center,
+                justify: .Center,
+            })
+        } else {
+            v.open_row("tab-$ix", ui.Box {
+                w: .Fill,
+                h: .Fixed { pt: tab_bar_h - 12.0 },
+                style: idle_tab_st,
+                gap: 8.0,
+                align: .Center,
+                justify: .Center,
+            })
+        }
+        v.describe(if is_active { ui.SELECTABLE | ui.SELECTED } else { ui.SELECTABLE }, "")
         v.on_click(on_select_tab(tab))
+        settings_tab_icon(mut v, "ico", tab, 16.0, ico_ink)
         v.label_styled(tab.label(), txt_st)
         v.end(move g_t)
         continue(ix + 1u64)
@@ -394,7 +507,6 @@ pub fn settings_view<Msg>(
     v.end(move g_tab_grid)
     v.end(move g_tab_pill)
 
-    // Scroll only the section card area (no duplicate horizontal `pad_x` — `shell_frame` already pads content-slot).
     let scroll_st = v.style(ui.Style { overscroll: .Stretch })
     let g_scroll = v.open_scroll("settings-scroll", ui.Box {
         w: .Fill,
@@ -405,8 +517,9 @@ pub fn settings_view<Msg>(
         align: .Start,
     })
 
-    // 2. ONE full-width `.glass-slab` section card (flat hairline rows only; ZERO nested glass)
-    let g_card = v.open_col("settings-card", ui.Box {
+    // 2. ONE full-width `.glass-slab` section card KEYED BY ACTIVE TAB so `GLIDE` replays cleanly
+    let panel_key = "settings-card-${props.active_tab.label()}"
+    let g_card = v.open_col(panel_key, ui.Box {
         w: .Fill,
         h: .Hug,
         style: slab_st,
@@ -418,43 +531,62 @@ pub fn settings_view<Msg>(
     match props.active_tab {
         .Appearance => {
             v.label_styled("Appearance", section_st)
-            // Non-blocking custom theme warning banners
             loop (wi: u64 = 0u64) {
-                if wi >= props.theme_warnings.len() { break }
+                if wi >= theme_warnings.len() { break }
                 let g_warn = v.open_row("theme-warn-$wi", ui.Box {
                     w: .Fill,
                     h: .Hug,
                     style: warn_box_st,
                     align: .Center,
                 })
-                v.text("warn-txt", props.theme_warnings[wi], warn_txt_st)
+                v.text("warn-txt", theme_warnings[wi], warn_txt_st)
                 v.end(move g_warn)
                 continue(wi + 1u64)
             }
 
-            // Theme selector (built-in 4 + custom TOML; ZERO in-app color picker)
-            let g_tr = v.open_col("theme-section", ui.Box { w: .Fill, h: .Hug, gap: 10.0, pad: ui.Insets.xy(0.0, 10.0) })
-            let g_th = v.open_row("theme-head", ui.Box { w: .Fill, h: .Hug, align: .Center, justify: .SpaceBetween })
-            let title_st = v.style(text_style(p, FONT_BODY, ui.FACE_SEMIBOLD, FONT_BODY * 1.3, p.ink_primary))
-            v.label_styled("Theme", title_st)
-            v.button_box("reload-themes", "Reload", .Hug, .Fixed { pt: btn_h }, ghost_st, move on_reload_themes)
-            v.end(move g_th)
-            let theme_tracks: [ui.GridTrack] = if is_phone {
-                [ui.GridTrack.fr(1.0), ui.GridTrack.fr(1.0)]
-            } else {
-                [ui.GridTrack.fr(1.0), ui.GridTrack.fr(1.0), ui.GridTrack.fr(1.0), ui.GridTrack.fr(1.0)]
-            }
-            let g_chips = v.open_grid("theme-options", ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center }, theme_tracks)
+            // Theme row: 4 swatch dots + official `ui.kit.select` dropdown + Reload
+            let theme_labels: Vec<str> = Vec.with_capacity(theme_options.len())
+            let theme_sel_ix: Option<u64> = .None
             loop (ti: u64 = 0u64) {
-                if ti >= props.theme_options.len() { break }
-                let opt = props.theme_options[ti]
-                let is_sel = opt.id_key == props.active_theme_key
-                let st = if is_sel { chip_active_st } else { chip_idle_st }
-                let key_id = opt.id_key.clone()
-                v.button_box("theme-$ti", opt.label, .Fill, .Fixed { pt: btn_h }, st, on_select_theme(key_id))
+                if ti >= theme_options.len() { break }
+                theme_labels.push(theme_options[ti].label.clone())
+                if theme_options[ti].id_key == props.active_theme_key {
+                    theme_sel_ix = .Some(ti)
+                }
                 continue(ti + 1u64)
             }
-            v.end(move g_chips)
+            let g_tr = v.open_row("row-theme", ui.Box {
+                w: .Fill,
+                min_h: 56.0,
+                pad: ui.Insets.xy(0.0, 12.0),
+                gap: 16.0,
+                align: .Center,
+                justify: .SpaceBetween,
+            })
+            let g_ttxt = v.open_col("text", ui.Box { w: .Fill, h: .Hug, gap: 3.0 })
+            v.label_styled("Theme", row_title_st)
+            v.text("sub", "Built-in presets and custom themes in your themes folder", meta_st)
+            v.end(move g_ttxt)
+            let g_tctl = v.open_row("ctl", ui.Box { w: .Hug, h: .Hug, gap: 10.0, align: .Center })
+            theme_swatch_dots(mut v, "swatches", p)
+            let g_tsel = v.open_col("theme-sel-wrap", ui.Box { w: .Fixed { pt: if is_phone { 132.0 } else { 156.0 } }, h: .Hug })
+            ui.kit.select(
+                mut v,
+                "theme-select",
+                "Theme",
+                theme_labels,
+                theme_sel_ix,
+                props.theme_menu_open,
+                p.ui_theme(),
+                move on_toggle_theme_menu,
+                |ix| {
+                    let k = if ix < theme_options.len() { theme_options[ix].id_key.clone() } else { "blood" }
+                    on_select_theme(k)
+                },
+            )
+            v.end(move g_tsel)
+            v.button_box("reload-themes", "Reload", .Hug, .Fixed { pt: btn_h }, ghost_st, move on_reload_themes)
+            v.end(move g_tctl)
             v.end(move g_tr)
             v.spacer_styled("rule-theme", .Fill, .Fixed { pt: 1.0 }, rule_st)
 
@@ -463,8 +595,8 @@ pub fn settings_view<Msg>(
                 mut v,
                 "row-adaptive",
                 p,
-                "Adaptive Backdrop",
-                "Subtly tint Series Detail from cover art. Reader stays matte.",
+                "Adaptive Series Backdrop",
+                "Tint series detail pages using colors extracted from each cover. Reader stays matte.",
                 "sw-adaptive",
                 props.adaptive_backdrop_enabled,
                 btn_h,
@@ -472,47 +604,91 @@ pub fn settings_view<Msg>(
                 move on_toggle_adaptive,
             )
 
-            // Motion selector (System / Full / Reduced / Instant)
-            let g_mr = v.open_col("motion-section", ui.Box { w: .Fill, h: .Hug, gap: 10.0, pad: ui.Insets.xy(0.0, 12.0) })
-            let m_title_st = v.style(text_style(p, FONT_BODY, ui.FACE_SEMIBOLD, FONT_BODY * 1.3, p.ink_primary))
-            v.label_styled("Motion", m_title_st)
-            let motion_tracks: [ui.GridTrack] = if is_phone {
-                [ui.GridTrack.fr(1.0), ui.GridTrack.fr(1.0)]
-            } else {
-                [ui.GridTrack.fr(1.0), ui.GridTrack.fr(1.0), ui.GridTrack.fr(1.0), ui.GridTrack.fr(1.0)]
+            // Motion row: official `ui.kit.select` dropdown
+            let motion_labels: Vec<str> = ["System", "Full", "Reduced", "Instant"]
+            let motion_ix: u64 = match props.motion_setting {
+                .System => 0u64,
+                .Full => 1u64,
+                .Reduced => 2u64,
+                .Instant => 3u64,
             }
-            let g_mchips = v.open_grid("motion-options", ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center }, motion_tracks)
-            loop (mi: u64 = 0u64) {
-                if mi >= 4u64 { break }
-                let ms = motion_setting_at(mi)
-                let is_sel = ms == props.motion_setting
-                let st = if is_sel { chip_active_st } else { chip_idle_st }
-                v.button_box("motion-$mi", ms.label(), .Fill, .Fixed { pt: btn_h }, st, on_select_motion(ms))
-                continue(mi + 1u64)
-            }
-            v.end(move g_mchips)
+            let g_mr = v.open_row("row-motion", ui.Box {
+                w: .Fill,
+                min_h: 56.0,
+                pad: ui.Insets.xy(0.0, 12.0),
+                gap: 16.0,
+                align: .Center,
+                justify: .SpaceBetween,
+            })
+            let g_mtxt = v.open_col("text", ui.Box { w: .Fill, h: .Hug, gap: 3.0 })
+            v.label_styled("Motion", row_title_st)
+            v.text("sub", "Control transitions and spring animations across the app", meta_st)
+            v.end(move g_mtxt)
+            let g_msel = v.open_col("motion-sel-wrap", ui.Box { w: .Fixed { pt: if is_phone { 132.0 } else { 156.0 } }, h: .Hug })
+            ui.kit.select(
+                mut v,
+                "motion-select",
+                "Motion",
+                motion_labels,
+                .Some(motion_ix),
+                props.motion_menu_open,
+                p.ui_theme(),
+                move on_toggle_motion_menu,
+                |ix| on_select_motion(motion_setting_at(ix)),
+            )
+            v.end(move g_msel)
             v.end(move g_mr)
             v.spacer_styled("rule-motion", .Fill, .Fixed { pt: 1.0 }, rule_st)
 
-            // Collapsible Custom Theme Guide accordion (`motion.SETTLE.enter`)
+            // Collapsible Custom Theme Guide accordion with Copy button
             let guide_st = v.style(ui.Style {
                 fade_enter: true,
                 fade_exit: true,
                 enter_dy: 4.0,
                 transition: .Curve(motion.SETTLE.enter),
             })
-            let arrow = if props.guide_expanded { "▾" } else { "▸" }
             let g_acc = v.open_col("custom-theme-guide", ui.Box { w: .Fill, h: .Hug, gap: 8.0, pad: ui.Insets.xy(0.0, 8.0) })
-            v.button_box("guide-toggle", "$arrow Custom Theme Guide", .Fill, .Fixed { pt: btn_h }, ghost_st, move on_toggle_guide)
+            let g_gt = v.open_row("guide-toggle", ui.Box {
+                w: .Fill,
+                h: .Fixed { pt: btn_h },
+                style: ghost_st,
+                pad: ui.Insets.xy(10.0, 0.0),
+                gap: 8.0,
+                align: .Center,
+                justify: .Start,
+            })
+            v.describe_click_label("Toggle custom theme guide")
+            v.on_click(move on_toggle_guide)
+            icon_disclosure(mut v, "disc", 14.0, props.guide_expanded, p.ink_secondary)
+            v.label_styled("Custom Theme Guide (.toml)", body_st)
+            v.end(move g_gt)
             if props.guide_expanded {
+                let code_st = v.style(ui.Style {
+                    bg: .Some(p.hairline),
+                    radius: RADIUS_CARD,
+                    corners: .Squircle,
+                    pad: ui.Insets.all(14.0),
+                    font: ui.Font {
+                        size_pt: FONT_META,
+                        face: ui.FACE_MONO,
+                        explicit_face: true,
+                        line_height: FONT_META * 1.5,
+                        ..ui.Font.body()
+                    },
+                    color: .Some(p.ink_secondary),
+                })
                 let g_gb = v.open_col("guide-body", ui.Box {
                     w: .Fill,
                     h: .Hug,
                     style: guide_st,
-                    pad: ui.Insets.xy(12.0, 8.0),
-                    gap: 6.0,
+                    pad: ui.Insets.xy(10.0, 6.0),
+                    gap: 8.0,
                 })
+                let g_ghdr = v.open_row("guide-hdr", ui.Box { w: .Fill, h: .Hug, align: .Center, justify: .SpaceBetween, gap: 10.0 })
                 v.text("guide-line-1", "Drop a custom palette file in ~/.config/shiro/themes/ and tap Reload above.", body_st)
+                v.button_box("copy-toml", "Copy", .Hug, .Fixed { pt: btn_h }, ghost_st, move on_copy_toml)
+                v.end(move g_ghdr)
+                v.text("guide-toml", TOML_SAMPLE_TEXT, code_st)
                 v.text("guide-line-2", "Malformed files are skipped safely with a warning banner so your library stays usable.", meta_st)
                 v.end(move g_gb)
             }
@@ -520,6 +696,18 @@ pub fn settings_view<Msg>(
         }
         .Reader => {
             v.label_styled("Reader", section_st)
+            setting_switch_row(
+                mut v,
+                "row-rtl",
+                p,
+                "Right-to-Left Reading",
+                "Recommended for manga. Mirrors arrows and progress bar.",
+                "sw-rtl",
+                props.default_rtl,
+                btn_h,
+                true,
+                move on_toggle_rtl,
+            )
             setting_button_row(
                 mut v,
                 "row-mode",
@@ -535,64 +723,79 @@ pub fn settings_view<Msg>(
             )
             setting_switch_row(
                 mut v,
-                "row-rtl",
-                p,
-                "Right-to-Left Reading",
-                "Recommended for manga. Mirrors arrows and progress bar.",
-                "sw-rtl",
-                props.default_rtl,
-                btn_h,
-                true,
-                move on_toggle_rtl,
-            )
-            setting_switch_row(
-                mut v,
                 "row-offset",
                 p,
-                "Cover Offset",
+                "Cover Page Offset",
                 "Keep the first page solo so two-page spreads stay paired.",
                 "sw-offset",
                 props.cover_offset,
                 btn_h,
-                false,
+                true,
                 move on_toggle_cover_offset,
+            )
+            setting_button_row(
+                mut v,
+                "row-fit",
+                p,
+                "Image Scaling",
+                "How pages fit inside the reader viewport.",
+                "fit-btn",
+                props.image_scaling_label,
+                btn_h,
+                ghost_st,
+                true,
+                move on_cycle_fit,
+            )
+            setting_button_row(
+                mut v,
+                "row-prefetch",
+                p,
+                "Page Turn & Prefetch",
+                "Balance instant turns with background page loading.",
+                "prefetch-btn",
+                props.prefetch_label,
+                btn_h,
+                ghost_st,
+                true,
+                move on_cycle_prefetch,
+            )
+            setting_switch_row(
+                mut v,
+                "row-autohide",
+                p,
+                "Auto-Hide Controls",
+                "Fade the reader HUD while reading and reveal on tap.",
+                "sw-autohide",
+                props.auto_hide_hud,
+                btn_h,
+                false,
+                move on_toggle_auto_hide,
             )
         }
         .Library => {
-            v.label_styled("Library", section_st)
-            setting_switch_row(
-                mut v,
-                "row-autoscan",
-                p,
-                "Scan on Startup",
-                "Quietly check your folders for new volumes when opening shiro.",
-                "sw-autoscan",
-                props.auto_scan,
-                btn_h,
-                true,
-                move on_toggle_auto_scan,
-            )
-            let g_fh = v.open_row("folders-header", ui.Box {
+            let g_lh = v.open_row("lib-header", ui.Box {
                 w: .Fill,
                 h: .Hug,
-                pad: ui.Insets.xy(0.0, 10.0),
                 align: .Center,
                 justify: .SpaceBetween,
+                gap: 12.0,
             })
-            let f_title_st = v.style(text_style(p, FONT_BODY, ui.FACE_SEMIBOLD, FONT_BODY * 1.3, p.ink_primary))
-            v.label_styled("Folders", f_title_st)
+            v.label_styled("Library", section_st)
+            let g_lacts = v.open_row("lib-acts", ui.Box { w: .Hug, h: .Hug, gap: 8.0, align: .Center })
+            v.button_box("rescan-btn", "Rescan", .Hug, .Fixed { pt: btn_h }, ghost_st, move on_rescan)
             v.button_box("add-folder", "Add Folder", .Hug, .Fixed { pt: btn_h }, cta_st, move on_add_folder)
-            v.end(move g_fh)
+            v.end(move g_lacts)
+            v.end(move g_lh)
 
-            // Flat 1pt hairline folder rows (zero nested glass, isolated Remove button gated by confirm dialog)
-            if props.folders.is_empty() {
+            // Flat 1pt hairline folder rows with live series counts
+            if folders.is_empty() {
                 let g_ef = v.open_row("folders-empty", ui.Box { w: .Fill, h: .Fixed { pt: 52.0 }, align: .Center })
                 v.label_styled("No folders added yet", meta_st)
                 v.end(move g_ef)
             } else {
                 loop (fi: u64 = 0u64) {
-                    if fi >= props.folders.len() { break }
-                    let folder = props.folders[fi]
+                    if fi >= folders.len() { break }
+                    let folder = folders[fi]
                     let fid = folder.id
                     let g_fr = v.open_col("folder-$fid", ui.Box { w: .Fill, h: .Hug })
                     let g_fc = v.open_row("content", ui.Box {
@@ -617,42 +820,80 @@ pub fn settings_view<Msg>(
                 }
             }
 
-            // Reset All Progress (confirmation-gated)
+            setting_switch_row(
+                mut v,
+                "row-autoscan",
+                p,
+                "Scan on Startup",
+                "Quietly check your folders for new volumes when opening shiro.",
+                "sw-autoscan",
+                props.auto_scan,
+                btn_h,
+                true,
+                move on_toggle_auto_scan,
+            )
+            setting_switch_row(
+                mut v,
+                "row-group",
+                p,
+                "Group Folders as Series",
+                "Keep multi-volume folders under one cover.",
+                "sw-group",
+                props.group_folders,
+                btn_h,
+                true,
+                move on_toggle_group_folders,
+            )
+            setting_switch_row(
+                mut v,
+                "row-comicinfo",
+                p,
+                "Import ComicInfo Metadata",
+                "Read titles, authors, tags, and summaries from archives.",
+                "sw-comicinfo",
+                props.import_comic_info,
+                btn_h,
+                true,
+                move on_toggle_comic_info,
+            )
+            // Supported Formats readout (honestly reflects v1 decoder support)
+            let g_fmt = v.open_col("row-formats", ui.Box { w: .Fill, h: .Hug })
+            let g_frow = v.open_col("content", ui.Box { w: .Fill, min_h: 52.0, pad: ui.Insets.xy(0.0, 12.0), gap: 3.0 })
+            v.label_styled("Supported Formats", row_title_st)
+            v.text("sub", "CBZ · ZIP · PNG · JPEG · WebP (AVIF & JXL warn in v1)", meta_st)
+            v.end(move g_frow)
+            v.spacer_styled("rule", .Fill, .Fixed { pt: 1.0 }, rule_st)
+            v.end(move g_fmt)
+
             setting_button_row(
                 mut v,
-                "row-reset-all",
+                "row-thumb-cache",
                 p,
-                "Reset All Progress",
-                "Clears every saved page position across your library.",
-                "reset-all-btn",
-                "Reset Progress",
+                "Thumbnail Cache",
+                props.thumb_cache_label,
+                "clear-thumbs-btn",
+                "Clear",
                 btn_h,
-                danger_st,
+                ghost_st,
                 false,
-                move on_request_reset_all,
+                move on_clear_thumbs,
             )
         }
         .Shortcuts => {
             v.label_styled("Shortcuts", section_st)
-            let sc_count = props.shortcuts.len()
+            let sc_count = shortcuts.len()
             if sc_count == 0u64 {
                 v.label_styled("No shortcuts registered", meta_st)
             } else {
-                let last_group = ""
-                let grp_st = v.style(text_style(p, FONT_META, ui.FACE_SEMIBOLD, FONT_META * 1.25, p.accent_highlight))
+                let sc_tracks: [ui.GridTrack] = if is_phone {
+                    [ui.GridTrack.fr(1.0)]
+                } else {
+                    [ui.GridTrack.fr(1.0), ui.GridTrack.fr(1.0)]
+                }
+                let g_scgrid = v.open_grid("sc-grid", ui.Box { w: .Fill, h: .Hug, gap: if is_phone { 0.0 } else { 20.0 } }, sc_tracks)
                 loop (si: u64 = 0u64) {
                     if si >= sc_count { break }
-                    let sc = props.shortcuts[si]
-                    if sc.group != last_group {
-                        let g_gh = v.open_row("grp-$si", ui.Box {
-                            w: .Fill,
-                            h: .Hug,
-                            pad: ui.Insets { left: 0.0, top: if si == 0u64 { 6.0 } else { 14.0 }, right: 0.0, bottom: 4.0 },
-                        })
-                        v.label_styled(sc.group, grp_st)
-                        v.end(move g_gh)
-                        last_group = sc.group.clone()
-                    }
+                    let sc = shortcuts[si]
                     let g_sr = v.open_col("sc-$si", ui.Box { w: .Fill, h: .Hug })
                     let g_sc = v.open_row("content", ui.Box {
                         w: .Fill,
@@ -665,58 +906,45 @@ pub fn settings_view<Msg>(
                     v.text("action", sc.action_label, body_st)
                     keycap_chip(mut v, "key", sc.keys, p)
                     v.end(move g_sc)
-                    if si + 1u64 < sc_count {
-                        v.spacer_styled("rule", .Fill, .Fixed { pt: 1.0 }, rule_st)
-                    }
+                    v.spacer_styled("rule", .Fill, .Fixed { pt: 1.0 }, rule_st)
                     v.end(move g_sr)
                     continue(si + 1u64)
                 }
+                v.end(move g_scgrid)
             }
+
+            // Reset Data row (Reset Progress + Reset Prefs, confirmation-gated)
+            let g_rd = v.open_row("row-reset-data", ui.Box {
+                w: .Fill,
+                min_h: 56.0,
+                pad: ui.Insets.xy(0.0, 14.0),
+                gap: 16.0,
+                align: .Center,
+                justify: .SpaceBetween,
+            })
+            let g_rtxt = v.open_col("text", ui.Box { w: .Fill, h: .Hug, gap: 3.0 })
+            v.label_styled("Reset Data", row_title_st)
+            v.text("sub", "Clear saved reading progress or restore default preferences.", meta_st)
+            v.end(move g_rtxt)
+            let g_racts = v.open_row("ctl", ui.Box { w: .Hug, h: .Hug, gap: 8.0, align: .Center })
+            v.button_box("reset-all-btn", "Reset Progress", .Hug, .Fixed { pt: btn_h }, danger_st, move on_request_reset_all)
+            v.button_box("reset-prefs-btn", "Reset Prefs", .Hug, .Fixed { pt: btn_h }, ghost_st, move on_request_reset_prefs)
+            v.end(move g_racts)
+            v.end(move g_rd)
         }
     }
 
     v.end(move g_card)
     v.end(move g_scroll)
+    v.end(move g_layout)
 
-    // Confirmation dialog modal (`overlay: true, blocks_input: true` scrim, `motion.MORPH.enter`)
+    // Confirmation dialog modal via shared `open_modal_shell` (scrim-click dismiss + MORPH scale/rise)
     if props.confirm_dialog_open {
-        let scrim_st = v.style(ui.Style {
-            bg: .Some(ui.Color.srgb(0u8, 0u8, 0u8, if p.is_light { 0.34 } else { 0.60 })),
-            overlay: true,
-            blocks_input: true,
-            fade_enter: true,
-            fade_exit: true,
-            transition: .Curve(motion.SWIFT.enter),
-        })
         let modal_w = if props.viewport_w - 32.0 < 420.0 { ui.nonneg_f32(props.viewport_w - 32.0) } else { 420.0 }
-        let modal_st = v.style(ui.Style {
-            fade_enter: true,
-            fade_exit: true,
-            enter_dy: 10.0,
-            transition: .Curve(motion.MORPH.enter),
-            ..surface_slab(p, RADIUS_MODAL)
-        })
         let dlg_title_st = v.style(text_style(p, FONT_SECTION_TITLE, ui.FACE_SEMIBOLD, FONT_SECTION_TITLE * 1.25, p.ink_primary))
         let dlg_body_st = v.style(text_style(p, FONT_BODY, ui.FACE_REGULAR, FONT_BODY * 1.45, p.ink_secondary))
 
-        let g_scrim = v.open_stack("confirm-scrim", ui.Box {
-            w: .Fill,
-            h: .Fill,
-            style: scrim_st,
-            align: .Center,
-            justify: .Center,
-            pad: ui.Insets.all(16.0),
-        })
-        v.on_key(.Escape, ui.Mods {}, on_cancel_confirm())
-        let g_dlg = v.open_col("confirm-dialog", ui.Box {
-            w: .Fixed { pt: modal_w },
-            h: .Hug,
-            style: modal_st,
-            pad: ui.Insets.all(20.0),
-            gap: 14.0,
-            align: .Start,
-        })
-        v.describe_dialog()
+        let (g_scrim, g_dlg) = open_modal_shell(mut v, "settings-confirm", p, modal_w, 20.0, 16.0, true, on_cancel_confirm)
         v.label_styled("Are you sure?", dlg_title_st)
         v.text("confirm-body", props.confirm_label, dlg_body_st)
         let g_da = v.open_row("confirm-actions", ui.Box {

@@ -7,6 +7,8 @@ pub enum AppMsg {
     ToggleRail
     ToggleDrawer
     OpenSearch
+    SearchQuery { query: str }
+    FilterBy { filter: SeriesFilter }
     OpenSeries { id: i64 }
     ResumeSeries { id: i64 }
     Back
@@ -40,24 +42,43 @@ pub enum AppMsg {
     ReaderToggleRtl
     ReaderToggleSpread
     ReaderToggleWebtoon
+    ReaderToggleCoverOffset
+    ReaderFullscreen
+    ReaderSeek { page_idx: u64 }
     ReaderPrev
     ReaderNext
+    ReaderZoomIn
+    ReaderZoomOut
+    ReaderZoomReset
     ReaderExit
+    // Canonical keyboard dispatch routed through `resolve_key`
+    KeyInput { key: str, ctrl: bool, shift: bool }
     // Settings view
     SettingsSelectTab { tab: SettingsTab }
+    SettingsToggleThemeMenu
+    SettingsToggleMotionMenu
     SettingsSelectTheme { key: str }
     SettingsReloadThemes
     SettingsToggleAdaptive
     SettingsSelectMotion { setting: MotionSetting }
+    SettingsCopyToml
     SettingsToggleDefaultMode
     SettingsToggleDefaultRtl
     SettingsToggleCoverOffset
+    SettingsCycleFit
+    SettingsCyclePrefetch
+    SettingsToggleAutoHide
     SettingsToggleAutoScan
+    SettingsToggleGroupFolders
+    SettingsToggleComicInfo
+    SettingsClearThumbs
     SettingsToggleGuide
     SettingsRequestRemoveFolder { id: i64 }
     SettingsRequestResetAll
+    SettingsRequestResetPrefs
     SettingsCancelConfirm
     SettingsConfirm
-    // Global keyboard shortcut trigger
+    // Global keyboard shortcut trigger & toast
     ToggleHelp
+    DismissToast
 }

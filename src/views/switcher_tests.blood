@@ -15,10 +15,10 @@ priv fn sw_select(id: i64) -> SwitcherTestMsg { .Select { id } }
 
 test "rank_switcher_items ranks fuzzy matches and enforces max 10 cap" {
     let items: Vec<SwitcherItem> = [
-        SwitcherItem { id: 1i64, title: "Berserk".clone(), meta_label: "41 / 41".clone(), kind_label: "Series".clone() },
-        SwitcherItem { id: 2i64, title: "Blame!".clone(), meta_label: "10 / 10".clone(), kind_label: "Series".clone() },
-        SwitcherItem { id: 3i64, title: "Vagabond".clone(), meta_label: "21 / 37".clone(), kind_label: "Series".clone() },
-        SwitcherItem { id: 4i64, title: "Vinland Saga".clone(), meta_label: "18 / 27".clone(), kind_label: "Series".clone() },
+        SwitcherItem { id: 1i64, title: "Berserk", meta_label: "41 / 41", kind_label: "Series" },
+        SwitcherItem { id: 2i64, title: "Blame!", meta_label: "10 / 10", kind_label: "Series" },
+        SwitcherItem { id: 3i64, title: "Vagabond", meta_label: "21 / 37", kind_label: "Series" },
+        SwitcherItem { id: 4i64, title: "Vinland Saga", meta_label: "18 / 27", kind_label: "Series" },
     ]
     // Empty query returns input order
     let all = rank_switcher_items(items, "", 10u64)
@@ -41,8 +41,8 @@ test "rank_switcher_items ranks fuzzy matches and enforces max 10 cap" {
         many.push(SwitcherItem {
             id: i.to_i64(),
             title: "Manga $i",
-            meta_label: "1 / 1".clone(),
-            kind_label: "Series".clone(),
+            meta_label: "1 / 1",
+            kind_label: "Series",
         })
         continue(i + 1u64)
     }
@@ -57,41 +57,38 @@ test "switcher_modal emits zero nodes when closed and renders results when open"
     let closed_scene = ui.Scene.new<SwitcherTestMsg>(1280.0, 800.0)
     let closed_props = SwitcherProps {
         open: false,
-        query: "".clone(),
-        items: [],
+        query: "",
         selected_index: 0u64,
         viewport_w: 1280.0,
         viewport_h: 800.0,
     }
-    switcher_modal(mut closed_scene.draft, "sw", p, closed_props, sw_close, .Up, .Down, sw_query, sw_select)
+    switcher_modal(mut closed_scene.draft, "sw", p, closed_props, [], sw_close, .Up, .Down, sw_query, sw_select)
     assert closed_scene.draft.node_count() == 0u64
 
     let open_items: Vec<SwitcherItem> = [
-        SwitcherItem { id: 1i64, title: "Akira".clone(), meta_label: "6 / 6".clone(), kind_label: "Series".clone() },
-        SwitcherItem { id: 2i64, title: "Monster".clone(), meta_label: "12 / 18".clone(), kind_label: "Series".clone() },
+        SwitcherItem { id: 1i64, title: "Akira", meta_label: "6 / 6", kind_label: "Series" },
+        SwitcherItem { id: 2i64, title: "Monster", meta_label: "12 / 18", kind_label: "Series" },
     ]
     let open_scene = ui.Scene.new<SwitcherTestMsg>(1280.0, 800.0)
     let open_props = SwitcherProps {
         open: true,
-        query: "".clone(),
-        items: move open_items,
+        query: "",
         selected_index: 1u64,
         viewport_w: 1280.0,
         viewport_h: 800.0,
     }
-    switcher_modal(mut open_scene.draft, "sw", p, open_props, sw_close, .Up, .Down, sw_query, sw_select)
+    switcher_modal(mut open_scene.draft, "sw", p, open_props, open_items, sw_close, .Up, .Down, sw_query, sw_select)
     assert open_scene.draft.node_count() > 10u64
 
     let empty_scene = ui.Scene.new<SwitcherTestMsg>(390.0, 844.0)
     let empty_props = SwitcherProps {
         open: true,
-        query: "nope".clone(),
-        items: [],
+        query: "nope",
         selected_index: 0u64,
         viewport_w: 390.0,
         viewport_h: 844.0,
     }
-    switcher_modal(mut empty_scene.draft, "sw-p", ThemePalette.pink_bliss(), empty_props, sw_close, .Up, .Down, sw_query, sw_select)
+    switcher_modal(mut empty_scene.draft, "sw-p", ThemePalette.pink_bliss(), empty_props, [], sw_close, .Up, .Down, sw_query, sw_select)
     assert empty_scene.draft.node_count() > 6u64
 
     let _ = sh.is_open()

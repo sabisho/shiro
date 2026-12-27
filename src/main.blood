@@ -1,7 +1,7 @@
 namespace shiro
 
 pub fn main() -> u8 {
-    provide { std.sys.SystemEnv, std.sys.SystemFs, ui.WindowHost } {
+    provide { std.sys.SystemEnv, std.sys.SystemFs, std.tasks.PoolTasks, ui.WindowHost } {
         run_shiro()
     }
 }

@@ -120,9 +120,8 @@ pub fn list_subdirectories(dir: str) -> Vec<str> needs { std.sys.Fs } fails { st
     out
 }
 
-/// Props for the pure `folder_picker_modal` view function.
+/// Props for the pure `folder_picker_modal` view function (state borrowed directly — zero per-frame clones).
 pub struct FolderPickerProps {
-    pub state: FolderPickerState
     pub viewport_w: f32
     pub viewport_h: f32
     pub title: str = "Choose Manga Folder"
@@ -138,13 +137,14 @@ pub fn folder_picker_width(viewport_w: f32) -> f32 {
 }
 
 /// Renders the cross-platform smoked-glass Folder Picker modal.
-/// Decoupled from FS I/O and generic over `Msg`.
+/// Decoupled from FS I/O and generic over `Msg` (borrows `state` directly — zero per-frame clones).
 pub fn folder_picker_modal<Msg>(
     mut v: ui.View<Msg>,
     key: str,
     p: ThemePalette,
     props: FolderPickerProps,
-    on_close: || -> Msg,
+    state: FolderPickerState,
+    on_close: || -> Msg from {},
     move on_parent: Msg,
     move on_confirm: Msg,
     move on_move_up: Msg,
@@ -159,21 +159,6 @@ pub fn folder_picker_modal<Msg>(
     let row_h: f32 = if is_phone { TOUCH_MIN } else { 40.0 }
     let btn_min_h: f32 = if is_phone { TOUCH_MIN } else { 36.0 }
 
-    let scrim_st = v.style(ui.Style {
-        bg: .Some(ui.Color.srgb(0u8, 0u8, 0u8, if p.is_light { 0.30 } else { 0.54 })),
-        overlay: true,
-        blocks_input: true,
-        fade_enter: true,
-        fade_exit: true,
-        transition: .Curve(motion.SWIFT.enter),
-    })
-    let modal_st = v.style(ui.Style {
-        fade_enter: true,
-        fade_exit: true,
-        enter_dy: 10.0,
-        transition: .Curve(motion.MORPH.enter),
-        ..surface_slab(p, RADIUS_MODAL)
-    })
     let title_st = v.style(text_style(p, FONT_SECTION_TITLE, ui.FACE_SEMIBOLD, FONT_SECTION_TITLE * 1.25, p.ink_primary))
     let body_st = v.style(text_style(p, FONT_BODY, ui.FACE_REGULAR, FONT_BODY * 1.35, p.ink_secondary))
     let crumb_st = v.style(text_style(p, FONT_META, ui.FACE_MEDIUM, FONT_META * 1.25, p.ink_muted))
@@ -199,33 +184,19 @@ pub fn folder_picker_modal<Msg>(
     let empty_st = v.style(text_style(p, FONT_BODY, ui.FACE_REGULAR, FONT_BODY * 1.4, p.ink_muted))
     let rule_st = v.style(hairline_divider_style(p))
 
-    let crumbs = folder_breadcrumbs(props.state.current_dir)
-    let has_parent = parent_directory(props.state.current_dir).is_some()
+    let crumbs = folder_breadcrumbs(state.current_dir)
+    let has_parent = parent_directory(state.current_dir).is_some()
     let max_rows = if props.max_visible_rows > 0u64 { props.max_visible_rows } else { 10u64 }
-    let entry_count = props.state.entries.len()
+    let entry_count = state.entries.len()
     let visible_count = std.num.min<u64>(entry_count, max_rows)
 
-    let g_scrim = v.open_stack(key, ui.Box {
-        w: .Fill,
-        h: .Fill,
-        style: scrim_st,
-        align: .Center,
-        justify: .Center,
-        pad: ui.Insets.all(16.0),
-    })
-    v.on_key(.Escape, ui.Mods {}, on_close())
-    v.on_key(.Up, ui.Mods {}, move on_move_up)
-    v.on_key(.Down, ui.Mods {}, move on_move_down)
-
-    let g_dlg = v.open_col("dialog", ui.Box {
-        w: .Fixed { pt: modal_w },
-        h: .Hug,
-        style: modal_st,
-        pad: ui.Insets.all(modal_pad),
-        gap: 14.0,
-        align: .Start,
-    })
-    v.describe_dialog()
+    let (g_scrim, g_dlg) = open_modal_shell(mut v, key, p, modal_w, modal_pad, 16.0, true, on_close)
+    v.key(.Up, ui.Mods {}, move on_move_up)
+    v.key(.Down, ui.Mods {}, move on_move_down)
+    if entry_count > 0u64 && state.selected_index < entry_count {
+        let sel_name = state.entries[state.selected_index].clone()
+        v.key(.Enter, ui.Mods {}, on_enter_dir(sel_name))
+    }
 
     // Header row
     let g_hdr = v.open_row("header", ui.Box {
@@ -276,14 +247,14 @@ pub fn folder_picker_modal<Msg>(
     v.end(move g_bc)
 
     // Optional non-blocking warning notice
-    if !props.state.error_notice.is_empty() {
+    if !state.error_notice.is_empty() {
         let g_warn = v.open_row("error-banner", ui.Box {
             w: .Fixed { pt: inner_w },
             h: .Hug,
             style: warn_st,
             align: .Center,
         })
-        v.text("warn-txt", props.state.error_notice, warn_txt_st)
+        v.text("warn-txt", state.error_notice, warn_txt_st)
         v.end(move g_warn)
     }
 
@@ -306,10 +277,9 @@ pub fn folder_picker_modal<Msg>(
     } else {
         loop (i: u64 = 0u64) {
             if i >= visible_count { break }
-            let name = props.state.entries[i]
-            let is_sel = i == props.state.selected_index
+            let name = state.entries[i]
+            let is_sel = i == state.selected_index
             let row_st = if is_sel { active_row_st } else { row_hover_st }
-            let target_path = std.path.join(props.state.current_dir, name)
             let g_item = v.open_col("dir-$i", ui.Box { w: .Fixed { pt: inner_w }, h: .Hug, gap: 0.0 })
             let g_row = v.open_row("content", ui.Box {
                 w: .Fixed { pt: inner_w },
@@ -320,7 +290,8 @@ pub fn folder_picker_modal<Msg>(
                 align: .Center,
                 justify: .SpaceBetween,
             })
-            v.on_click(on_enter_dir(target_path))
+            v.describe(if is_sel { ui.SELECTABLE | ui.SELECTED } else { ui.SELECTABLE }, "")
+            v.on_click(on_enter_dir(name.clone()))
             let g_left = v.open_row("left", ui.Box { w: .Fill, h: .Hug, gap: 10.0, align: .Center })
             v.label_styled("▸", row_icon_st)
             v.text("name", name, row_label_st)

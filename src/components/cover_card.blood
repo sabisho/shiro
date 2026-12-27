@@ -20,6 +20,10 @@ pub struct CoverCardProps {
     pub width_pt: f32 = 168.0
     /// Optional shared-element registration for the focal Library -> Detail MORPH handoff.
     pub enable_shared: bool = false
+    /// Keyboard selection ring (wired from `resolve_key` `h/j/k/l` navigation).
+    pub is_selected: bool = false
+    /// Stagger index for smooth arrival (capped internally at 168ms).
+    pub stagger_idx: u64 = 0u64
 }
 
 /// Computes the exact 2:3 cover height for a given logical width.
@@ -42,9 +46,15 @@ pub fn cover_card<Msg>(
     let title_lh = FONT_CARD_TITLE * 1.3
     let title_box_h = title_lh * 2.0
 
-    let cover_base = cover_art_style(p)
-    let cover_st = v.style(cover_base)
-    let cover_img_st = v.style(ui.Style { shadow_blur: 0.0, shadow_dy: 0.0, shadow_alpha: 0.0, ..cover_base })
+    let cover_base = if props.is_selected {
+        ui.Style {
+            border: .Some(p.focus_ring),
+            border_w: 2.0,
+            ..cover_art_style(p)
+        }
+    } else {
+        cover_art_style(p)
+    }
     let title_st = v.style(text_style(p, FONT_CARD_TITLE, ui.FACE_SEMIBOLD, title_lh, p.ink_primary))
     let meta_st = v.style(tabular_text_style(p, FONT_META, ui.FACE_MEDIUM, FONT_META * 1.25, p.ink_muted))
     let placeholder_st = v.style(ui.Style {
@@ -56,48 +66,70 @@ pub fn cover_card<Msg>(
             rim_alpha: 0.0,
         }),
     })
+    let card_id = v.scope_id().child(key)
+    let is_hov = v.hover_within(card_id)
+    let lift = v.spring("${key}-lift", if is_hov { 1.0 } else { 0.0 }, motion.SWIFT)
+    let lift_clamped = ui.clamp01(lift)
+    let cover_st = v.style(ui.Style {
+        shadow_blur: 18.0 + 12.0 * lift_clamped,
+        shadow_dy: 8.0 + 4.0 * lift_clamped,
+        shadow_alpha: p.shadow_alpha + 0.10 * lift_clamped,
+        ..cover_base
+    })
+    let cover_img_st = v.style(ui.Style { shadow_blur: 0.0, shadow_dy: 0.0, shadow_alpha: 0.0, ..cover_base })
+    let enter_offset: f32 = if props.stagger_idx < 8u64 { 8.0 + props.stagger_idx.to_f32() * 1.5 } else { 0.0 }
+    let tile_st = v.style(ui.Style {
+        pressed_opacity: .Some(0.92),
+        fade_enter: props.stagger_idx < 12u64,
+        enter_dy: enter_offset,
+        transition: .Curve(motion.GLIDE.enter),
+        focus_for: card_id,
+    })
 
-    v.col(key, ui.Box {
+    let g_tile = v.open_col(key, ui.Box {
         w: .Fixed { pt: w },
         h: .Hug,
         gap: 8.0,
+        style: tile_st,
+        pad: ui.Insets { left: 0.0, top: ui.nonneg_f32((1.0 - lift_clamped) * 3.0), right: 0.0, bottom: ui.nonneg_f32(lift_clamped * 3.0) },
         align: .Start,
-    }) { mut v =>
-        v.on_click(move on_open)
-        v.stack("cover", ui.Box {
-            w: .Fixed { pt: w },
-            h: .Fixed { pt: h },
-            style: cover_st,
-            align: .Start,
-            justify: .Start,
-        }) { mut v =>
-            if props.enable_shared {
-                v.shared(series_cover_shared_key(props.series_id))
-            }
-            if !props.cover_image.is_none() {
-                v.image_styled("art", ui.Size { w, h }, props.cover_image, cover_img_st)
-            } else {
-                v.spacer_styled("placeholder", .Fixed { pt: w }, .Fixed { pt: h }, placeholder_st)
-            }
-            if props.unread_count > 0u64 {
-                v.row("badge-slot", ui.Box {
-                    w: .Fill,
-                    h: .Hug,
-                    pad: ui.Insets.all(8.0),
-                    justify: .End,
-                    align: .Start,
-                }) { mut v =>
-                    unread_badge(mut v, "unread", p, props.unread_count)
-                }
-            }
-        }
-        v.text_box(
-            "title",
-            props.title,
-            ui.Sizing.Fixed { pt: w },
-            ui.Sizing.Fixed { pt: title_box_h },
-            title_st,
-        )
-        v.text("meta", props.meta_label, meta_st)
+    })
+    v.describe_click_label(props.title)
+    v.on_click(move on_open)
+    let g_cov = v.open_stack("cover", ui.Box {
+        w: .Fixed { pt: w },
+        h: .Fixed { pt: h },
+        style: cover_st,
+        align: .Start,
+        justify: .Start,
+    })
+    if props.enable_shared {
+        v.shared(series_cover_shared_key(props.series_id))
     }
+    if !props.cover_image.is_none() {
+        v.image_styled("art", ui.Size { w, h }, props.cover_image, cover_img_st)
+    } else {
+        v.spacer_styled("placeholder", .Fixed { pt: w }, .Fixed { pt: h }, placeholder_st)
+    }
+    if props.unread_count > 0u64 {
+        let g_bs = v.open_row("badge-slot", ui.Box {
+            w: .Fill,
+            h: .Hug,
+            pad: ui.Insets.all(8.0),
+            justify: .End,
+            align: .Start,
+        })
+        unread_badge(mut v, "unread", p, props.unread_count)
+        v.end(move g_bs)
+    }
+    v.end(move g_cov)
+    v.text_box(
+        "title",
+        props.title,
+        ui.Sizing.Fixed { pt: w },
+        ui.Sizing.Fixed { pt: title_box_h },
+        title_st,
+    )
+    v.text("meta", props.meta_label, meta_st)
+    v.end(move g_tile)
 }
