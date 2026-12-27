@@ -122,48 +122,37 @@ bloody-read/
 ├── .impeccable/               # design.json, surfaces/, mocks/shiro-preview.html, audit/
 └── src/
     ├── main.blood             # Entry: provide Host/PoolTasks/WindowHost, boot loop
-    ├── app/
-    │   ├── state.blood        # AppState, Route, LibraryFilter, ReaderState, Settings
-    │   ├── msg.blood          # Typed Msg enum (UI, keyboard, worker results, timers)
-    │   ├── update.blood       # Pure state transitions + Cmd/Worker job dispatch
-    │   └── loop.blood         # ui.Window event loop, wakeup drain, GPU texture sync
     ├── theme/
-    │   ├── theme.blood        # Single-source ThemePalette, radii, spacing, glass & preset tokens
+    │   ├── tokens.blood       # Single-source ThemePalette, radii, spacing, glass & preset tokens
     │   ├── presets.blood      # Blood (default), Gruvbox, Tokyo Night, Pink Bliss
     │   ├── toml_loader.blood  # Discover & parse ~/.config/shiro/themes/*.toml via pkg/toml
     │   ├── adaptive.blood     # pkg/kmeans + pkg/color dominant 2-color gradient extractor
     │   └── styles.blood       # Derived ui.Style helpers (Glass.Surface, Pill, Rim, Gradient, Squircle)
-    ├── input/
-    │   └── keymap.blood       # Single-source SHORTCUTS registry + Vim-first routing
-    ├── store/
-    │   ├── db.blood           # bsqlite schema, migrations, prepared CRUD & WAL setup
-    │   ├── queries.blood      # Paginated/virtualized queries for 1,000+ series / 10,000+ chapters
-    │   └── thumbs.blood       # On-disk thumbnail cache keyed by content hash/path+mtime
-    ├── media/
-    │   ├── source.blood       # Unified MangaSource (image folder or CBZ/ZIP archive)
-    │   ├── decoder.blood      # Decode full page or resized thumbnail to RGBA8
-    │   └── comic_info.blood   # Read-only ComicInfo.xml parser (title, author, tags, summary, direction)
-    ├── library/
-    │   ├── sort.blood         # Natural numeric + Unicode/CJK collation sort
-    │   └── scanner.blood      # Incremental folder walk, diff by mtime/size, upsert to bsqlite
-    ├── reader/
-    │   ├── spread.blood       # Single (RTL/LTR), Double-Page Spread (wide detect + cover offset + solo tail), Webtoon
-    │   ├── prefetch.blood     # Priority decode window around active page (cancel stale on jump)
-    │   └── viewport.blood     # Zoom, pan, fit-width/height/original, smooth scroll math
-    ├── render/
-    │   └── tex_cache.blood    # GPU ImageId LRU cache (separate thumb & reader pools, memory caps)
     ├── components/
-    │   ├── glass.blood        # Unified glass_panel, glass_capsule, cover_mat, pill_bar, keycap
+    │   ├── glass.blood        # Shared modal, confirm, toast, select, progress, sliding_plate_tracks
     │   ├── cover_card.blood   # Borderless squircle 2:3 cover tile + quiet unread count + 2-line title
     │   ├── continue_card.blood# Compact horizontal Continue Reading card
-    │   └── folder_picker.blood# Cross-platform in-app smoked-glass directory browser
-    └── views/
-        ├── shell.blood        # 3-tier adaptive shell: >=1180 rail / 640–1179 drawer / <640 bottom dock
-        ├── library.blood      # Continue Reading strip + virtualized cover grid + empty state
-        ├── detail.blood       # Series split/centered hero (adaptive backdrop) + flat hairline volume list
-        ├── reader.blood       # Distraction-free canvas + auto-hiding split HUD + RTL mirrored scrubber
-        ├── switcher.blood     # Ctrl+K Quick Switcher modal overlay (pkg/fuzzy)
-        └── settings.blood     # Persistent full-width pill bar (Appearance/Reader/Library/Shortcuts — no All)
+    │   └── icons.blood        # Single-stroke vector icons (approved exception for Linux)
+    ├── shell/
+    │   ├── frame.blood        # 3-tier adaptive shell: >=1180 rail / 640–1179 drawer / <640 bottom dock
+    │   └── command_palette.blood # Ctrl+K Command Palette modal overlay (pkg/fuzzy)
+    ├── screens/
+    │   ├── library.blood      # Continue Reading strip + virtualized cover grid + empty state
+    │   ├── continue.blood     # Dedicated Continue Reading grid
+    │   ├── collections.blood  # Flat hairline Collections & Folders browse view
+    │   ├── detail.blood       # Series split/centered hero (adaptive backdrop) + flat hairline volume list
+    │   ├── reader.blood       # Distraction-free canvas + auto-hiding split HUD + RTL mirrored scrubber
+    │   └── settings.blood     # Persistent full-width pill bar (Appearance/Reader/Library/Shortcuts — no All)
+    ├── platform/
+    │   └── linux_portal.blood # Temporary XDG FileChooser portal shim until anomalyco/blood#171
+    └── logic/
+        ├── app/               # state, msg, workers, loop
+        ├── input/             # keymap (single-source shortcuts + Vim-first routing)
+        ├── store/             # db, queries, thumbs (bsqlite + disk thumb cache)
+        ├── media/             # source, decoder, comic_info
+        ├── library/           # sort, scanner
+        ├── reader/            # spread, prefetch, viewport
+        └── render/            # tex_cache (bounded GPU ImageId LRU pools)
 ```
 
 *Sibling `*_tests.blood` files live directly next to each module for Blood's targeted `blood test` inner loop.*
@@ -305,12 +294,12 @@ Each phase ends with passing `nix develop -c blood test` + runnable verification
 
 | Phase | Deliverable | Exit Criteria |
 |---|---|---|
-| **0. Scaffold & Verify Deps** | `package.blood`, add official deps, create `src/theme/theme.blood` from `DESIGN.md`, verify `pkg/image` support for PNG/JPEG/WebP/AVIF/JXL, verify `View.text_box` 2-line CJK clip & Linux frost/glass behavior. | Minimal `shiro` window opens on GPU with Blood backdrop gradient and `blood check && blood lint && blood build` clean. |
+| **0. Scaffold & Verify Deps** | `package.blood`, add official deps, create `src/theme/tokens.blood` from `DESIGN.md`, verify `pkg/image` support for PNG/JPEG/WebP/AVIF/JXL, verify `View.text_box` 2-line CJK clip & Linux frost/glass behavior. | Minimal `shiro` window opens on GPU with Blood backdrop gradient and `blood check && blood lint && blood build` clean. |
 | **1. Theme Engine & Glass Kit** | `src/theme/*` (4 presets + `pkg/toml` loader + `pkg/kmeans` adaptive extractor) and `src/components/*` (unified glass rail, search capsule, pill bar, squircle cover card, continue card, progress bar). | Showcase renders all glass/pill/motion primitives (`<= 8` frosted overlays), loads a test `.toml` theme, and switches live. |
-| **2. Local Storage & Scanner** | `src/store/*` (`bsqlite` schema, prepared statements, WAL, thumb cache), `src/library/*` (natural CJK/numeric sort, incremental scanner), `src/media/*` (`zip`, `image`, `ComicInfo.xml`). | Unit tests pass against synthetic CBZ/ZIP archives, image folders, Unicode/CJK names, and `ComicInfo.xml` via `MemFs` / `TempDir`. |
-| **3. Library Home, Detail & Switcher** | `src/views/shell.blood` (3-tier adaptive), `library.blood` (virtualized grid + Continue strip + empty state), `detail.blood` (shared-element `MORPH` handoff + adaptive backdrop + flat hairline volumes), `folder_picker.blood`, `/` search & `Ctrl+K` switcher. | Smooth scrolling with synthetic 1,000+ series index; `h/j/k/l` navigation; real local folder populates covers async; zero UI blocking. |
-| **4. GPU Reader (All 3 Modes)** | `src/reader/*` (`spread.blood`, `prefetch.blood`, `viewport.blood`), `src/render/tex_cache.blood`, `src/views/reader.blood` (RTL/LTR single, double spread, webtoon, zoom/pan, split-truncation pill, RTL mirrored scrubber, auto-hiding HUD). | Zero-stutter page flipping on real CBZ volumes; progress persists automatically to SQLite on turn/exit; `640pt` seam verified. |
-| **5. Settings View** | `src/views/settings.blood` (persistent full-width `.glass-pill` tab bar: `Appearance · Reader · Library · Shortcuts` — no `All` tab — above one full-width `.glass-slab` panel; `Reload`, `Adaptive Backdrop` switch, `Motion` wired to `ui.Session.set_motion`, folder manager, single-source shortcuts, confirmation-gated destructive actions). | Built-in & `.toml` themes update all views live; malformed TOML shows non-blocking warning; settings persist across restart. |
+| **2. Local Storage & Scanner** | `src/logic/store/*` (`bsqlite` schema, prepared statements, WAL, thumb cache), `src/logic/library/*` (natural CJK/numeric sort, incremental scanner), `src/logic/media/*` (`zip`, `image`, `ComicInfo.xml`). | Unit tests pass against synthetic CBZ/ZIP archives, image folders, Unicode/CJK names, and `ComicInfo.xml` via `MemFs` / `TempDir`. |
+| **3. Library Home, Detail & Switcher** | `src/shell/frame.blood` (3-tier adaptive), `library.blood` (virtualized grid + Continue strip + empty state), `detail.blood` (shared-element `MORPH` handoff + adaptive backdrop + flat hairline volumes), native OS pickers, `/` search & `Ctrl+K` command palette. | Smooth scrolling with synthetic 1,000+ series index; `h/j/k/l` navigation; real local folder populates covers async; zero UI blocking. |
+| **4. GPU Reader (All 3 Modes)** | `src/logic/reader/*` (`spread.blood`, `prefetch.blood`, `viewport.blood`), `src/logic/render/tex_cache.blood`, `src/screens/reader.blood` (RTL/LTR single, double spread, webtoon, zoom/pan, split-truncation pill, RTL mirrored scrubber, auto-hiding HUD). | Zero-stutter page flipping on real CBZ volumes; progress persists automatically to SQLite on turn/exit; `640pt` seam verified. |
+| **5. Settings View** | `src/screens/settings.blood` (persistent full-width `.glass-pill` tab bar: `Appearance · Reader · Library · Shortcuts` — no `All` tab — above one full-width `.glass-slab` panel; `Reload`, `Adaptive Backdrop` switch, `Motion` wired to `ui.Session.set_motion`, folder manager, single-source shortcuts, confirmation-gated destructive actions). | Built-in & `.toml` themes update all views live; malformed TOML shows non-blocking warning; settings persist across restart. |
 | **6. Polish, Audit & Ship** | Hardening (corrupt CBZ banners, missing folder warnings, empty filter states, 80+ char isekai & unspaced CJK titles, modal focus traps), `ui.Window.headless` zero-alloc idle tests, `blood profile` hot-path check, cross-platform checks, and final `impeccable` review. | `blood check`, `blood lint`, `blood test`, `blood build`, `nix flake check` clean; visual check at `1440×900`, `768×1024`, `390×844`, `320×640`. |
 
 ---

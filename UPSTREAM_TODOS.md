@@ -36,12 +36,12 @@ This file tracks temporary workarounds where Blood `0.0.25`'s vendored `pkg/ui` 
   - On Linux Wayland, `pkg/ui/linux/wayland_linux.c:714-725` emits raw `EV_SCROLL` events **without** `phase`, `momentum_phase`, or `precise` bits (and `ptr_stop` / `ptr_discrete` are empty no-ops) — so Wayland neither coasts nor triggers `overscroll: .Stretch`.
   - Still open on upstream `dev` (post-`v0.0.25`): `#4204` (Linux Wayland touchpad momentum), `#4821` (mouse wheel glide), `#519` (iOS momentum), `#1633` (Android momentum), `#5881` / `#1390` (app-driven `v.scroll`). Merged on `dev` only: `#7590` (binds existing OS-driven fling momentum to its scroll target and absorbs stop tap).
 - **Current official API used in `shiro`:**
-  - `ui.Style { overscroll: .Stretch }` across scroll views (`src/views/library.blood`, `src/views/continue_view.blood`, `src/views/collections.blood`, `src/views/detail.blood`, `src/views/reader.blood`, `src/views/settings.blood`, `src/views/shell.blood`).
+  - `ui.Style { overscroll: .Stretch }` across scroll views (`src/screens/library.blood`, `src/screens/continue.blood`, `src/screens/collections.blood`, `src/screens/detail.blood`, `src/screens/reader.blood`, `src/screens/settings.blood`, `src/shell/frame.blood`).
 - **Replacement trigger:**
   - Upstream `pkg/ui` ships an official momentum/inertial scrolling API and updates `pkg/ui/linux/wayland_linux.c` (and X11 if needed) to emit `phase`, `momentum_phase`, and `precise` scroll lifecycle bits.
 - **How to migrate:**
   1. Bump Blood / `pkg/ui` in `flake.nix` and `pkg/ui/`.
-  2. Update `overscroll: .Stretch` / scroll view configuration across `src/views/*.blood` to enable the new official momentum scrolling API.
+  2. Update `overscroll: .Stretch` / scroll view configuration across `src/screens/*.blood` and `src/shell/*.blood` to enable the new official momentum scrolling API.
   3. Verify smooth inertial scrolling and rubber-band rebound on Linux (Wayland/X11), macOS, Windows, Android, and iOS.
 
 ---

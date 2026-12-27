@@ -151,7 +151,7 @@ components:
 
 shiro strips chrome away so manga art commands every viewport. Borderless 2:3 squircle covers float directly on a calm, matte obsidian-to-ember canvas, carrying no permanent borders, stickers, or glass boxes. Floating frosted smoked glass belongs exclusively to transient or structural chrome — the collapsible desktop navigation rail, inline search capsule, circular expand/menu triggers, tablet drawer, phone bottom dock, Settings pill bar and active section card, Reader auto-hiding HUD, modals, and toasts.
 
-The default visual world is **Blood** (dark obsidian-to-ember void with crimson accents and bone-white ink), paired with three built-in WCAG AA presets (**Gruvbox**, **Tokyo Night**, and light-mode **Pink Bliss**) plus user-supplied `~/.config/shiro/themes/*.toml` themes. All tokens live in `src/theme/theme.blood`, built-in presets in `src/theme/presets.blood`, and zero-allocation `ui.Style` builders in `src/theme/styles.blood`.
+The default visual world is **Blood** (dark obsidian-to-ember void with crimson accents and bone-white ink), paired with three built-in WCAG AA presets (**Gruvbox**, **Tokyo Night**, and light-mode **Pink Bliss**) plus user-supplied `~/.config/shiro/themes/*.toml` themes. All tokens live in `src/theme/tokens.blood`, built-in presets in `src/theme/presets.blood`, and zero-allocation `ui.Style` builders in `src/theme/styles.blood`.
 
 **Key Characteristics:**
 - Borderless 2:3 squircle cover art floating directly on the matte theme canvas with quiet unread badges (only when > 0) and 2-line CJK-safe titles.
@@ -209,7 +209,7 @@ shiro uses the platform system UI sans with CJK fallbacks (`Noto Sans JP`, `Noto
 
 ## Layout
 
-Three adaptive viewport tiers govern navigation and reading layout, anchored around canonical `1180pt` and `640pt` breakpoints defined in `src/theme/theme.blood`:
+Three adaptive viewport tiers govern navigation and reading layout, anchored around canonical `1180pt` and `640pt` breakpoints defined in `src/theme/tokens.blood`:
 
 - **Desktop (`>= 1180pt`):** Inset floating smoked-glass rail (`224pt` wide, `14pt` outer inset) collapsing completely to `0pt` via `v.spring("rail-open", ..., motion.REFLOW)` (`[` shortcut), revealing a floating circular top-bar expand pill (`POP`) on every route. Inline editable search bar (`48pt` tall) sits top-right on Library, Continue, and Collections.
 - **Tablet / Split (`640–1179pt`):** Circular floating Menu button opens a horizontally sliding inset glass drawer (`12pt` inset, `motion.GLIDE`) with scrim-click dismiss and `Esc` exit. Reader Spread toggle remains visible (defaults Single `< 900pt`, Spread `>= 900pt`).
@@ -217,7 +217,7 @@ Three adaptive viewport tiers govern navigation and reading layout, anchored aro
 
 **Spacing Rhythm:** `24pt` page padding (`16pt` phone), `20pt` grid gap (`14pt` phone), `56pt` Settings pill bar (`62pt` phone), and `44pt` minimum touch target on compact viewports.
 
-**Virtualization & Scale:** Library grid (`src/views/library.blood`) and Webtoon scroll mode (`src/views/reader.blood`) emit only visible rows plus overscan buffers using `Scene.scroll_of(...)`.
+**Virtualization & Scale:** Library grid (`src/screens/library.blood`) and Webtoon scroll mode (`src/screens/reader.blood`) emit only visible rows plus overscan buffers using `Scene.scroll_of(...)`.
 
 ## Elevation & Depth
 
@@ -246,18 +246,18 @@ All floating chrome shares one smoked-glass material (`frost_strength: 0.84`, `u
 
 ## Components
 
-Every component lives in `src/components/` or `src/views/` and consumes `ThemePalette` + `ui.motion.*` exclusively.
+Every component lives in `src/components/`, `src/shell/`, or `src/screens/` and consumes `ThemePalette` + `ui.motion.*` exclusively.
 
-- **Shell Navigation (`src/views/shell.blood`):** Single stable inner rail tree with `Library / Status / Collections & Folders` groups above a pinned `Settings` footer; `LEAD`/`TRAIL` spring-driven sliding selection plate (`sliding_plate_style`, never paired with `Style.transition`); crisp single-stroke vector icons from `src/components/icons.blood`.
-- **Inline Search Capsule (`src/views/shell.blood`):** `48pt` floating `.glass-pill` with inline editable `v.field` filtering Library directly (`search_series_fuzzy`), `focus_ring` caret, and separate `Ctrl+K` Quick Switcher trigger (hidden on Phone).
+- **Shell Navigation (`src/shell/frame.blood`):** Single stable inner rail tree with `Library / Status / Collections & Folders` groups above a pinned `Settings` footer; `LEAD`/`TRAIL` spring-driven sliding selection plate (`sliding_plate_style`, never paired with `Style.transition`); crisp single-stroke vector icons from `src/components/icons.blood`.
+- **Inline Search Capsule (`src/shell/frame.blood`):** `48pt` floating `.glass-pill` with inline editable `v.field` filtering Library directly (`search_series_fuzzy`), `focus_ring` caret, and separate `Ctrl+K` Quick Switcher trigger (hidden on Phone).
 - **Cover Card (`src/components/cover_card.blood`):** Borderless 2:3 squircle tile with `hover_within` `-3pt` lift (`motion.SWIFT`), `pressed_opacity: 0.92`, keyboard selection ring (`focus_ring`), staggered `fade_enter` arrival, `describe_click_label`, `focus_for`, optional unread badge, 2-line title clamp, and tabular progress line.
 - **Continue Card (`src/components/continue_card.blood`):** Borderless 2:3 focal cover with `enable_shared: true` for the `series-cover-${id}` `MORPH` handoff into Series Detail, plus inline progress bar.
 - **Primary, Ghost & Danger Buttons (`src/theme/styles.blood`):** Capsule buttons with exact hover/pressed color tokens; destructive buttons always route through confirmation dialogs.
-- **Settings Pill Bar & Active Card (`src/views/settings.blood`):** Persistent full-width 4-tab `.glass-pill` bar (`Appearance · Reader · Library · Shortcuts` — no `All` tab) with `LEAD`/`TRAIL` sliding plate (1:1 hover/active plate bounds at every breakpoint, `h: .Fill` inside both `open_grid` tab bar and Phone bottom dock) above one stable unkeyed `.glass-slab` card (zero unmount flash or vertical jitter). Appearance uses a cohesive `themed_select` dropdown + 4 theme swatch dots + collapsible `.toml` guide with **Copy** button; Reader standardizes `Default Layout`, `Image Scaling`, and `Page Turn & Prefetch` on the same `themed_select` dropdowns (stacking vertically on Phone) alongside RTL, cover offset, and auto-hide HUD; Library exposes Rescan, Add Folder (native Finder/Explorer → Linux XDG portal → built-in `folder_picker` fallback), live counts, auto-scan, group folders, ComicInfo, Supported Formats (`CBZ · ZIP · PNG · JPEG · WebP (AVIF & JXL warn in v1)`), and Thumbnail Cache clear; Shortcuts uses a 2-column desktop grid + **Reset Prefs**.
+- **Settings Pill Bar & Active Card (`src/screens/settings.blood`):** Persistent full-width 4-tab `.glass-pill` bar (`Appearance · Reader · Library · Shortcuts` — no `All` tab) with `LEAD`/`TRAIL` sliding plate (1:1 hover/active plate bounds at every breakpoint, `h: .Fill` inside both `open_grid` tab bar and Phone bottom dock) above one stable unkeyed `.glass-slab` card (zero unmount flash or vertical jitter). Appearance uses a cohesive `themed_select` dropdown + 4 theme swatch dots + collapsible `.toml` guide with **Copy** button; Reader standardizes `Default Layout`, `Image Scaling`, and `Page Turn & Prefetch` on the same `themed_select` dropdowns (stacking vertically on Phone) alongside RTL, cover offset, and auto-hide HUD; Library exposes Rescan, Add Folder (native Finder/Explorer → Linux XDG portal; non-blocking toast if unavailable), live counts, auto-scan, group folders, ComicInfo, Supported Formats (`CBZ · ZIP · PNG · JPEG · WebP (AVIF & JXL warn in v1)`), and Thumbnail Cache clear; Shortcuts uses a 2-column desktop grid + **Reset Prefs**.
 - **Top Toast Pill (`src/components/glass.blood`):** Floating non-modal capsule anchored at the top (`top-center` on Phone, `top-right` on Tablet/Desktop, clear of top bar / expand pill / Reader HUD) so notifications never obscure the Phone bottom dock or Reader scrubber.
-- **Shared Modal Shell (`src/components/glass.blood`):** `open_modal_shell` provides a blocking scrim with scrim-click dismiss, `Escape` handling, `describe_dialog()`, and `MORPH` entrance (`scale: 0.95 → 1.0`, `enter_dy: 10pt`). Used by Quick Switcher (`src/views/switcher.blood`), Folder Picker (`src/components/folder_picker.blood`, auto-fallback on Linux when no system portal is available), Detail/Settings confirms, and Help modal.
-- **Reader Stage & HUD (`src/views/reader.blood`):** Pure matte reading stage with keyed page-turn (`turn_dir`) and `mode_rev` transitions, interactive RTL-mirrored `v.on_drag` scrubber, vector icon HUD pills, split-truncation title pill (`series_name` ellipses first), and smooth `v.spring("reader-hud", ..., motion.SWIFT)` fade/slide.
-- **Flat Hairline Views (`src/views/collections.blood`, `src/views/detail.blood`):** `1pt` hairline rows for Status, Collections, Folders, and Volumes with `describe_click_label`, live counts, and volume subtitles. Detail's overflow menu uses `menu_surface_style()` with an outside-click dismiss scrim.
+- **Shared Modal Shell (`src/components/glass.blood`):** `open_modal_shell` provides a blocking scrim with scrim-click dismiss, `Escape` handling, `describe_dialog()`, and `MORPH` entrance (`scale: 0.95 → 1.0`, `enter_dy: 10pt`). Used by Command Palette (`src/shell/command_palette.blood`), Detail/Settings confirms, and Help modal.
+- **Reader Stage & HUD (`src/screens/reader.blood`):** Pure matte reading stage with keyed page-turn (`turn_dir`) and `mode_rev` transitions, interactive RTL-mirrored `v.on_drag` scrubber, vector icon HUD pills, split-truncation title pill (`series_name` ellipses first), and smooth `v.spring("reader-hud", ..., motion.SWIFT)` fade/slide.
+- **Flat Hairline Views (`src/screens/collections.blood`, `src/screens/detail.blood`):** `1pt` hairline rows for Status, Collections, Folders, and Volumes with `describe_click_label`, live counts, and volume subtitles. Detail's overflow menu uses `menu_surface_style()` with an outside-click dismiss scrim.
 - **Motion Vocabulary:** Exclusively Blood's named tokens (`INSTANT`, `LEAD`, `TRAIL`, `SWIFT`, `SNAP`, `POP`, `GLIDE`, `MORPH`, `SETTLE`, `REFLOW`). Never combine `View.spring` with `Style.transition`/`Style.animate` on the same node. Animations are locked to `ui.MotionPref.Full` via `scene.prefer(.Full)` (no Motion picker in Settings).
 - **Linux Glass Note:** `pkg/ui/linux/shaders.wgsl.inc` (lines `269–358`) implements optical glass rims, Fresnel glow, top-down wash, and `kind == 1` vibrancy hole punches, but has no intra-window backdrop-blur pass (`QUAD_FROST` is macOS Metal only). On Linux, `ThemePalette.glass_surface` and `ThemePalette.glass_pill` uniformly anchor on opaque `glass_fallback` (`alpha: 1.0`, `gradient: .None`) with `glass_rim_spec()` catch-lights so zero text bleeds through any floating chrome, and the Tablet slide-over drawer pairs it with a deeper scrim (`0.58` dark / `0.36` light) until upstream `pkg/ui/linux` adds backdrop blur (tracked in `UPSTREAM_TODOS.md` UT-3).
 
@@ -266,7 +266,7 @@ Every component lives in `src/components/` or `src/views/` and consumes `ThemePa
 ### Do:
 - **Do** float `2:3` squircle manga covers borderless on the matte canvas (`RADIUS_COVER = 10pt`, zero box chrome).
 - **Do** reserve frosted smoked glass strictly for floating bars, tablet drawer, phone bottom dock, Settings pill bar & active card, Reader HUD, modals, and toasts (`blocks_input: false` on non-modal overlays, `<= 8` simultaneous frosted layers).
-- **Do** keep every color, rim, scrim, menu surface, focus ring, radius, spacing, and spring sourced from `src/theme/theme.blood`, `src/theme/presets.blood`, `src/theme/styles.blood`, and `ui.motion.*`.
+- **Do** keep every color, rim, scrim, menu surface, focus ring, radius, spacing, and spring sourced from `src/theme/tokens.blood`, `src/theme/presets.blood`, `src/theme/styles.blood`, and `ui.motion.*`.
 - **Do** enforce WCAG AA (`>= 4.5:1`) contrast across all 4 built-in themes (including **Pink Bliss** light mode) and untinted `glass_fallback` fills.
 - **Do** support all 3 adaptive tiers (`>= 1180pt`, `640–1179pt`, `< 640pt`) with `>= 44×44pt` touch targets, single-page Reader below `640pt`, and `0pt` full sidebar collapse on desktop.
 - **Do** gate every irreversible action (Reset Progress, Reset Prefs, Remove folder, Remove series, Mark All Read) behind `open_modal_shell`.
@@ -275,7 +275,7 @@ Every component lives in `src/components/` or `src/views/` and consumes `ThemePa
 ### Don't:
 - **Don't** nest frosted glass inside frosted glass (sliding plates, dropdown menus, list rows, and Settings rows stay flat).
 - **Don't** wrap every cover tile or volume row in bordered glowing boxes or stamp stickers (`READING`, `ADAPTIVE GRADIENT`) onto cover art.
-- **Don't** hardcode hex literals in views or components outside `src/theme/theme.blood` and `src/theme/presets.blood`.
+- **Don't** hardcode hex literals in views or components outside `src/theme/tokens.blood` and `src/theme/presets.blood`.
 - **Don't** leak internal package names (`pkg/*`), `SQLite`, raw filesystem paths, or architecture notes into primary UI copy.
 - **Don't** combine `View.spring` with `Style.transition`/`Style.animate` on the same node, animate `frost` blur strength, or run idle animations on 1,000+ cover tiles.
 - **Don't** force a 2-page spread on `< 640pt` phones or build an in-app color picker (custom themes live in `~/.config/shiro/themes/*.toml`).
