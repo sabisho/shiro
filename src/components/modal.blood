@@ -1,0 +1,97 @@
+namespace shiro
+
+// Shared smoked-glass modal and phone bottom-sheet shells (reuses `blocking_scrim` from `scrim.blood`).
+
+/// Opens a shared smoked-glass modal shell with blocking scrim, scrim-click dismiss,
+/// `Escape` close binding, and `describe_dialog()`.
+/// Returns `(scrim_group, anchor_group, dialog_group)` — close via `close_modal_shell`.
+pub fn open_modal_shell<Msg>(
+    mut v: ui.View<Msg>,
+    key: str,
+    p: ThemePalette,
+    modal_w: f32,
+    modal_pad: f32,
+    top_pad: f32,
+    center_y: bool,
+    on_close_scrim: || -> Msg from {},
+) -> (ui.Group, ui.Group, ui.Group) {
+    let modal_st = v.style(surface_slab(p, RADIUS_MODAL))
+    let g_scrim = v.open_stack(key, ui.Box {
+        w: .Fill,
+        h: .Fill,
+    })
+    blocking_scrim(mut v, "scrim-hit", if p.is_light { 0.38 } else { 0.62 }, on_close_scrim())
+    let e_msg = on_close_scrim()
+    v.key(.Escape, ui.Mods {}, move e_msg)
+
+    let max_dlg_h = ui.nonneg_f32(v.height() - top_pad - 16.0)
+    let g_anchor = v.open_col("${key}-anchor", ui.Box {
+        w: .Fill,
+        h: .Fill,
+        pad: ui.Insets { left: 16.0, top: top_pad, right: 16.0, bottom: 16.0 },
+        align: .Center,
+        justify: if center_y { .Center } else { .Start },
+    })
+    let g_dlg = v.open_col("${key}-dialog", ui.Box {
+        w: .Fixed { pt: modal_w },
+        h: .Hug,
+        max_h: max_dlg_h,
+        style: modal_st,
+        pad: ui.Insets.all(modal_pad),
+        gap: 12.0,
+        align: .Start,
+    })
+    v.describe_dialog()
+    (move g_scrim, move g_anchor, move g_dlg)
+}
+
+/// Closes a modal opened by `open_modal_shell`.
+pub fn close_modal_shell<Msg>(
+    mut v: ui.View<Msg>,
+    move g_scrim: ui.Group,
+    move g_anchor: ui.Group,
+    move g_dlg: ui.Group,
+) {
+    v.end(move g_dlg)
+    v.end(move g_anchor)
+    v.end(move g_scrim)
+}
+
+/// Opens a smoked-glass bottom action sheet for `< 640pt` phones (`RADIUS_SHEET`,
+/// blocking scrim, scrim-click & `Escape` dismiss, `describe_dialog()`).
+/// Returns `(scrim_group, anchor_group, sheet_group)` — close with `close_modal_shell`.
+pub fn open_bottom_sheet_shell<Msg>(
+    mut v: ui.View<Msg>,
+    key: str,
+    p: ThemePalette,
+    on_close: || -> Msg from {},
+) -> (ui.Group, ui.Group, ui.Group) {
+    let sheet_st = v.style(surface_slab(p, RADIUS_SHEET))
+    let max_sheet_h = ui.nonneg_f32(v.height() - 64.0)
+    let g_scrim = v.open_stack(key, ui.Box {
+        w: .Fill,
+        h: .Fill,
+    })
+    blocking_scrim(mut v, "scrim-hit", if p.is_light { 0.40 } else { 0.64 }, on_close())
+    let e_msg = on_close()
+    v.key(.Escape, ui.Mods {}, move e_msg)
+
+    let g_anchor = v.open_col("${key}-anchor", ui.Box {
+        w: .Fill,
+        h: .Fill,
+        pad: ui.Insets { left: 12.0, top: 16.0, right: 12.0, bottom: 12.0 },
+        align: .Center,
+        justify: .End,
+    })
+    let g_sheet = v.open_col("${key}-sheet", ui.Box {
+        w: .Fill,
+        h: .Hug,
+        max_h: max_sheet_h,
+        style: sheet_st,
+        pad: ui.Insets.all(16.0),
+        gap: 8.0,
+        align: .Start,
+    })
+    v.describe_dialog()
+    (move g_scrim, move g_anchor, move g_sheet)
+}
