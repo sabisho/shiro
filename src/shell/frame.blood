@@ -538,12 +538,6 @@ priv fn shell_search_capsule<Msg>(
     v.end(move g)
 }
 
-priv fn drawer_scrim<Msg>(mut v: ui.View<Msg>, scrim_st: ui.StyleId, move on_close: Msg) {
-    let g_scrim = v.open_row("drawer-scrim", ui.Box { w: .Fill, h: .Fill, style: scrim_st })
-    v.on_click(move on_close)
-    v.end(move g_scrim)
-}
-
 /// Renders the circular glossy Menu trigger button for Tablet.
 priv fn shell_menu_button<Msg>(
     mut v: ui.View<Msg>,
@@ -723,11 +717,6 @@ pub fn shell_frame<Msg>(
             if props.drawer_open || dr_open > 0.005 {
                 // Deeper scrim separation (Linux WGSL has no intra-window backdrop blur pass — see UT-3).
                 let scrim_alpha = (if p.is_light { 0.36 } else { 0.58 }) * ui.clamp01(dr_open)
-                let scrim_st = v.style(ui.Style {
-                    bg: .Some(ui.Color.srgb(0u8, 0u8, 0u8, scrim_alpha)),
-                    overlay: true,
-                    blocks_input: true,
-                })
                 let clip_st = v.style(ui.Style { clip_children: true })
                 let drawer_st = v.style(surface_slab(p, RADIUS_SLAB))
                 let drawer_h = ui.nonneg_f32(props.viewport_h - DRAWER_INSET * 2.0)
@@ -740,7 +729,7 @@ pub fn shell_frame<Msg>(
                     justify: .Start,
                 })
                 // Clicking scrim dismisses drawer cleanly
-                drawer_scrim(mut v, scrim_st, on_toggle_drawer())
+                blocking_scrim(mut v, "drawer-scrim", scrim_alpha, on_toggle_drawer())
                 v.key(.Escape, ui.Mods {}, on_toggle_drawer())
 
                 let g_dclip = v.open_row("drawer-clip", ui.Box {

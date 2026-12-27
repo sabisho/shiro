@@ -186,22 +186,13 @@ pub fn open_modal_shell<Msg>(
     center_y: bool,
     on_close_scrim: || -> Msg from {},
 ) -> (ui.Group, ui.Group, ui.Group) {
-    // Explicit full-bleed scrim rect (blocks clicks and visibly dims sidebar/content behind modal).
-    let scrim_st = v.style(ui.Style {
-        bg: .Some(ui.Color.srgb(0u8, 0u8, 0u8, if p.is_light { 0.38 } else { 0.62 })),
-        overlay: true,
-        blocks_input: true,
-    })
     let modal_st = v.style(surface_slab(p, RADIUS_MODAL))
     let g_scrim = v.open_stack(key, ui.Box {
         w: .Fill,
         h: .Fill,
     })
     // Full-area dimming scrim click target behind dialog card (never wraps dialog clicks).
-    let g_hit = v.open_row("scrim-hit", ui.Box { w: .Fill, h: .Fill, style: scrim_st })
-    let s_msg = on_close_scrim()
-    v.on_click(move s_msg)
-    v.end(move g_hit)
+    blocking_scrim(mut v, "scrim-hit", if p.is_light { 0.38 } else { 0.62 }, on_close_scrim())
     let e_msg = on_close_scrim()
     v.key(.Escape, ui.Mods {}, move e_msg)
 
@@ -288,21 +279,13 @@ pub fn open_bottom_sheet_shell<Msg>(
     p: ThemePalette,
     on_close: || -> Msg from {},
 ) -> (ui.Group, ui.Group, ui.Group) {
-    let scrim_st = v.style(ui.Style {
-        bg: .Some(ui.Color.srgb(0u8, 0u8, 0u8, if p.is_light { 0.40 } else { 0.64 })),
-        overlay: true,
-        blocks_input: true,
-    })
     let sheet_st = v.style(surface_slab(p, RADIUS_SHEET))
     let max_sheet_h = ui.nonneg_f32(v.height() - 64.0)
     let g_scrim = v.open_stack(key, ui.Box {
         w: .Fill,
         h: .Fill,
     })
-    let g_hit = v.open_row("scrim-hit", ui.Box { w: .Fill, h: .Fill, style: scrim_st })
-    let s_msg = on_close()
-    v.on_click(move s_msg)
-    v.end(move g_hit)
+    blocking_scrim(mut v, "scrim-hit", if p.is_light { 0.40 } else { 0.64 }, on_close())
     let e_msg = on_close()
     v.key(.Escape, ui.Mods {}, move e_msg)
 
@@ -445,10 +428,7 @@ pub fn themed_select_popover<Msg>(
     on_toggle: || -> Msg from {},
     on_select: |u64| -> Msg,
 ) {
-    let scrim_st = v.style(ui.Style { overlay: true, blocks_input: true })
-    let g_scrim = v.open_row("${key}-scrim", ui.Box { w: .Fill, h: .Fill, style: scrim_st })
-    v.on_click(on_toggle())
-    v.end(move g_scrim)
+    blocking_scrim(mut v, "${key}-scrim", 0.0, on_toggle())
 
     let pop_st = v.style(ui.Style {
         overlay: true,

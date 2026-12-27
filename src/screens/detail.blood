@@ -441,10 +441,7 @@ pub fn detail_view<Msg>(
             v.end(move g_anchor)
             v.end(move g_scrim)
         } else {
-            let menu_scrim_st = v.style(ui.Style { overlay: true, blocks_input: true })
-            let g_ms = v.open_row("menu-scrim", ui.Box { w: .Fill, h: .Fill, style: menu_scrim_st })
-            v.on_click(on_toggle_menu())
-            v.end(move g_ms)
+            blocking_scrim(mut v, "menu-scrim", 0.0, on_toggle_menu())
 
             let menu_st = v.style(ui.Style {
                 overlay: true,

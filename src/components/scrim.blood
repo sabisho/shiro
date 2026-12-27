@@ -1,0 +1,28 @@
+namespace shiro
+
+// Shared full-viewport blocking scrim for modals, bottom sheets, drawers, and anchored popovers.
+
+/// Renders a full-bleed blocking scrim (`overlay: true, blocks_input: true`) that emits `on_dismiss` on click.
+/// Pass `alpha == 0.0` for transparent outside-click dismiss layers (e.g. popovers/menus).
+pub fn blocking_scrim<Msg>(
+    mut v: ui.View<Msg>,
+    key: str,
+    alpha: f32,
+    move on_dismiss: Msg,
+) {
+    let scrim_st = if alpha > 0.0 {
+        v.style(ui.Style {
+            bg: .Some(ui.Color.srgb(0u8, 0u8, 0u8, alpha)),
+            overlay: true,
+            blocks_input: true,
+        })
+    } else {
+        v.style(ui.Style {
+            overlay: true,
+            blocks_input: true,
+        })
+    }
+    let g_hit = v.open_row(key, ui.Box { w: .Fill, h: .Fill, style: scrim_st })
+    v.on_click(move on_dismiss)
+    v.end(move g_hit)
+}
