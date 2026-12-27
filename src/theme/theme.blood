@@ -330,18 +330,17 @@ pub fn ThemePalette.backdrop_style(p: ThemePalette) -> ui.Style {
     }
 }
 
-/// Computes WCAG 2.1 relative luminance from linear sRGB channels.
+/// Computes WCAG 2.1 relative luminance from linear sRGB channels using `pkg/color`.
 @budget(max_heap_allocs: 0)
 pub fn relative_luminance(c: ui.Color) -> f32 {
-    0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b
+    color.Rgb.new(c.r, c.g, c.b).relative_luminance().to_f32()
 }
 
-/// Computes WCAG 2.1 contrast ratio between two opaque linear sRGB colors.
+/// Computes WCAG 2.1 contrast ratio between two opaque linear sRGB colors using `pkg/color`.
 @budget(max_heap_allocs: 0)
 pub fn contrast_ratio(fg: ui.Color, bg: ui.Color) -> f32 {
-    let l1 = relative_luminance(fg)
-    let l2 = relative_luminance(bg)
-    let hi = if l1 > l2 { l1 } else { l2 }
-    let lo = if l1 > l2 { l2 } else { l1 }
-    (hi + 0.05) / (lo + 0.05)
+    color.contrast_ratio(
+        color.Rgb.new(fg.r, fg.g, fg.b),
+        color.Rgb.new(bg.r, bg.g, bg.b),
+    ).to_f32()
 }

@@ -193,6 +193,7 @@ pub fn toast_pill<Msg>(
     key: str,
     p: ThemePalette,
     message: str,
+    tone: ui.kit.ToastTone,
     top_offset: f32,
     viewport_w: f32,
     move on_dismiss: Msg,
@@ -202,8 +203,14 @@ pub fn toast_pill<Msg>(
     // Unified `surface_pill` applies solid `glass_fallback` on Linux WGSL automatically.
     let pill_st = v.style(surface_pill(p))
     let txt_st = v.style(text_style(p, FONT_META, ui.FACE_MEDIUM, FONT_META * 1.3, p.ink_primary))
+    let dot_color = match tone {
+        .Error => p.danger_ink,
+        .Success => p.status_done_bg,
+        .Info => p.accent_highlight,
+        .Warning => p.status_warning,
+    }
     let dot_st = v.style(ui.Style {
-        bg: .Some(p.status_warning),
+        bg: .Some(dot_color),
         radius: RADIUS_PILL,
         corners: .Circle,
     })

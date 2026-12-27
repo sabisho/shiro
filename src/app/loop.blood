@@ -154,7 +154,7 @@ pub struct AppState {
     pub folders: Vec<SettingsFolderItem>
     pub folder_paths: Vec<FolderRow>
     pub shortcuts: Vec<ShortcutDef>
-    pub guide_expanded: bool
+    pub guide_accordion: ui.kit.AccordionState
     pub settings_confirm_open: bool
     pub settings_confirm_kind: SettingsConfirmKind
     pub settings_confirm_label: str
@@ -178,7 +178,7 @@ pub struct AppState {
     pub key_state: KeyState
     pub tex_cache: TexCache
     pub paths: AppPaths
-    pub status_toast: str
+    pub toast_queue: ui.kit.ToastQueue
 }
 
 /// Builds a fresh `AppState` populated with defaults and cached single-source shortcuts.
@@ -306,7 +306,7 @@ pub fn AppState.new(move paths: AppPaths) -> AppState {
         folders: [],
         folder_paths: [],
         shortcuts: shortcuts_registry(),
-        guide_expanded: false,
+        guide_accordion: ui.kit.AccordionState.new(1u64, .Single, true),
         settings_confirm_open: false,
         settings_confirm_kind: .None,
         settings_confirm_label: "",
@@ -328,7 +328,30 @@ pub fn AppState.new(move paths: AppPaths) -> AppState {
         key_state: KeyState { pending_g: false },
         tex_cache: TexCache.new(),
         paths,
-        status_toast: "",
+        toast_queue: ui.kit.ToastQueue.with_max(1u64),
+    }
+}
+
+/// Replaces the current notification inside `s.toast_queue` (sticky until dismissed).
+pub fn set_toast(mut s: AppState, tone: ui.kit.ToastTone, move msg: str) {
+    s.toast_queue.dismiss_all()
+    if !msg.is_empty() {
+        let _ = s.toast_queue.push(tone, move msg, "", 0u32, true)
+    }
+}
+
+/// Clears any active notification in `s.toast_queue`.
+pub fn clear_toast(mut s: AppState) {
+    s.toast_queue.dismiss_all()
+}
+
+/// Returns the active notification message and tone, if any.
+pub fn current_toast(s: AppState) -> (str, ui.kit.ToastTone) {
+    let items = s.toast_queue.items()
+    if items.is_empty() {
+        ("", .Warning)
+    } else {
+        (items[0u64].title.clone(), items[0u64].tone)
     }
 }
 
@@ -515,7 +538,7 @@ pub fn maybe_load_more_series(mut s: AppState, mut ldb: LibraryDb) needs { std.s
     if s.library_scroll_y + s.viewport_h * 2.5 < loaded_h { return }
     let next_rows = ldb.query_series_grid_window(s.filter, s.sort, loaded.to_i64(), LIBRARY_PAGE_SIZE) catch {
         _ => {
-            s.status_toast = "Could not load more series"
+            set_toast(mut s, .Error, "Could not load more series")
             return
         }
     }
@@ -889,15 +912,15 @@ pub fn dispatch_thumb_cache_size_job(mut s: AppState, pool: WorkerPool) {
 fn add_chosen_folder_async(mut s: AppState, mut ldb: LibraryDb, pool: WorkerPool, chosen: str) needs { std.sys.Fs } {
     let _ = ldb.add_folder(chosen, 0i64) catch {
         _ => {
-            s.status_toast = "Could not add folder"
+            set_toast(mut s, .Error, "Could not add folder")
             return
         }
     }
     let _ = refresh_library_from_db(mut s, mut ldb) catch {
-        _ => s.status_toast = "Could not refresh library"
+        _ => set_toast(mut s, .Error, "Could not refresh library")
     }
     dispatch_scan_job(mut s, pool)
-    s.status_toast = "Scanning new folder…"
+    set_toast(mut s, .Info, "Scanning new folder…")
 }
 
 /// Queues an asynchronous subdirectory listing for the in-app fallback folder browser.
@@ -917,7 +940,7 @@ pub fn dispatch_pick_folder_job(mut s: AppState, pool: WorkerPool) {
     } else {
         s.folder_picker_open = true
         dispatch_list_dir_job(mut s, pool, s.folder_picker.current_dir.clone())
-        s.status_toast = "System picker unavailable — using built-in browser"
+        set_toast(mut s, .Warning, "System picker unavailable — using built-in browser")
     }
 }
 
@@ -1073,7 +1096,7 @@ pub fn drain_worker_results(
                 let _ = s.page_inflight.remove(page_idx)
                 if chapter_id == s.reader_chapter_id && s.reader_prefetch.is_current(gen) {
                     s.reader_warning = message.clone()
-                    s.status_toast = message
+                    set_toast(mut s, .Error, move message)
                 }
             }
             .ScanDone { warnings, added_total, cancelled } => {
@@ -1086,12 +1109,12 @@ pub fn drain_worker_results(
                 s.thumb_cache_dirty = true
                 s.library_dirty = true
                 let _ = refresh_library_from_db(mut s, mut ldb) catch {
-                    _ => s.status_toast = "Could not refresh library after scan"
+                    _ => set_toast(mut s, .Error, "Could not refresh library after scan")
                 }
                 if added_total > 0u64 {
-                    s.status_toast = "Added $added_total new items"
+                    set_toast(mut s, .Success, "Added $added_total new items")
                 } else if warn_count > 0u64 {
-                    s.status_toast = "Scan finished with $warn_count warning(s)"
+                    set_toast(mut s, .Warning, "Scan finished with $warn_count warning(s)")
                 }
             }
             .ThumbCacheSizeReady { total_bytes, label } => {
@@ -1104,7 +1127,7 @@ pub fn drain_worker_results(
                 s.thumb_cache_size_known = true
                 s.thumb_cache_label = label
                 s.thumb_cache_dirty = false
-                s.status_toast = if removed == 0u64 { "Thumbnail cache is already clean" } else { "Cleared $removed cached thumbnails" }
+                if removed == 0u64 { set_toast(mut s, .Info, "Thumbnail cache is already clean") } else { set_toast(mut s, .Success, "Cleared $removed cached thumbnails") }
             }
             .FolderPicked { result } => {
                 s.picker_busy = false
@@ -1115,7 +1138,7 @@ pub fn drain_worker_results(
                         // Fall back cleanly to the built-in folder browser when no Linux portal exists.
                         s.folder_picker_open = true
                         dispatch_list_dir_job(mut s, pool, s.folder_picker.current_dir.clone())
-                        s.status_toast = "System picker unavailable — using built-in browser"
+                        set_toast(mut s, .Warning, "System picker unavailable — using built-in browser")
                     }
                 }
             }
@@ -1618,9 +1641,10 @@ pub fn draw_app(mut s: AppState, mut v: ui.View<AppMsg>) {
             || AppMsg.ReaderNext,
             |page_idx| AppMsg.ReaderSeek { page_idx },
         )
-        if !s.status_toast.is_empty() {
+        let (toast_msg, toast_tone) = current_toast(s)
+        if !toast_msg.is_empty() {
             let reader_toast_top: f32 = if s.reader_hud_visible { 72.0 } else { 16.0 }
-            toast_pill(mut v, "status-toast", s.palette, s.status_toast, reader_toast_top, s.viewport_w, AppMsg.DismissToast)
+            toast_pill(mut v, "status-toast", s.palette, toast_msg, toast_tone, reader_toast_top, s.viewport_w, AppMsg.DismissToast)
         }
         v.end(move g_rk)
         return
@@ -1642,7 +1666,7 @@ pub fn draw_app(mut s: AppState, mut v: ui.View<AppMsg>) {
         show_search_bar: show_search,
         search_query: s.search_query.clone(),
         has_modal: has_any_modal,
-        has_toast: !s.status_toast.is_empty(),
+        has_toast: !s.toast_queue.is_empty(),
         library_count_label: if s.total_series > 0u64 { "${s.total_series}" } else { "" },
         continue_count_label: if !s.continue_items.is_empty() { "${s.continue_items.len()}" } else { "" },
         collections_count_label: if browse_total > 0u64 { "$browse_total" } else { "" },
@@ -1823,7 +1847,7 @@ pub fn draw_app(mut s: AppState, mut v: ui.View<AppMsg>) {
                         group_folders: s.group_folders,
                         import_comic_info: s.import_comic_info,
                         thumb_cache_label: s.thumb_cache_label.clone(),
-                        guide_expanded: s.guide_expanded,
+                        guide_expanded: s.guide_accordion.is_open(0u64),
                         confirm_dialog_open: false,
                         confirm_label: s.settings_confirm_label.clone(),
                         confirm_action_label: if s.settings_confirm_kind is .RemoveFolder { .. } { "Remove" } else { "Reset" },
@@ -2111,12 +2135,13 @@ pub fn draw_app(mut s: AppState, mut v: ui.View<AppMsg>) {
         }
     }
 
-    if !s.status_toast.is_empty() {
+    let (toast_msg, toast_tone) = current_toast(s)
+    if !toast_msg.is_empty() {
         let tier = viewport_tier(s.viewport_w)
         let has_modal = s.folder_picker_open || s.switcher_open || s.help_open
         let has_top_chrome = show_search || (tier is .Tablet) || (tier is .Desktop && s.rail_collapsed)
         let shell_toast_top: f32 = if has_modal { 14.0 } else if has_top_chrome { 70.0 } else { 20.0 }
-        toast_pill(mut v, "status-toast", s.palette, s.status_toast, shell_toast_top, s.viewport_w, AppMsg.DismissToast)
+        toast_pill(mut v, "status-toast", s.palette, toast_msg, toast_tone, shell_toast_top, s.viewport_w, AppMsg.DismissToast)
     }
     v.end(move g_sk)
 }
@@ -2178,7 +2203,7 @@ pub fn handle_app_msg(
         }
         .ResumeSeries { id } => {
             let _ = open_series_detail(mut s, mut ldb, id) catch {
-                _ => { s.status_toast = "Could not open series"; return }
+                _ => { set_toast(mut s, .Error, "Could not open series"); return }
             }
             if pick_resume_chapter_id(s.detail_chapters) is .Some(target_id) {
                 open_chapter_reader(mut s, mut sh, target_id)
@@ -2227,7 +2252,7 @@ pub fn handle_app_msg(
                 let report = scan_folder_with_options(mut ldb, fr.id, fr.path, 0i64, opts) catch {
                     _ => {
                         s.scan_warnings.push("Could not scan a library folder")
-                        s.status_toast = "Could not scan a library folder"
+                        set_toast(mut s, .Error, "Could not scan a library folder")
                         continue
                     }
                 }
@@ -2262,14 +2287,14 @@ pub fn handle_app_msg(
             s.folder_picker_open = false
             let _ = ldb.add_folder(chosen, 0i64) catch {
                 _ => {
-                    s.status_toast = "Could not add folder"
+                    set_toast(mut s, .Error, "Could not add folder")
                     return
                 }
             }
             let _ = refresh_library_from_db(mut s, mut ldb) catch {
-                _ => s.status_toast = "Could not refresh library"
+                _ => set_toast(mut s, .Error, "Could not refresh library")
             }
-            s.status_toast = "Added folder"
+            set_toast(mut s, .Success, "Added folder")
         }
         .OpenSwitcher => {
             if !s.custom_themes_loaded {
@@ -2315,10 +2340,10 @@ pub fn handle_app_msg(
                 s.palette = resolve_palette(tkey, s.custom_themes)
                 let _ = sh.set_theme(s.palette.ui_theme())
                 let _ = ldb.set_setting("theme.key", tkey) catch {
-                    _ => s.status_toast = "Could not save theme preference"
+                    _ => set_toast(mut s, .Error, "Could not save theme preference")
                 }
                 s.theme_key = move tkey
-                s.status_toast = "Theme switched to $tname"
+                set_toast(mut s, .Info, "Theme switched to $tname")
             } else if id <= -200i64 {
                 let idx = (-200i64 - id).to_u64()
                 if idx < s.custom_themes.len() {
@@ -2327,14 +2352,14 @@ pub fn handle_app_msg(
                     s.palette = resolve_palette(tkey, s.custom_themes)
                     let _ = sh.set_theme(s.palette.ui_theme())
                     let _ = ldb.set_setting("theme.key", tkey) catch {
-                        _ => s.status_toast = "Could not save theme preference"
+                        _ => set_toast(mut s, .Error, "Could not save theme preference")
                     }
                     s.theme_key = move tkey
-                    s.status_toast = "Theme switched to $cname"
+                    set_toast(mut s, .Info, "Theme switched to $cname")
                 }
             } else if id > 0i64 {
                 let _ = open_series_detail(mut s, mut ldb, id) catch {
-                    _ => s.status_toast = "Could not open series"
+                    _ => set_toast(mut s, .Error, "Could not open series")
                 }
             }
         }
@@ -2358,17 +2383,17 @@ pub fn handle_app_msg(
             match act {
                 .MarkAllRead => {
                     let _ = ldb.mark_series_read(sid, 0i64) catch {
-                        _ => s.status_toast = "Could not update reading progress"
+                        _ => set_toast(mut s, .Error, "Could not update reading progress")
                     }
                 }
                 .ResetProgress => {
                     let _ = ldb.reset_series_progress(sid) catch {
-                        _ => s.status_toast = "Could not reset reading progress"
+                        _ => set_toast(mut s, .Error, "Could not reset reading progress")
                     }
                 }
                 .RemoveSeries => {
                     let _ = ldb.remove_series(sid) catch {
-                        _ => s.status_toast = "Could not remove series"
+                        _ => set_toast(mut s, .Error, "Could not remove series")
                     }
                     s.route = .Library
                 }
@@ -2409,7 +2434,7 @@ pub fn handle_app_msg(
             s.reader_slots = build_spread_layout(s.reader_page_sizes, s.cover_offset)
             s.reader_mode_rev += 1u64
             let _ = ldb.set_setting("reader.cover_offset", if s.cover_offset { "1" } else { "0" }) catch { _ => () }
-            s.status_toast = if s.cover_offset { "Cover offset on" } else { "Cover offset off" }
+            set_toast(mut s, .Info, if s.cover_offset { "Cover offset on" } else { "Cover offset off" })
         }
         .ReaderFullscreen => {
             let h = sh.host_handle()
@@ -2498,7 +2523,7 @@ pub fn handle_app_msg(
         }
         .SettingsCopyToml => {
             let ok = ui.Window.clipboard_write(sh, TOML_SAMPLE_TEXT)
-            s.status_toast = if ok { "Copied sample theme file" } else { "Could not access clipboard" }
+            if ok { set_toast(mut s, .Success, "Copied sample theme file") } else { set_toast(mut s, .Error, "Could not access clipboard") }
         }
         .SettingsSelectReadMode { mode } => {
             s.open_menu = .None
@@ -2524,14 +2549,14 @@ pub fn handle_app_msg(
             s.prefetch_ahead = ahead
             s.reader_prefetch.prefetch_ahead = s.prefetch_ahead
             let _ = ldb.set_setting("reader.prefetch_ahead", "${s.prefetch_ahead}") catch {
-                _ => s.status_toast = "Could not save prefetch setting"
+                _ => set_toast(mut s, .Error, "Could not save prefetch setting")
             }
         }
         .SettingsToggleAutoHide => {
             s.auto_hide_hud = !s.auto_hide_hud
             s.hud_hide_at_ms = if s.auto_hide_hud && s.reader_hud_visible { mono_now_ms() + HUD_AUTOHIDE_MS } else { 0u64 }
             let _ = ldb.set_setting("reader.auto_hide_hud", if s.auto_hide_hud { "1" } else { "0" }) catch {
-                _ => s.status_toast = "Could not save auto-hide setting"
+                _ => set_toast(mut s, .Error, "Could not save auto-hide setting")
             }
         }
         .SettingsToggleAutoScan => {
@@ -2553,9 +2578,9 @@ pub fn handle_app_msg(
             s.thumb_inflight = Set.new()
             s.thumbs_all_loaded = false
             s.thumb_cache_label = format_thumb_cache_label(s.paths.thumb_dir)
-            s.status_toast = if removed == 0u64 { "Thumbnail cache is already clean" } else { "Cleared $removed cached thumbnails" }
+            if removed == 0u64 { set_toast(mut s, .Info, "Thumbnail cache is already clean") } else { set_toast(mut s, .Success, "Cleared $removed cached thumbnails") }
         }
-        .SettingsToggleGuide => s.guide_expanded = !s.guide_expanded,
+        .SettingsToggleGuide => { let _ = s.guide_accordion.toggle(0u64) },
         .SettingsRequestRemoveFolder { id } => {
             s.settings_confirm_kind = .RemoveFolder { id }
             s.settings_confirm_label = "Remove this folder from shiro? Your files remain safely on disk."
@@ -2578,12 +2603,12 @@ pub fn handle_app_msg(
             match kind {
                 .RemoveFolder { id } => {
                     let _ = ldb.remove_folder(id) catch {
-                        _ => s.status_toast = "Could not remove folder"
+                        _ => set_toast(mut s, .Error, "Could not remove folder")
                     }
                 }
                 .ResetAllProgress => {
                     let _ = ldb.reset_all_progress() catch {
-                        _ => s.status_toast = "Could not reset reading progress"
+                        _ => set_toast(mut s, .Error, "Could not reset reading progress")
                     }
                 }
                 .ResetPrefs => {
@@ -2612,14 +2637,14 @@ pub fn handle_app_msg(
                     let _ = ldb.set_setting("library.auto_scan", "1") catch { _ => () }
                     let _ = ldb.set_setting("library.group_folders", "1") catch { _ => () }
                     let _ = ldb.set_setting("library.import_comic_info", "1") catch { _ => () }
-                    s.status_toast = "Preferences reset to defaults"
+                    set_toast(mut s, .Success, "Preferences reset to defaults")
                 }
                 .None => (),
             }
             let _ = refresh_library_from_db(mut s, mut ldb) catch { _ => () }
         }
         .ToggleHelp => s.help_open = !s.help_open,
-        .DismissToast => s.status_toast = "",
+        .DismissToast => clear_toast(mut s),
         .DismissScanWarnings => s.scan_warnings.clear(),
         .DismissThemeWarnings => s.theme_warnings.clear(),
     }
@@ -2689,7 +2714,7 @@ pub fn apply_input_action(
                 let report = scan_folder_with_options(mut ldb, fr.id, fr.path, 0i64, opts) catch {
                     _ => {
                         s.scan_warnings.push("Could not scan a library folder")
-                        s.status_toast = "Could not scan a library folder"
+                        set_toast(mut s, .Error, "Could not scan a library folder")
                         continue
                     }
                 }
@@ -2897,7 +2922,7 @@ pub fn apply_input_action(
             s.reader_slots = build_spread_layout(s.reader_page_sizes, s.cover_offset)
             s.reader_mode_rev += 1u64
             let _ = ldb.set_setting("reader.cover_offset", if s.cover_offset { "1" } else { "0" }) catch { _ => () }
-            s.status_toast = if s.cover_offset { "Cover offset on" } else { "Cover offset off" }
+            set_toast(mut s, .Info, if s.cover_offset { "Cover offset on" } else { "Cover offset off" })
         }
         .ToggleHud => s.reader_hud_visible = !s.reader_hud_visible,
         .ZoomIn => zoom_by(mut s.reader_vp, 1.25, s.viewport_w, s.viewport_h, s.viewport_w, s.viewport_h),
@@ -2966,7 +2991,7 @@ pub fn handle_app_msg_async(
                 _ => false
             }
             if !opened {
-                s.status_toast = "Could not open themes folder — copy the sample above"
+                set_toast(mut s, .Warning, "Could not open themes folder — copy the sample above")
             }
         }
         .Nav { dest } => {
@@ -2994,12 +3019,12 @@ pub fn handle_app_msg_async(
             s.thumbs_all_loaded = false
             s.thumb_cache_dirty = false
             let _ = pool.submit_io(.ClearThumbs { thumb_dir: s.paths.thumb_dir.clone() })
-            s.status_toast = "Clearing thumbnail cache…"
+            set_toast(mut s, .Info, "Clearing thumbnail cache…")
         }
         .Rescan => {
             s.scan_warnings.clear()
             dispatch_scan_job(mut s, pool)
-            s.status_toast = "Scanning library…"
+            set_toast(mut s, .Info, "Scanning library…")
         }
         .ReaderExit => {
             flush_reader_progress_if_dirty(mut s, mut ldb)
@@ -3026,16 +3051,16 @@ pub fn handle_app_msg_async(
                     if std.os.target_os() == 0u8 {
                         dispatch_pick_folder_job(mut s, pool)
                     } else {
-                        s.status_toast = "Folder picking isn't supported on this platform yet"
+                        set_toast(mut s, .Warning, "Folder picking isn't supported on this platform yet")
                     }
                 }
                 .Err(_) => {
                     if std.os.target_os() == 0u8 {
                         s.folder_picker_open = true
                         dispatch_list_dir_job(mut s, pool, s.folder_picker.current_dir.clone())
-                        s.status_toast = "System picker unavailable — using built-in browser"
+                        set_toast(mut s, .Warning, "System picker unavailable — using built-in browser")
                     } else {
-                        s.status_toast = "Could not open the system folder picker"
+                        set_toast(mut s, .Error, "Could not open the system folder picker")
                     }
                 }
             }
@@ -3097,7 +3122,7 @@ pub fn handle_app_msg_async(
         }
         .ResumeSeries { id } => {
             let _ = open_series_detail(mut s, mut ldb, id) catch {
-                _ => { s.status_toast = "Could not open series"; return }
+                _ => { set_toast(mut s, .Error, "Could not open series"); return }
             }
             if pick_resume_chapter_id(s.detail_chapters) is .Some(target_id) {
                 open_chapter_reader_async(mut s, mut sh, pool, target_id)
@@ -3132,7 +3157,7 @@ pub fn handle_app_msg_async(
             if action is .Rescan {
                 s.scan_warnings.clear()
                 dispatch_scan_job(mut s, pool)
-                s.status_toast = "Scanning library…"
+                set_toast(mut s, .Info, "Scanning library…")
                 return
             }
             apply_input_action(mut s, mut ldb, mut sh, scope, action)
@@ -3168,7 +3193,7 @@ pub fn run_shiro() -> u8 needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys
     if contrast_ratio(state.palette.ink_primary, state.palette.glass_fallback) < 4.5 {
         state.theme_key = "blood"
         state.palette = ThemePalette.blood()
-        state.status_toast = "Saved theme had low contrast — switched back to Blood"
+        set_toast(mut state, .Warning, "Saved theme had low contrast — switched back to Blood")
     }
 
     // Open the native GPU window immediately so frame 1 paints fast!

@@ -96,3 +96,13 @@ This file tracks temporary workarounds where Blood `0.0.25`'s vendored `pkg/ui` 
 - **Linux vector icons:** `pkg/ui/ui_icons.h` maps `v.system_symbol` names to crude Unicode glyphs on Linux (`folder` → `□`, `magnifyingglass` → `?`, `clock` → `o`, `slider.horizontal.3` → `≡`). `shiro` keeps `src/components/icons.blood` until `pkg/ui` ships a Linux vector icon set.
 - **Element-anchored popovers:** `ui.kit.popover` / `menu_with` only align to viewport edges (`Top/Bottom/Left/Right` + `Start/Center/End`), not a trigger node's measured rect.
 - **2-line ellipsis:** `View.text_box` clips by box height without ellipsis.
+
+---
+
+## UT-7: `ui.app.Runner` Restrictions for Imperative Host/Scene Integration (`pkg/ui/app`)
+
+- **Why `run_shiro` keeps `ui.engine.RunDriver`:**
+  - `ui.app.Runner.next` (`pkg/ui/app/runner.blood:2680`) requires `S: std.Storable`, `Msg: std.Clone + std.Storable`, and `update: |mut S, move Msg, mut ui.Cmds<Msg>| -> () from {}`.
+  - `shiro` needs measured node rects (`scene.rect_of`) to anchor Library/Detail/Settings popovers beneath triggers, scroll offsets (`scene.scroll_of`) for Webtoon and Library pagination, direct `sh.upload_image` / `sh.release_image` GPU texture pool management, linear `LibraryDb` / `WorkerPool` handles, and `std.sys.Fs` / `Clock` / `Process` effects.
+- **Replacement trigger:**
+  - `pkg/ui/app` exposes scene rect/scroll queries and allows effectful/linear host resource integration inside `Runner` callbacks.

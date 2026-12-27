@@ -335,20 +335,29 @@ pub fn library_view<Msg>(
         v.end(move g_cs)
     }
 
-    // Library header row (title + dynamic count + filter/sort triggers)
+    // Library header row (stacks cleanly on Phone so filter/sort pills never clip off the right edge)
     let btn_h: f32 = if is_phone { TOUCH_MIN } else { 36.0 }
-    let g_hdr = v.open_row("library-header", ui.Box {
-        w: .Fill,
-        h: .Hug,
-        gap: if is_phone { 8.0 } else { 12.0 },
-        align: .Center,
-        justify: .SpaceBetween,
-    })
+    let g_hdr = if is_phone {
+        v.open_col("library-header", ui.Box {
+            w: .Fill,
+            h: .Hug,
+            gap: 10.0,
+            align: .Start,
+        })
+    } else {
+        v.open_row("library-header", ui.Box {
+            w: .Fill,
+            h: .Hug,
+            gap: 12.0,
+            align: .Center,
+            justify: .SpaceBetween,
+        })
+    }
     let g_tg = v.open_row("title-group", ui.Box { w: .Hug, h: .Hug, gap: if is_phone { 6.0 } else { 10.0 }, align: .Baseline })
     v.label_styled("Library", page_title_st)
     v.label_styled("${props.total_count}", count_st)
     v.end(move g_tg)
-    let ctrl_w: f32 = if is_phone { 112.0 } else { 132.0 }
+    let ctrl_w: f32 = 132.0
     let display_filter_labels: [str] = if !props.filter_label.is_empty() && props.filter_ix.is_none() {
         [props.filter_label.clone()]
     } else {
