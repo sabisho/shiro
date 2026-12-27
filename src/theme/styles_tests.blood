@@ -41,14 +41,6 @@ test "style builders use only native motion tokens and crisp typography" {
     let act = active_pill_style(p)
     assert act.transition == .Curve(motion.LEAD.enter)
 
-    let ent = view_enter_style(ui.Style.plain())
-    assert ent.fade_enter && ent.fade_exit
-    assert ent.transition == .Curve(motion.GLIDE.enter)
-
-    let hud = hud_fade_style(surface_pill(p), -8.0)
-    assert hud.overlay && !hud.blocks_input
-    assert hud.transition == .Curve(motion.SWIFT.enter)
-
     let t = text_style(p, FONT_CARD_TITLE, ui.FACE_SEMIBOLD, FONT_CARD_TITLE * 1.3, p.ink_primary)
     assert t.font.size_pt == FONT_CARD_TITLE
     assert t.font.explicit_face

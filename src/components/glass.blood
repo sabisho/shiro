@@ -2,32 +2,7 @@ namespace shiro
 
 // Unified smoked-glass & flat hairline UI primitives derived strictly from `ThemePalette`.
 // Every non-modal frosted overlay uses `surface_slab` / `surface_pill` (`overlay: true, blocks_input: false`).
-// Never nest `glass_panel` or `glass_capsule` inside another glass container.
-
-/// Floating smoked-glass sheet container (`overlay: true, blocks_input: false`).
-pub fn glass_panel<Msg>(
-    mut v: ui.View<Msg>,
-    key: str,
-    p: ThemePalette,
-    radius: f32,
-    b: ui.Box,
-    body: |mut ui.View<Msg>| -> (),
-) {
-    let st = v.style(surface_slab(p, radius))
-    v.col(key, ui.Box { style: st, ..b }, body)
-}
-
-/// Floating smoked-glass capsule container (`overlay: true, blocks_input: false`).
-pub fn glass_capsule<Msg>(
-    mut v: ui.View<Msg>,
-    key: str,
-    p: ThemePalette,
-    b: ui.Box,
-    body: |mut ui.View<Msg>| -> (),
-) {
-    let st = v.style(surface_pill(p))
-    v.row(key, ui.Box { style: st, align: .Center, ..b }, body)
-}
+// Never nest glass inside another glass container.
 
 /// Primary capsule call-to-action button (`accent_a -> accent_b`, verified `accent_ink`).
 pub fn primary_cta<Msg>(
@@ -55,22 +30,19 @@ pub fn keycap_chip<Msg>(
     })
 }
 
-/// Flat row separated by an optional bottom `1pt` hairline rule (never nested glass).
-pub fn hairline_row<Msg>(
-    mut v: ui.View<Msg>,
-    key: str,
-    p: ThemePalette,
-    show_divider: bool,
-    b: ui.Box,
-    body: |mut ui.View<Msg>| -> (),
-) {
-    v.col(key, ui.Box { w: b.w, h: .Hug, gap: 0.0 }, { mut v =>
-        v.row("content", ui.Box { w: .Fill, h: .Hug, align: .Center, ..b }, body)
-        if show_divider {
-            let line_st = v.style(hairline_divider_style(p))
-            v.rect("rule", ui.Box { w: .Fill, h: .Fixed { pt: 1.0 }, style: line_st })
-        }
-    })
+/// Computes the 3 fractional `ui.GridTrack` widths for a horizontal `LEAD`/`TRAIL` sliding plate.
+@budget(max_heap_allocs: 0)
+pub fn sliding_plate_tracks(lead: f32, trail: f32, count: u64) -> [ui.GridTrack; 3] {
+    let max_ix = if count <= 1u64 { 0.0 } else { (count - 1u64).to_f32() }
+    let raw_left = if lead < trail { lead } else { trail }
+    let raw_right = if lead > trail { lead } else { trail }
+    let left_f = if raw_left < 0.0 { 0.0 } else if raw_left > max_ix { max_ix } else { raw_left }
+    let right_f = if raw_right < left_f { left_f } else if raw_right > max_ix { max_ix } else { raw_right }
+    [
+        ui.GridTrack.fr(left_f),
+        ui.GridTrack.fr(right_f - left_f + 1.0),
+        ui.GridTrack.fr(max_ix - right_f),
+    ]
 }
 
 /// Clamps a progress fraction into `[0.0, 1.0]`, mapping NaN to `0.0`.

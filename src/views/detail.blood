@@ -522,31 +522,20 @@ pub fn detail_view<Msg>(
         }
     }
 
-    // Confirmation dialog modal via shared `open_modal_shell` (scrim-click dismiss + MORPH scale/rise)
+    // Confirmation dialog modal via shared `confirm_modal` (scrim-click dismiss + Escape)
     if props.confirm_dialog_open && !(props.confirm_action is .None) {
-        let modal_w = if props.viewport_w - 32.0 < 420.0 { ui.nonneg_f32(props.viewport_w - 32.0) } else { 420.0 }
-        let dlg_title_st = v.style(text_style(p, FONT_SECTION_TITLE, ui.FACE_SEMIBOLD, FONT_SECTION_TITLE * 1.25, p.ink_primary))
-        let dlg_body_st = v.style(text_style(p, FONT_BODY, ui.FACE_REGULAR, FONT_BODY * 1.45, p.ink_secondary))
-
-        let (g_scrim, g_anchor, g_dlg) = open_modal_shell(mut v, "detail-confirm", p, modal_w, 20.0, 16.0, true, on_cancel_confirm)
-        v.label_styled(props.confirm_action.title(), dlg_title_st)
-        v.text("confirm-body", props.confirm_action.body(), dlg_body_st)
-        let g_da = v.open_row("confirm-actions", ui.Box {
-            w: .Fill,
-            h: .Hug,
-            gap: 10.0,
-            align: .Center,
-            justify: .End,
-        })
-        let confirm_btn_st = if props.confirm_action is .MarkAllRead {
-            v.style(primary_cta_style(p))
-        } else {
-            danger_st
-        }
-        v.button_box("cancel", "Cancel", .Hug, .Fixed { pt: btn_h }, ghost_st, on_cancel_confirm())
-        v.button_box("confirm", props.confirm_action.confirm_label(), .Hug, .Fixed { pt: btn_h }, confirm_btn_st, move on_confirm_action)
-        v.end(move g_da)
-        close_modal_shell(mut v, move g_scrim, move g_anchor, move g_dlg)
+        confirm_modal(
+            mut v,
+            "detail-confirm",
+            p,
+            props.confirm_action.title(),
+            props.confirm_action.body(),
+            props.confirm_action.confirm_label(),
+            props.confirm_action is .MarkAllRead,
+            props.viewport_w,
+            on_cancel_confirm,
+            move on_confirm_action,
+        )
     }
 
     v.end(move g_root)

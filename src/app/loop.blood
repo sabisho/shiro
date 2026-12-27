@@ -442,15 +442,7 @@ pub fn format_thumb_cache_label(dir: str) -> str needs { std.sys.Fs } {
         let st = std.sys.Fs.stat(full) catch { _ => continue }
         total_bytes += st.len
     }
-    if total_bytes >= 1_048_576u64 {
-        let tenths = (total_bytes * 10u64) / 1_048_576u64
-        let whole = tenths / 10u64
-        let frac = tenths % 10u64
-        "$whole.$frac MB stored locally"
-    } else {
-        let kb = total_bytes / 1024u64
-        "$kb KB stored locally"
-    }
+    format_thumb_bytes_label(total_bytes)
 }
 
 /// Appends built-in Views, built-in Themes, and discovered custom `.toml` themes to Command Palette.

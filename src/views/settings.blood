@@ -478,17 +478,7 @@ pub fn settings_view<Msg>(
     let tab_target = settings_tab_index(props.active_tab).to_f32()
     let tab_lead = v.spring("set-tab-lead", tab_target, motion.LEAD)
     let tab_trail = v.spring("set-tab-trail", tab_target, motion.TRAIL)
-    let max_ix = (SETTINGS_TAB_COUNT - 1u64).to_f32()
-    let raw_left = if tab_lead < tab_trail { tab_lead } else { tab_trail }
-    let raw_right = if tab_lead > tab_trail { tab_lead } else { tab_trail }
-    let plate_left_ix = if raw_left < 0.0 { 0.0 } else if raw_left > max_ix { max_ix } else { raw_left }
-    let plate_right_ix = if raw_right < plate_left_ix { plate_left_ix } else if raw_right > max_ix { max_ix } else { raw_right }
-
-    let plate_tracks: [ui.GridTrack] = [
-        ui.GridTrack.fr(plate_left_ix),
-        ui.GridTrack.fr(plate_right_ix - plate_left_ix + 1.0),
-        ui.GridTrack.fr(max_ix - plate_right_ix),
-    ]
+    let plate_tracks = sliding_plate_tracks(tab_lead, tab_trail, SETTINGS_TAB_COUNT)
     let tab_tracks: [ui.GridTrack] = [
         ui.GridTrack.fr(1.0),
         ui.GridTrack.fr(1.0),
@@ -1234,26 +1224,20 @@ pub fn settings_view<Msg>(
         .None => (),
     }
 
-    // Confirmation dialog modal via shared `open_modal_shell` (scrim-click dismiss + MORPH scale/rise)
+    // Confirmation dialog modal via shared `confirm_modal` (scrim-click dismiss + Escape)
     if props.confirm_dialog_open {
-        let modal_w = if props.viewport_w - 32.0 < 420.0 { ui.nonneg_f32(props.viewport_w - 32.0) } else { 420.0 }
-        let dlg_title_st = v.style(text_style(p, FONT_SECTION_TITLE, ui.FACE_SEMIBOLD, FONT_SECTION_TITLE * 1.25, p.ink_primary))
-        let dlg_body_st = v.style(text_style(p, FONT_BODY, ui.FACE_REGULAR, FONT_BODY * 1.45, p.ink_secondary))
-
-        let (g_scrim, g_anchor, g_dlg) = open_modal_shell(mut v, "settings-confirm", p, modal_w, 20.0, 16.0, true, on_cancel_confirm)
-        v.label_styled("Are you sure?", dlg_title_st)
-        v.text("confirm-body", props.confirm_label, dlg_body_st)
-        let g_da = v.open_row("confirm-actions", ui.Box {
-            w: .Fill,
-            h: .Hug,
-            gap: 10.0,
-            align: .Center,
-            justify: .End,
-        })
-        v.button_box("cancel", "Cancel", .Hug, .Fixed { pt: btn_h }, ghost_st, on_cancel_confirm())
-        v.button_box("confirm", props.confirm_action_label, .Hug, .Fixed { pt: btn_h }, danger_st, move on_confirm_action)
-        v.end(move g_da)
-        close_modal_shell(mut v, move g_scrim, move g_anchor, move g_dlg)
+        confirm_modal(
+            mut v,
+            "settings-confirm",
+            p,
+            "Are you sure?",
+            props.confirm_label,
+            props.confirm_action_label,
+            false,
+            props.viewport_w,
+            on_cancel_confirm,
+            move on_confirm_action,
+        )
     }
 
     v.end(move g_root)

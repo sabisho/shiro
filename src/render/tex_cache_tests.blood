@@ -95,13 +95,13 @@ test "TexPool replacing an existing key queues displaced image" {
 test "TexCache isolates thumbs from pages and rejects stale generations" {
     let cache = TexCache.with_caps(4u64, 1000u64, 2u64, 1000u64)
     let thumb_id = test_img(31u32)
-    cache.thumbs.put("s:1".clone(), thumb_id, 10u32, 10u32, 200u64)
+    cache.thumbs.put("s:1", thumb_id, 10u32, 10u32, 200u64)
 
     let gen1 = cache.generation
     assert cache.should_accept(gen1)
-    assert cache.put_page_if_current(gen1, "c:1:0".clone(), test_img(32u32), 10u32, 10u32, 300u64)
-    assert cache.put_page_if_current(gen1, "c:1:1".clone(), test_img(33u32), 10u32, 10u32, 300u64)
-    assert cache.put_page_if_current(gen1, "c:1:2".clone(), test_img(34u32), 10u32, 10u32, 300u64)
+    assert cache.put_page_if_current(gen1, "c:1:0", test_img(32u32), 10u32, 10u32, 300u64)
+    assert cache.put_page_if_current(gen1, "c:1:1", test_img(33u32), 10u32, 10u32, 300u64)
+    assert cache.put_page_if_current(gen1, "c:1:2", test_img(34u32), 10u32, 10u32, 300u64)
 
     // Page pool evicted oldest page, while thumb pool remained completely untouched.
     assert cache.pages.len() == 2u64
@@ -114,7 +114,7 @@ test "TexCache isolates thumbs from pages and rejects stale generations" {
     assert gen2 > gen1
     assert !cache.should_accept(gen1)
     let stale_id = test_img(35u32)
-    assert !cache.put_page_if_current(gen1, "c:1:3".clone(), stale_id, 10u32, 10u32, 300u64)
+    assert !cache.put_page_if_current(gen1, "c:1:3", stale_id, 10u32, 10u32, 300u64)
     assert !cache.pages.contains("c:1:3")
 
     let sh = ui.Window.headless(.Dark)

@@ -801,17 +801,7 @@ pub fn shell_frame<Msg>(
             let target = nav_dest_index(props.active).to_f32()
             let lead = v.spring("dock-lead", target, motion.LEAD)
             let trail = v.spring("dock-trail", target, motion.TRAIL)
-            let max_ix = (NAV_DEST_COUNT - 1u64).to_f32()
-            let raw_left = if lead < trail { lead } else { trail }
-            let raw_right = if lead > trail { lead } else { trail }
-            let left_f = if raw_left < 0.0 { 0.0 } else if raw_left > max_ix { max_ix } else { raw_left }
-            let right_f = if raw_right < left_f { left_f } else if raw_right > max_ix { max_ix } else { raw_right }
-
-            let plate_tracks: [ui.GridTrack] = [
-                ui.GridTrack.fr(left_f),
-                ui.GridTrack.fr(right_f - left_f + 1.0),
-                ui.GridTrack.fr(max_ix - right_f),
-            ]
+            let plate_tracks = sliding_plate_tracks(lead, trail, NAV_DEST_COUNT)
             let dock_tracks: [ui.GridTrack] = [
                 ui.GridTrack.fr(1.0),
                 ui.GridTrack.fr(1.0),
