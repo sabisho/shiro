@@ -251,28 +251,22 @@ pub fn library_view<Msg>(
 
     // Empty state when no manga folder has been configured yet
     if !props.has_folders {
-        let empty_title_fs = if is_phone { FONT_DISPLAY_MOBILE } else { FONT_PAGE_TITLE }
-        let empty_title_st = v.style(ui.Style {
-            text_align: .Some(.Center),
-            ..text_style(p, empty_title_fs, ui.FACE_BOLD, empty_title_fs * 1.35, p.ink_primary)
-        })
-        let empty_body_st = v.style(ui.Style {
-            text_align: .Some(.Center),
-            ..text_style(p, FONT_BODY, ui.FACE_REGULAR, FONT_BODY * 1.45, p.ink_secondary)
-        })
-        let g_empty = v.open_col("empty-state", ui.Box {
-            w: .Fill,
-            h: .Fixed { pt: ui.nonneg_f32(props.viewport_h * 0.56) },
-            pad: ui.Insets.xy(16.0, 0.0),
-            gap: 14.0,
-            align: .Center,
-            justify: .Center,
-        })
-        brand_mark(mut v, "empty-mark", p, 44.0)
-        v.text_box("empty-title", "Quiet shelf, ready for your books", .Fill, .Hug, empty_title_st)
-        v.text_box("empty-body", "Add a folder of CBZ, ZIP, or image chapters to start reading.", .Fill, .Hug, empty_body_st)
-        primary_cta(mut v, "add-folder-cta", "Add Manga Folder", p, move on_add_folder)
-        v.end(move g_empty)
+        empty_state(
+            mut v,
+            p,
+            EmptyStateSpec {
+                key: "empty-state",
+                title: "Quiet shelf, ready for your books",
+                body: "Add a folder of CBZ, ZIP, or image chapters to start reading.",
+                cta_key: "add-folder-cta",
+                cta_label: "Add Manga Folder",
+                min_h: ui.nonneg_f32(props.viewport_h * 0.56),
+                gap: 14.0,
+                show_brand_mark: true,
+                is_phone,
+            },
+            move on_add_folder,
+        )
         v.end(move g_scroll)
         v.end(move g_root)
         return
