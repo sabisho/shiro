@@ -347,20 +347,6 @@ pub fn detail_view<Msg>(
     v.label_styled("${props.volumes.len()}", vol_pct_st)
     v.end(move g_vh)
     v.rect("vol-top-rule", ui.Box { w: .Fill, h: .Fixed { pt: 1.0 }, style: rule_st })
-    let row_hover_st = v.style(ui.Style {
-        hover_bg: .Some(p.hairline),
-        pressed_bg: .Some(p.surface_active),
-        radius: RADIUS_CARD,
-        corners: .Squircle,
-    })
-    let row_selected_st = v.style(ui.Style {
-        bg: .Some(p.surface_active),
-        hover_bg: .Some(p.surface_active),
-        border: .Some(p.focus_ring),
-        border_w: 1.5,
-        radius: RADIUS_CARD,
-        corners: .Squircle,
-    })
     let vol_row_h: f32 = if is_phone { 56.0 } else { 52.0 }
 
     loop (i: u64 = 0u64) {
@@ -368,19 +354,24 @@ pub fn detail_view<Msg>(
         let vol = props.volumes[i]
         let pct = if vol.progress_pct > 100u64 { 100u64 } else { vol.progress_pct }
         let is_sel = props.show_selection && i == props.selected_idx
-        let g_item = v.open_col("vol-${vol.chapter_id}", ui.Box { w: .Fill, h: .Hug, gap: 0.0 })
-        let g_row = v.open_row("content", ui.Box {
-            w: .Fill,
-            min_h: vol_row_h,
-            pad: ui.Insets.xy(8.0, 10.0),
-            gap: 12.0,
-            style: if is_sel { row_selected_st } else { row_hover_st },
-            align: .Center,
-            justify: .SpaceBetween,
-        })
-        v.describe(if is_sel { ui.SELECTABLE | ui.SELECTED } else { ui.SELECTABLE }, "")
-        v.describe_click_label("${vol.label} ($pct%)")
-        v.on_click(on_open_chapter(vol.chapter_id))
+        let (g_item, g_row) = open_hairline_row(
+            mut v,
+            p,
+            HairlineRowSpec {
+                key: "vol-${vol.chapter_id}",
+                row_key: "content",
+                width: .Fill,
+                min_h: vol_row_h,
+                pad_x: 8.0,
+                pad_y: 10.0,
+                gap: 12.0,
+                selected: is_sel,
+                selectable: true,
+                focus_ring_selected: true,
+            },
+            "${vol.label} ($pct%)",
+            on_open_chapter(vol.chapter_id),
+        )
         let g_left = v.open_row("left", ui.Box { w: .Fill, h: .Hug, gap: 12.0, align: .Center })
         if !vol.completed {
             if vol.progress_pct > 0u64 {
@@ -412,11 +403,7 @@ pub fn detail_view<Msg>(
             v.label_styled("$pct%", vol_pct_st)
         }
         v.end(move g_right)
-        v.end(move g_row)
-        if i + 1u64 < props.volumes.len() {
-            v.rect("rule", ui.Box { w: .Fill, h: .Fixed { pt: 1.0 }, style: rule_st })
-        }
-        v.end(move g_item)
+        close_hairline_row(mut v, p, move g_item, move g_row, i + 1u64 < props.volumes.len())
         continue(i + 1u64)
     }
     v.end(move g_vs)

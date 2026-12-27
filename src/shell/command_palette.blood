@@ -126,12 +126,6 @@ pub fn switcher_modal_ranked<Msg>(
     let meta_st = v.style(tabular_text_style(p, FONT_META, ui.FACE_MEDIUM, FONT_META * 1.25, p.ink_muted))
     let kind_st = v.style(text_style(p, FONT_META, ui.FACE_MEDIUM, FONT_META * 1.25, p.accent_highlight))
     let empty_st = v.style(text_style(p, FONT_BODY, ui.FACE_REGULAR, FONT_BODY * 1.4, p.ink_muted))
-    let active_row_st = v.style(active_pill_style(p))
-    let idle_row_st = v.style(ui.Style {
-        hover_bg: .Some(p.hairline),
-        radius: RADIUS_CARD,
-        corners: .Squircle,
-    })
     let ghost_st = v.style(ghost_btn_style(p))
     let rule_st = v.style(hairline_divider_style(p))
     let top_pad: f32 = if is_phone { 48.0 } else { 96.0 }
@@ -205,20 +199,25 @@ pub fn switcher_modal_ranked<Msg>(
             let res = results[i]
             let item = items[res.item_index]
             let is_sel = i == clamped_sel
-            let row_st = if is_sel { active_row_st } else { idle_row_st }
             let id = item.id
-            let g_item = v.open_col("res-$i", ui.Box { w: .Fixed { pt: inner_w }, h: .Hug, gap: 0.0 })
-            let g_row = v.open_row("content", ui.Box {
-                w: .Fixed { pt: inner_w },
-                h: .Fixed { pt: row_h },
-                gap: 10.0,
-                pad: ui.Insets.xy(10.0, 0.0),
-                style: row_st,
-                align: .Center,
-                justify: .SpaceBetween,
-            })
-            v.describe(if is_sel { ui.SELECTABLE | ui.SELECTED } else { ui.SELECTABLE }, "")
-            v.on_click(on_select_id(id))
+            let (g_item, g_row) = open_hairline_row(
+                mut v,
+                p,
+                HairlineRowSpec {
+                    key: "res-$i",
+                    row_key: "content",
+                    width: .Fixed { pt: inner_w },
+                    min_h: row_h,
+                    pad_x: 10.0,
+                    pad_y: 0.0,
+                    gap: 10.0,
+                    selected: is_sel,
+                    selectable: true,
+                    focus_ring_selected: false,
+                },
+                "",
+                on_select_id(id),
+            )
             let g_left = v.open_row("left", ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center })
             v.text("title", item.title, title_st)
             v.end(move g_left)
@@ -230,11 +229,7 @@ pub fn switcher_modal_ranked<Msg>(
                 v.label_styled(item.meta_label, meta_st)
             }
             v.end(move g_right)
-            v.end(move g_row)
-            if i + 1u64 < result_count {
-                v.rect("rule", ui.Box { w: .Fill, h: .Fixed { pt: 1.0 }, style: rule_st })
-            }
-            v.end(move g_item)
+            close_hairline_row(mut v, p, move g_item, move g_row, i + 1u64 < result_count)
             continue(i + 1u64)
         }
         v.end(move g_res)
