@@ -8,33 +8,40 @@ Read [PRODUCT.md](PRODUCT.md), [DESIGN.md](DESIGN.md), and [ARCHITECTURE.md](ARC
 - Commit `PRODUCT.md`, `DESIGN.md`, `ARCHITECTURE.md`, `AGENTS.md`, `UPSTREAM_TODOS.md`, `.impeccable/config.json`, `.impeccable/design.json`, `.impeccable/surfaces/`, and `package.lock`.
 
 ## Golden Rules (Non-Negotiable)
-1. **Official Blood APIs only — zero custom UI math or reimplementations.**
-   - Use Blood's official `pkg/ui`, `ui.kit`, `ui.motion`, `pkg/motion`, `pkg/toml`, `pkg/bsqlite`, `pkg/kmeans`, and `pkg/color`.
-   - Use `ui.Box { align, justify }`, `ui.TextAlign.Center`, `v.grid(...)`, and `ui.kit.*` widgets — never write custom positioning math, custom decoders, custom color pickers, or custom animation easing/spring formulas.
-2. **One unified smoked-glass material (`DESIGN.md` → Colors → Unified Glass Token Matrix).**
+1. **Official Blood APIs only — never patch vendored packages or add workarounds.**
+   - Use Blood's official `pkg/ui`, `ui.kit` (headless FSMs & geometry paired with `ThemePalette` components), `ui.motion`, `pkg/motion`, `pkg/toml`, `pkg/bsqlite`, `pkg/kmeans`, `pkg/color`, `pkg/cache`, and `pkg/walk` wherever they provide what we need. Confirm APIs in the pinned `pkg/` source before using them — never guess.
+   - **Never patch `pkg/ui`, any vendored package, or rendered output.** Do not build hand-made replacements, patched internals, or bolted-on hacks.
+   - **If the framework lacks something:** record it in [UPSTREAM_TODOS.md](UPSTREAM_TODOS.md) with the upstream issue number, stop and report options (official OS API, established library, or dropping the feature), and wait for approval. Do not add new workarounds.
+   - **Current approved exceptions:** `src/platform/linux_portal.blood` (temporary Linux picker until `anomalyco/blood#171` ships), `src/components/icons.blood` (vector icons since Linux `v.system_symbol` falls back to Unicode glyphs), and `ThemePalette` styling around `ui.kit` headless FSMs (since `ui.tokens.Theme` is strictly `.Dark | .Light`). OS drag-and-drop waits for upstream `anomalyco/blood#166`.
+   - Use `ui.Box { align, justify }`, `ui.TextAlign.Center`, `v.grid(...)`, and `ui.kit.*` widgets/FSMs — never write custom positioning math, custom decoders, custom color pickers, or custom animation easing/spring formulas.
+2. **Modular single-source structure — keep logic separate from UI.**
+   - Organize `src/` into `theme/` (all colors, fonts, sizes, spacing, radius, blur, and motion tokens), `components/` (one file per shared component, using official `ui.kit` FSMs/APIs), `shell/` (sidebar, drawer, dock, search bar, pill bar, page frame, navigation, and command palette), `screens/` (screen content only — **must not set their own style values**), `logic/` (pure domain, state, I/O, workers, reader math, store, and GPU cache separated from UI), and `platform/` (OS picker adapter).
+   - Share UI and logic that serve the same purpose using a few clear options for differences. Do not force unrelated things into one component or add unused abstractions. Remove dead, duplicated, and superseded code promptly.
+3. **One unified smoked-glass material (`DESIGN.md` → Colors → Unified Glass Token Matrix).**
    - Every floating glass surface (sidebar rail, search capsule, circle buttons, Settings pill bar, active Settings card, mobile bottom dock, drawer, Reader HUD, modals, toasts) uses the **exact same** `frost: 0.84`, `ui.Glass.Surface`/`.Pill`, `ui.GlassRim`, tint fill, and rim.
    - **Overlay rules:** always pass **`blocks_input: false`** on non-modal `overlay: true` surfaces (defaults to `true`!). Keep **simultaneous frosted overlays `<= 8`** (`MAX_FROSTED = 8` in `mac/metal_mac.m`). Ensure AA contrast even without backdrop blur (Windows/Linux render tinted rim-lit glass). `ui.Gradient` is strictly horizontal/vertical (`vertical: bool`), not diagonal.
    - **Floating-only glass:** never nest glass inside glass. `Collections & Folders` lists and `Series Detail` volume rows stay flat `1pt` hairline rules.
-3. **Tokenized theming — zero hardcoded hex literals in views.**
-   - Once Phase 0 creates `src/theme/theme.blood`, **every** color, rim, scrim, focus ring, switch track, danger state, radius, spacing, and motion token must come from `ThemePalette` / design tokens. Note `ui.tokens.Theme` is strictly `.Dark | .Light` — pair `ui.kit` headless FSMs (`AccordionState`, `PopoverState`, `ToastQueue`, `SwitchPose`, `SwitchTrack`, `Odometer`) with `ThemePalette`-styled `ui.View` primitives (or `ThemeScopeStack`) for custom presets.
-   - Built-in presets: **Blood** *(default)*, **Gruvbox**, **Tokyo Night**, **Pink Bliss** *(light)*. Custom themes live strictly in `~/.config/shiro/themes/*.toml` (picked via `ui.kit.select`). Never build an in-app color picker.
-4. **3-tier adaptive layout with one canonical `640pt` Phone/Tablet seam.**
+4. **Tokenized theming — zero hardcoded hex literals in views.**
+   - Every color, rim, scrim, focus ring, switch track, danger state, radius, spacing, and motion token must come from `ThemePalette` / `src/theme/` tokens. Note `ui.tokens.Theme` is strictly `.Dark | .Light` — pair `ui.kit` headless FSMs (`AccordionState`, `PopoverState`, `MenuState`, `ToastQueue`, `REGULAR_SWITCH`/`SwitchPose`/`SwitchTrack`, `slider_*`) with `ThemePalette`-styled components.
+   - Built-in presets: **Blood** *(default)*, **Gruvbox**, **Tokyo Night**, **Pink Bliss** *(light)*. Custom themes live strictly in `~/.config/shiro/themes/*.toml`. Never build an in-app color picker.
+5. **3-tier adaptive layout with one canonical `640pt` Phone/Tablet seam.**
    - **`>= 1180pt` (Desktop):** collapsible inset floating glass rail (`256pt` / `[` shortcut), full-width search bar.
    - **`640–1179pt` (Tablet / Split):** inset slide-over glass drawer; Reader Spread toggle remains **visible** (defaults Single `< 900pt`, Spread `>= 900pt`).
    - **`< 640pt` (Phone / Narrow):** floating bottom dock (`Library · Continue · Browse · Settings`); Reader **forces Single Page and hides the Spread toggle**; touch targets `>= 44×44pt`.
    - Settings uses a **persistent full-width `.glass-pill` tab bar** (`Appearance · Reader · Library · Shortcuts` — no `All` tab) above one full-width active section card; future tabs share width equally.
-5. **Native Blood motion only (`ui.motion.*` presets).**
+6. **Native Blood motion only (`ui.motion.*` presets).**
    - Use only Blood's named tokens (`INSTANT`, `LEAD`, `TRAIL`, `SWIFT`, `SNAP`, `POP`, `GLIDE`, `MORPH`, `SETTLE`, `REFLOW`) — no custom `Spring { duration, bounce }` numbers.
    - Animations run with `scene.prefer(.Full)` (no Motion picker in Settings; see `DESIGN.md`). Never combine `View.spring` with `Style.animate` / `Style.transition` on the same node. Never apply `enter_dy` or container `fade_enter` to text-bearing views, cards, modals, or menus (prevents sub-pixel vertical jitter and alpha-fade glyph blur). Never animate `frost` blur strength or idle 1,000+ cover tiles.
-6. **Strict product scope & copy hygiene.**
+7. **Strict product scope & copy hygiene.**
    - **Offline-first, zero network, zero telemetry.**
    - **Media scope:** CBZ/ZIP archives and image folders only. In v1, **PNG, JPEG, and WebP** decode natively; **AVIF and JPEG-XL (`.jxl`)** are recognized and reported as unsupported until `pkg/image` adds codecs. Do not add unsupported formats or custom decoders.
+   - **Native pickers & command palette:** Use system native file/folder pickers on every platform (no in-app file browser). Keep the `Ctrl+K` / `⌘K` Command Palette.
    - **Zero jargon:** never put package names (`pkg/*`), `SQLite`, raw paths, or spec notes in primary UI copy.
    - **Long-title & CJK rules:** 2-line clamp on grid/continue/volume titles (`overflow-wrap: anywhere`), unabridged fluid hero title on Series Detail, and **split truncation** on the Reader title pill (`series_name` ellipses first; `· Vol. X` never truncates).
    - **RTL Reader:** when reading RTL, mirror scrubber and chevrons (`dir="rtl"`, `‹` = Next, `›` = Prev).
-   - **Destructive actions:** always gate irreversible actions (Reset Progress, Remove folder, Mark All Read) behind a confirmation `ui.kit.dialog`.
+   - **Destructive actions:** always gate irreversible actions (Reset Progress, Remove folder, Mark All Read) behind a confirmation dialog.
    - **Dynamic single-source counts & shortcuts:** never duplicate static counts or shortcut lists across views.
-7. **Optimal from day one — write the fastest, cleanest code on the first pass.**
+8. **Optimal from day one — write the fastest, cleanest code on the first pass.**
    - **Zero-alloc warm paths:** mark frame/hot-path helpers `@budget(max_heap_allocs: 0)` where feasible; reuse buffers with `.clear()`, pre-size with `Vec.with_capacity`, and scope scratch work inside `provide { std.mem.Arena }`.
    - **Ownership discipline:** borrow (`view`) by default; use `move` / `std.mem.take` instead of `.clone()` in hot loops or render passes.
    - **Never block the UI thread:** run filesystem walks, archive decompression, image decoding, SQLite writes, and `pkg/kmeans` extraction on worker tasks (`std.tasks.PoolTasks` + bounded `Channel` + `Waker`).

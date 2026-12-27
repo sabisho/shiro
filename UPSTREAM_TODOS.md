@@ -4,26 +4,26 @@ This file tracks temporary workarounds where Blood `0.0.25`'s vendored `pkg/ui` 
 
 ---
 
-## UT-1: Native Linux / Mobile Folder Picker (`ui.desktop.open_files`)
+## UT-1: Native Linux / Mobile File & Folder Picker (`ui.desktop.open_files`) — `anomalyco/blood#171`
 
 - **Why it exists today:**
   - `pkg/ui/desktop/mac/desktop_mac.m` implements real native `NSOpenPanel` (Finder) on macOS.
-  - `pkg/ui/desktop/win/desktop_win.c` implements real native `IFileOpenDialog` (Explorer) on Windows.
+  - `pkg/ui/desktop/win/desktop_win.c` implements real native `IFileOpenDialog` (Explorer) on Windows (single-type only: cannot mix files + dirs in one dialog).
   - `pkg/ui/desktop/desktop_stub.c` unconditionally returns `BLOOD_DESKTOP_ERR_UNSUPPORTED` on Linux (no XDG `org.freedesktop.portal.FileChooser` backend in Blood `0.0.25`).
   - `pkg/ui/desktop/system.blood` only targets `macos`, `linux`, and `windows` (no Android `ACTION_OPEN_DOCUMENT_TREE` or iOS `UIDocumentPickerViewController` yet).
 - **Temporary code to remove when upstream ships:**
   - `src/platform/linux_portal.blood`
   - `src/platform/linux_portal_tests.blood`
-  - `WorkerJob.PickFolder` / `WorkerResult.FolderPicked` / `dispatch_pick_folder_job` in `src/app/workers.blood` and `src/app/loop.blood` (Linux-only fallback arm when `ui.desktop.open_files` returns `Error.Unsupported`).
+  - Linux-only fallback arm when `ui.desktop.open_files` returns `Error.Unsupported`.
 - **Replacement trigger:**
-  - Upstream `pkg/ui/desktop` replaces `desktop_stub.c` with a native Linux `org.freedesktop.portal.FileChooser` implementation (and adds Android/iOS targets).
-- **Fallback in `shiro` today:**
-  - On Linux, if `ui.desktop.open_files` returns `.Unsupported` **and** `pick_folder_linux_portal` fails/is unavailable (e.g. Niri/wlroots without `xdg-desktop-portal-gtk`, `zenity`, or `kdialog`), `shiro` automatically opens the built-in in-app smoked-glass folder browser (`src/components/folder_picker.blood`) so adding folders always works.
+  - Upstream `anomalyco/blood#171` replaces `desktop_stub.c` with a native Linux `org.freedesktop.portal.FileChooser` implementation (and adds Android/iOS targets).
+- **Policy:**
+  - Never fall back to an in-app file browser (`folder_picker.blood` is removed). If no native picker portal is available on Linux, show a clear non-blocking toast error.
 - **How to migrate:**
   1. Bump Blood / `pkg/ui` in `flake.nix` and `pkg/ui/`.
   2. Delete `src/platform/linux_portal.blood` and `src/platform/linux_portal_tests.blood`.
-  3. Call `ui.desktop.open_files(...)` directly for all platforms in `src/app/loop.blood` and remove `WorkerJob.PickFolder` / `WorkerResult.FolderPicked`.
-  4. Re-verify `Add Manga Folder` on Linux (portal), macOS (Finder), Windows (Explorer), Android, and iOS.
+  3. Call `ui.desktop.open_files(...)` directly for all platforms and remove the Linux portal worker job.
+  4. Re-verify adding files and folders on Linux (portal), macOS (Finder), Windows (Explorer), Android, and iOS.
 
 ---
 
@@ -71,3 +71,28 @@ This file tracks temporary workarounds where Blood `0.0.25`'s vendored `pkg/ui` 
   - Dedicated Page Worker lane caches the open `OpenCbz` + `DecodeScratch` across page turns (reads a chapter from disk once instead of once per page) and opens archives asynchronously off the UI thread.
 - **Replacement trigger:**
   - Upstream `pkg/zip` adds a file-backed / `pread` streaming central-directory reader so scanning, cover extraction, and opening large CBZs never allocate the full archive in memory.
+
+---
+
+## UT-5: OS File & Folder Drag-and-Drop (`CAP_FILE_DROP`) — `anomalyco/blood#166`
+
+- **Why it exists today:**
+  - `pkg/ui/window/caps.blood:23` reserves `CAP_FILE_DROP` (bit 17) as `CapState.Reserved` — no host backend implements file-drop event delivery yet.
+  - On Wayland, `pkg/ui/linux/wayland_linux.c:253-276` passes `NULL` to `wl_data_offer_accept`, and `wl_clip_dd_motion` / `wl_clip_dd_drop` are empty no-ops.
+  - `pkg/ui/ui_host_abi.h` defines no `UI_EV_DROP` event kind.
+- **Current status in `shiro`:**
+  - Waiting on upstream `anomalyco/blood#166`. No implementation or vendored patch.
+- **Replacement trigger:**
+  - Upstream `anomalyco/blood#166` promotes `CAP_FILE_DROP` to `Active` and ships Wayland/X11/macOS/Windows drop events.
+- **How to migrate:**
+  1. Bump Blood / `pkg/ui`.
+  2. Wire the official file-drop event into `AppMsg` to ingest dropped CBZ/ZIP files and folders cleanly.
+
+---
+
+## UT-6: Multi-Palette Theming for `ui.kit`, Vector Icons on Linux, Element-Anchored Popovers, & Text Ellipsis
+
+- **`ui.kit` theming:** Every `ui.kit.*` renderer accepts only binary `ui.tokens.Theme` (`.Dark | .Light`) and hardcodes `ui.Theme.dark()`/`light()` (`pkg/ui/kit/surface.blood:4-28`). `shiro` uses `ui.kit` headless FSMs/geometry paired with `ThemePalette` components until `ui.kit` accepts custom `ui.Theme` tokens.
+- **Linux vector icons:** `pkg/ui/ui_icons.h` maps `v.system_symbol` names to crude Unicode glyphs on Linux (`folder` → `□`, `magnifyingglass` → `?`, `clock` → `o`, `slider.horizontal.3` → `≡`). `shiro` keeps `src/components/icons.blood` until `pkg/ui` ships a Linux vector icon set.
+- **Element-anchored popovers:** `ui.kit.popover` / `menu_with` only align to viewport edges (`Top/Bottom/Left/Right` + `Start/Center/End`), not a trigger node's measured rect.
+- **2-line ellipsis:** `View.text_box` clips by box height without ellipsis.
