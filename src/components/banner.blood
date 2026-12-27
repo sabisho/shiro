@@ -1,0 +1,67 @@
+namespace shiro
+
+// Dismissible inline warning banner shared by Library scan notices and Settings theme warnings.
+
+/// Options for `warning_banner`.
+pub struct WarningBannerSpec {
+    pub key: str
+    pub msg_prefix: str
+    pub dismiss_key: str
+    pub dismiss_label: str
+    pub pad_x: f32
+    pub pad_y: f32
+    pub is_phone: bool
+}
+
+/// Renders a flat warning banner listing `messages` with a trailing dismiss icon button.
+/// Omits all nodes when `messages` is empty.
+pub fn warning_banner<Msg>(
+    mut v: ui.View<Msg>,
+    p: ThemePalette,
+    spec: WarningBannerSpec,
+    messages: [str],
+    move on_dismiss: Msg,
+) {
+    if messages.is_empty() {
+        return
+    }
+    let warn_st = v.style(ui.Style {
+        bg: .Some(ui.Color.scale_alpha(p.status_warning, 0.12)),
+        border: .Some(ui.Color.scale_alpha(p.status_warning, 0.40)),
+        border_w: 1.0,
+        radius: RADIUS_CARD,
+        corners: .Squircle,
+        pad: ui.Insets.xy(spec.pad_x, spec.pad_y),
+    })
+    let warn_txt_st = v.style(text_style(p, FONT_META, ui.FACE_MEDIUM, FONT_META * 1.35, p.status_warning))
+    let ghost_st = v.style(ghost_btn_style(p))
+    let dismiss_sz: f32 = if spec.is_phone { TOUCH_MIN } else { 28.0 }
+
+    let g_w = v.open_row(spec.key, ui.Box {
+        w: .Fill,
+        h: .Hug,
+        style: warn_st,
+        gap: 10.0,
+        align: .Center,
+        justify: .SpaceBetween,
+    })
+    let g_wtxt = v.open_col("warn-msgs", ui.Box { w: .Fill, h: .Hug, gap: 4.0, align: .Start })
+    loop (i: u64 = 0u64) {
+        if i >= messages.len() { break }
+        v.text("${spec.msg_prefix}-$i", messages[i], warn_txt_st)
+        continue(i + 1u64)
+    }
+    v.end(move g_wtxt)
+    let g_wd = v.open_row(spec.dismiss_key, ui.Box {
+        w: .Fixed { pt: dismiss_sz },
+        h: .Fixed { pt: dismiss_sz },
+        style: ghost_st,
+        align: .Center,
+        justify: .Center,
+    })
+    v.describe_click_label(spec.dismiss_label)
+    v.on_click(move on_dismiss)
+    icon_close(mut v, "ico", 14.0, p.status_warning)
+    v.end(move g_wd)
+    v.end(move g_w)
+}

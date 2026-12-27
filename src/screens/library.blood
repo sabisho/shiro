@@ -210,15 +210,6 @@ pub fn library_view<Msg>(
     let count_st = v.style(tabular_text_style(p, FONT_META, ui.FACE_MEDIUM, FONT_META * 1.25, p.ink_muted))
     let body_st = v.style(text_style(p, FONT_BODY, ui.FACE_REGULAR, FONT_BODY * 1.45, p.ink_secondary))
     let ghost_st = v.style(ghost_btn_style(p))
-    let warn_st = v.style(ui.Style {
-        bg: .Some(ui.Color.scale_alpha(p.status_warning, 0.12)),
-        border: .Some(ui.Color.scale_alpha(p.status_warning, 0.40)),
-        border_w: 1.0,
-        radius: RADIUS_CARD,
-        corners: .Squircle,
-        pad: ui.Insets.xy(14.0, 10.0),
-    })
-    let warn_txt_st = v.style(text_style(p, FONT_META, ui.FACE_MEDIUM, FONT_META * 1.35, p.status_warning))
     let scroll_st = v.style(ui.Style {
         overscroll: .Stretch,
     })
@@ -240,34 +231,21 @@ pub fn library_view<Msg>(
     // Non-blocking inline warnings (scan / codec notices) with dismiss control
     if !warnings.is_empty() {
         let g_warns = v.open_col("warnings", ui.Box { w: .Fill, h: .Hug, gap: 8.0 })
-        let dismiss_sz: f32 = if is_phone { TOUCH_MIN } else { 28.0 }
-        let g_w = v.open_row("warn-bar", ui.Box {
-            w: .Fill,
-            h: .Hug,
-            style: warn_st,
-            gap: 10.0,
-            align: .Center,
-            justify: .SpaceBetween,
-        })
-        let g_wtxt = v.open_col("warn-msgs", ui.Box { w: .Fill, h: .Hug, gap: 4.0, align: .Start })
-        loop (i: u64 = 0u64) {
-            if i >= warnings.len() { break }
-            v.text("msg-$i", warnings[i], warn_txt_st)
-            continue(i + 1u64)
-        }
-        v.end(move g_wtxt)
-        let g_wd = v.open_row("dismiss-warns", ui.Box {
-            w: .Fixed { pt: dismiss_sz },
-            h: .Fixed { pt: dismiss_sz },
-            style: ghost_st,
-            align: .Center,
-            justify: .Center,
-        })
-        v.describe_click_label("Dismiss warnings")
-        v.on_click(move on_dismiss_warnings)
-        icon_close(mut v, "ico", 14.0, p.status_warning)
-        v.end(move g_wd)
-        v.end(move g_w)
+        warning_banner(
+            mut v,
+            p,
+            WarningBannerSpec {
+                key: "warn-bar",
+                msg_prefix: "msg",
+                dismiss_key: "dismiss-warns",
+                dismiss_label: "Dismiss warnings",
+                pad_x: 14.0,
+                pad_y: 10.0,
+                is_phone,
+            },
+            warnings,
+            move on_dismiss_warnings,
+        )
         v.end(move g_warns)
     }
 

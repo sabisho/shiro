@@ -347,15 +347,6 @@ pub fn settings_view<Msg>(
     let body_st = v.style(text_style(p, FONT_BODY, ui.FACE_REGULAR, FONT_BODY * 1.4, p.ink_secondary))
     let row_title_st = v.style(text_style(p, FONT_BODY, ui.FACE_SEMIBOLD, FONT_BODY * 1.3, p.ink_primary))
     let meta_st = v.style(tabular_text_style(p, FONT_META, ui.FACE_MEDIUM, FONT_META * 1.3, p.ink_muted))
-    let warn_box_st = v.style(ui.Style {
-        bg: .Some(ui.Color.scale_alpha(p.status_warning, 0.12)),
-        border: .Some(ui.Color.scale_alpha(p.status_warning, 0.40)),
-        border_w: 1.0,
-        radius: RADIUS_CARD,
-        corners: .Squircle,
-        pad: ui.Insets.xy(12.0, 8.0),
-    })
-    let warn_txt_st = v.style(text_style(p, FONT_META, ui.FACE_MEDIUM, FONT_META * 1.35, p.status_warning))
     // Keep the outer `.glass-slab` rock-solid (no unmount/remount fade or enter_dy)
     // so tab switches have zero card flash and zero vertical text jitter.
     let slab_st = v.style(surface_slab(p, RADIUS_SLAB))
@@ -464,36 +455,21 @@ pub fn settings_view<Msg>(
     match props.active_tab {
         .Appearance => {
             v.label_styled("Appearance", section_st)
-            if !theme_warnings.is_empty() {
-                let dismiss_sz: f32 = if is_phone { TOUCH_MIN } else { 28.0 }
-                let g_warn = v.open_row("theme-warns", ui.Box {
-                    w: .Fill,
-                    h: .Hug,
-                    style: warn_box_st,
-                    gap: 10.0,
-                    align: .Center,
-                    justify: .SpaceBetween,
-                })
-                let g_wt = v.open_col("warn-msgs", ui.Box { w: .Fill, h: .Hug, gap: 4.0, align: .Start })
-                loop (wi: u64 = 0u64) {
-                    if wi >= theme_warnings.len() { break }
-                    v.text("warn-txt-$wi", theme_warnings[wi], warn_txt_st)
-                    continue(wi + 1u64)
-                }
-                v.end(move g_wt)
-                let g_wd = v.open_row("dismiss-theme-warns", ui.Box {
-                    w: .Fixed { pt: dismiss_sz },
-                    h: .Fixed { pt: dismiss_sz },
-                    style: ghost_st,
-                    align: .Center,
-                    justify: .Center,
-                })
-                v.describe_click_label("Dismiss theme warnings")
-                v.on_click(move on_dismiss_theme_warnings)
-                icon_close(mut v, "ico", 14.0, p.status_warning)
-                v.end(move g_wd)
-                v.end(move g_warn)
-            }
+            warning_banner(
+                mut v,
+                p,
+                WarningBannerSpec {
+                    key: "theme-warns",
+                    msg_prefix: "warn-txt",
+                    dismiss_key: "dismiss-theme-warns",
+                    dismiss_label: "Dismiss theme warnings",
+                    pad_x: 12.0,
+                    pad_y: 8.0,
+                    is_phone,
+                },
+                theme_warnings,
+                move on_dismiss_theme_warnings,
+            )
 
             // Theme row: 4 swatch dots + cohesive `themed_select` dropdown + Reload
             let g_tr = if is_phone {
