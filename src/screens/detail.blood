@@ -280,25 +280,7 @@ pub fn detail_view<Msg>(
         let g_acts = v.open_row("hero-actions", ui.Box { w: .Hug, h: .Hug, gap: 10.0, align: .Center, justify: .Center })
         let cta_st = v.style(primary_cta_style(p))
         v.button_box("continue-cta", "Continue", .Hug, .Fixed { pt: TOUCH_MIN }, cta_st, move on_continue)
-        let more_circle_st = v.style(ui.Style {
-            bg: .Some(p.hairline),
-            hover_bg: .Some(p.surface_active),
-            border: .Some(p.glass_rim),
-            hover_border: .Some(p.active_rim),
-            border_w: 1.0,
-            radius: RADIUS_PILL,
-            corners: .Circle,
-            pad: ui.Insets.all(0.0),
-        })
-        let g_more = v.open_row("more-btn", ui.Box {
-            w: .Fixed { pt: TOUCH_MIN },
-            h: .Fixed { pt: TOUCH_MIN },
-            style: more_circle_st,
-            align: .Center,
-            justify: .Center,
-        })
-        v.describe_click_label("More actions")
-        v.on_click(on_toggle_menu())
+        let g_more = open_circle_ghost_btn(mut v, "more-btn", p, TOUCH_MIN, "More actions", on_toggle_menu)
         icon_more(mut v, "more-ico", 18.0, p.ink_primary)
         v.end(move g_more)
         v.end(move g_acts)
@@ -347,26 +329,8 @@ pub fn detail_view<Msg>(
         }
         let g_acts = v.open_row("hero-actions", ui.Box { w: .Hug, h: .Hug, gap: 10.0, align: .Center })
         let cta_st = v.style(primary_cta_style(p))
-        let icon_ghost_st = v.style(ui.Style {
-            bg: .Some(p.hairline),
-            hover_bg: .Some(p.surface_active),
-            border: .Some(p.glass_rim),
-            hover_border: .Some(p.active_rim),
-            border_w: 1.0,
-            radius: RADIUS_PILL,
-            corners: .Circle,
-            pad: ui.Insets.all(0.0),
-        })
         v.button_box("continue-cta", "Continue", .Hug, .Fixed { pt: btn_h }, cta_st, move on_continue)
-        let g_more = v.open_row("more-btn", ui.Box {
-            w: .Fixed { pt: btn_h },
-            h: .Fixed { pt: btn_h },
-            style: icon_ghost_st,
-            align: .Center,
-            justify: .Center,
-        })
-        v.describe_click_label("More actions")
-        v.on_click(on_toggle_menu())
+        let g_more = open_circle_ghost_btn(mut v, "more-btn", p, btn_h, "More actions", on_toggle_menu)
         icon_more(mut v, "more-ico", 18.0, p.ink_primary)
         v.end(move g_more)
         v.end(move g_acts)

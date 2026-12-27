@@ -1,0 +1,63 @@
+namespace shiro
+
+// Shared circular icon button components (kept separate from text buttons in `button.blood`).
+
+/// Opens a circular floating unified-glass icon button (`overlay: true, blocks_input: false`).
+/// Pair with `v.end(move g)`.
+pub fn open_glass_circle<Msg>(
+    mut v: ui.View<Msg>,
+    key: str,
+    p: ThemePalette,
+    size_pt: f32,
+    a11y_label: str,
+    extra_style: ui.Style,
+    move on_press: Msg,
+) -> ui.Group {
+    let st = v.style(ui.Style {
+        hover_border: .Some(p.active_rim),
+        pressed_bg: .Some(p.surface_active),
+        ..extra_style
+    })
+    let g = v.open_row(key, ui.Box {
+        w: .Fixed { pt: size_pt },
+        h: .Fixed { pt: size_pt },
+        style: st,
+        align: .Center,
+        justify: .Center,
+    })
+    v.describe_click_label(a11y_label)
+    v.on_click(move on_press)
+    g
+}
+
+/// Opens a flat bordered circular icon button (used for Series Detail overflow trigger).
+/// Pair with `v.end(move g)`.
+pub fn open_circle_ghost_btn<Msg>(
+    mut v: ui.View<Msg>,
+    key: str,
+    p: ThemePalette,
+    size_pt: f32,
+    a11y_label: str,
+    on_press: || -> Msg from {},
+) -> ui.Group {
+    let st = v.style(ui.Style {
+        bg: .Some(p.hairline),
+        hover_bg: .Some(p.surface_active),
+        border: .Some(p.glass_rim),
+        hover_border: .Some(p.active_rim),
+        border_w: 1.0,
+        radius: RADIUS_PILL,
+        corners: .Circle,
+        pad: ui.Insets.all(0.0),
+    })
+    let g = v.open_row(key, ui.Box {
+        w: .Fixed { pt: size_pt },
+        h: .Fixed { pt: size_pt },
+        style: st,
+        align: .Center,
+        justify: .Center,
+    })
+    v.describe_click_label(a11y_label)
+    v.on_click(on_press())
+    g
+}

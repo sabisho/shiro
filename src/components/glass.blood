@@ -117,34 +117,6 @@ pub fn brand_mark<Msg>(
     }
 }
 
-/// Opens a circular floating unified-glass icon button (`overlay: true, blocks_input: false`).
-/// Pair with `v.end(move g)` — avoids capturing colors across a closure boundary.
-pub fn open_glass_circle<Msg>(
-    mut v: ui.View<Msg>,
-    key: str,
-    p: ThemePalette,
-    size_pt: f32,
-    a11y_label: str,
-    extra_style: ui.Style,
-    move on_press: Msg,
-) -> ui.Group {
-    let st = v.style(ui.Style {
-        hover_border: .Some(p.active_rim),
-        pressed_bg: .Some(p.surface_active),
-        ..extra_style
-    })
-    let g = v.open_row(key, ui.Box {
-        w: .Fixed { pt: size_pt },
-        h: .Fixed { pt: size_pt },
-        style: st,
-        align: .Center,
-        justify: .Center,
-    })
-    v.describe_click_label(a11y_label)
-    v.on_click(move on_press)
-    g
-}
-
 /// Non-modal floating unified-glass toast pill (`overlay: true, blocks_input: false`).
 /// Anchored at the top (top-center on Phone, top-right on Tablet/Desktop) so it never
 /// obscures the Phone Bottom Dock or Reader scrubber. Click anywhere on the pill to dismiss.
