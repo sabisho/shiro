@@ -284,6 +284,11 @@ pub fn LibraryDb.open(path: str) -> LibraryDb needs { std.sys.Fs } fails { bsqli
         .Ok(_) | .Err(.Unsupported) => (),
         .Err(e) => { db.close(); fail e }
     }
+    // Wait up to 5 s on concurrent WAL writers (e.g. background scan vs UI progress flush).
+    match (try db.exec("PRAGMA busy_timeout = 5000")) {
+        .Ok(_) | .Err(.Unsupported) => (),
+        .Err(e) => { db.close(); fail e }
+    }
     // Skip all DDL statements on warm launches when `settings` already exists and records schema version.
     let need_schema = match (try db.query("SELECT value FROM settings WHERE key = '_schema_version'")) {
         .Ok(uv_rows) => match uv_rows.cell(0u64, 0u64) {
