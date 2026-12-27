@@ -638,6 +638,15 @@ pub fn LibraryDb.reset_series_progress(mut ldb: LibraryDb, series_id: i64) needs
     ldb.recompute_series_counts(series_id)?
 }
 
+/// Resets saved reading progress across every chapter and series in the database (unfiltered).
+pub fn LibraryDb.reset_all_progress(mut ldb: LibraryDb) needs { std.sys.Fs } fails { bsqlite.Error } {
+    ldb.begin_tx()?
+    errdefer ldb.rollback_tx()
+    let _ = ldb.db.exec("UPDATE chapters SET last_page = 0, completed = 0, new_flag = 1, last_read_at = NULL")?
+    let _ = ldb.db.exec("UPDATE series SET read_count = 0, unread_count = chapter_count, status = 'unread', last_read_at = NULL")?
+    ldb.commit_tx()?
+}
+
 /// Removes a series and its dependent chapters/tags/collection links (`ON DELETE CASCADE`).
 pub fn LibraryDb.remove_series(mut ldb: LibraryDb, series_id: i64) needs { std.sys.Fs } fails { bsqlite.Error } {
     let _ = ldb.db.exec_params(

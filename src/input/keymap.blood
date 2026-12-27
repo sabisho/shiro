@@ -55,6 +55,18 @@ pub struct KeyState {
     pub pending_g: bool = false
 }
 
+/// Returns `"⌘K"` on macOS (Darwin) and `"Ctrl+K"` on Linux/Windows.
+@budget(max_heap_allocs: 0)
+pub fn switcher_shortcut_label() -> str {
+    if std.os.target_os() == 1u8 { "⌘K" } else { "Ctrl+K" }
+}
+
+/// Returns `"⌘R"` on macOS (Darwin) and `"Ctrl+R"` on Linux/Windows.
+@budget(max_heap_allocs: 0)
+pub fn rescan_shortcut_label() -> str {
+    if std.os.target_os() == 1u8 { "⌘R" } else { "Ctrl+R" }
+}
+
 /// Returns the canonical single-source shortcut registry shared by Settings and Help.
 pub fn shortcuts_registry() -> Vec<ShortcutDef> {
     [
@@ -63,8 +75,8 @@ pub fn shortcuts_registry() -> Vec<ShortcutDef> {
         ShortcutDef { keys: "Enter", action_label: "Open selected item", group: "Navigation" },
         ShortcutDef { keys: "[", action_label: "Toggle sidebar rail", group: "Navigation" },
         ShortcutDef { keys: "/", action_label: "Focus search", group: "Navigation" },
-        ShortcutDef { keys: "Ctrl+K", action_label: "Open Quick Switcher", group: "Navigation" },
-        ShortcutDef { keys: "Ctrl+R", action_label: "Rescan library folders", group: "Navigation" },
+        ShortcutDef { keys: switcher_shortcut_label(), action_label: "Open Quick Switcher", group: "Navigation" },
+        ShortcutDef { keys: rescan_shortcut_label(), action_label: "Rescan library folders", group: "Navigation" },
         ShortcutDef { keys: "?", action_label: "Show keyboard shortcuts", group: "Navigation" },
         ShortcutDef { keys: "Esc", action_label: "Go back or close overlay", group: "Navigation" },
         ShortcutDef { keys: "Space / Arrows", action_label: "Turn page (mirrors in RTL)", group: "Reader" },

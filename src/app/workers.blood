@@ -37,6 +37,8 @@ pub enum WorkerJob {
     ScanFolders {
         folders: Vec<WorkerFolder>
         db_path: str
+        group_folders: bool
+        import_comic_info: bool
     }
     ListDir {
         req_gen: u64
@@ -228,9 +230,10 @@ priv fn exec_load_page(
     }
 }
 
-priv fn exec_scan_folders(folders: [WorkerFolder], db_path: str) -> WorkerResult needs { std.sys.Fs } {
+priv fn exec_scan_folders(folders: [WorkerFolder], db_path: str, group_folders: bool, import_comic_info: bool) -> WorkerResult needs { std.sys.Fs } {
     let warnings: Vec<str> = []
     let added_total: u64 = 0u64
+    let opts = ScanOptions { group_folders, import_comic_info }
     let ldb = LibraryDb.open(db_path) catch {
         _ => {
             warnings.push("Could not open library database for scanning")
@@ -238,7 +241,7 @@ priv fn exec_scan_folders(folders: [WorkerFolder], db_path: str) -> WorkerResult
         }
     }
     for fr in folders {
-        let report = scan_folder(mut ldb, fr.id, fr.path, 0i64) catch {
+        let report = scan_folder_with_options(mut ldb, fr.id, fr.path, 0i64, opts) catch {
             _ => {
                 warnings.push("Could not scan a library folder")
                 continue
@@ -277,8 +280,8 @@ pub fn worker_loop(
                 let res = exec_load_page(gen, chapter_id, page_idx, is_cbz, source_path, entry_name)
                 push_result(res_tx, move res)
             }
-            .ScanFolders { folders, db_path } => {
-                let res = exec_scan_folders(folders, db_path)
+            .ScanFolders { folders, db_path, group_folders, import_comic_info } => {
+                let res = exec_scan_folders(folders, db_path, group_folders, import_comic_info)
                 push_result(res_tx, move res)
             }
             .ListDir { req_gen, dir } => {

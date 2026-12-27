@@ -31,6 +31,8 @@ priv enum SettingsTestMsg {
 }
 
 priv fn st_tab(tab: SettingsTab) -> SettingsTestMsg { .SelectTab { tab } }
+priv fn st_toggle_theme_menu() -> SettingsTestMsg { .ToggleThemeMenu }
+priv fn st_toggle_motion_menu() -> SettingsTestMsg { .ToggleMotionMenu }
 priv fn st_theme(key: str) -> SettingsTestMsg {
     if key == "gruvbox" { .SelectTheme { ix: 1u8 } }
     else if key == "tokyo_night" { .SelectTheme { ix: 2u8 } }
@@ -99,7 +101,7 @@ test "settings_view renders all 4 tabs cleanly with <= 3 frosted overlays and ze
     let folders_a = sample_folders()
     let sc_a = shortcuts_registry()
     let warns_a: Vec<str> = ["Skipped malformed theme file: broken.toml"]
-    settings_view(mut scene_a.draft, p, props_a, themes_a, folders_a, sc_a, warns_a, st_tab, .ToggleThemeMenu, st_theme, .ReloadThemes, .ToggleAdaptive, .ToggleMotionMenu, st_motion, .CopyToml, .ToggleGuide, .CycleMode, .ToggleRtl, .ToggleCoverOffset, .CycleFit, .CyclePrefetch, .ToggleAutoHide, .Rescan, .ToggleAutoScan, .ToggleGroupFolders, .ToggleComicInfo, .ClearThumbs, .AddFolder, st_remove_folder, .ResetAll, .ResetPrefs, st_cancel, .ConfirmAction)
+    settings_view(mut scene_a.draft, p, props_a, themes_a, folders_a, sc_a, warns_a, st_tab, st_toggle_theme_menu, st_theme, .ReloadThemes, .ToggleAdaptive, st_toggle_motion_menu, st_motion, .CopyToml, .ToggleGuide, .CycleMode, .ToggleRtl, .ToggleCoverOffset, .CycleFit, .CyclePrefetch, .ToggleAutoHide, .Rescan, .ToggleAutoScan, .ToggleGroupFolders, .ToggleComicInfo, .ClearThumbs, .AddFolder, st_remove_folder, .ResetAll, .ResetPrefs, st_cancel, .ConfirmAction)
     let laid_a = ui.engine.Laid.new(64u64)
     ui.engine.place(scene_a.draft.decl, 1440.0, 900.0, text, mut laid_a)
     assert laid_a.target.len() > 20u64
@@ -123,7 +125,7 @@ test "settings_view renders all 4 tabs cleanly with <= 3 frosted overlays and ze
     }
     let themes_r = sample_themes()
     let sc_r = shortcuts_registry()
-    settings_view(mut scene_r.draft, ThemePalette.pink_bliss(), props_r, themes_r, [], sc_r, [], st_tab, .ToggleThemeMenu, st_theme, .ReloadThemes, .ToggleAdaptive, .ToggleMotionMenu, st_motion, .CopyToml, .ToggleGuide, .CycleMode, .ToggleRtl, .ToggleCoverOffset, .CycleFit, .CyclePrefetch, .ToggleAutoHide, .Rescan, .ToggleAutoScan, .ToggleGroupFolders, .ToggleComicInfo, .ClearThumbs, .AddFolder, st_remove_folder, .ResetAll, .ResetPrefs, st_cancel, .ConfirmAction)
+    settings_view(mut scene_r.draft, ThemePalette.pink_bliss(), props_r, themes_r, [], sc_r, [], st_tab, st_toggle_theme_menu, st_theme, .ReloadThemes, .ToggleAdaptive, st_toggle_motion_menu, st_motion, .CopyToml, .ToggleGuide, .CycleMode, .ToggleRtl, .ToggleCoverOffset, .CycleFit, .CyclePrefetch, .ToggleAutoHide, .Rescan, .ToggleAutoScan, .ToggleGroupFolders, .ToggleComicInfo, .ClearThumbs, .AddFolder, st_remove_folder, .ResetAll, .ResetPrefs, st_cancel, .ConfirmAction)
     let laid_r = ui.engine.Laid.new(64u64)
     ui.engine.place(scene_r.draft.decl, 768.0, 1024.0, text, mut laid_r)
     assert laid_r.target.len() > 15u64
@@ -149,7 +151,7 @@ test "settings_view renders all 4 tabs cleanly with <= 3 frosted overlays and ze
     let themes_l = sample_themes()
     let folders_l = sample_folders()
     let sc_l = shortcuts_registry()
-    settings_view(mut scene_l.draft, p, props_l, themes_l, folders_l, sc_l, [], st_tab, .ToggleThemeMenu, st_theme, .ReloadThemes, .ToggleAdaptive, .ToggleMotionMenu, st_motion, .CopyToml, .ToggleGuide, .CycleMode, .ToggleRtl, .ToggleCoverOffset, .CycleFit, .CyclePrefetch, .ToggleAutoHide, .Rescan, .ToggleAutoScan, .ToggleGroupFolders, .ToggleComicInfo, .ClearThumbs, .AddFolder, st_remove_folder, .ResetAll, .ResetPrefs, st_cancel, .ConfirmAction)
+    settings_view(mut scene_l.draft, p, props_l, themes_l, folders_l, sc_l, [], st_tab, st_toggle_theme_menu, st_theme, .ReloadThemes, .ToggleAdaptive, st_toggle_motion_menu, st_motion, .CopyToml, .ToggleGuide, .CycleMode, .ToggleRtl, .ToggleCoverOffset, .CycleFit, .CyclePrefetch, .ToggleAutoHide, .Rescan, .ToggleAutoScan, .ToggleGroupFolders, .ToggleComicInfo, .ClearThumbs, .AddFolder, st_remove_folder, .ResetAll, .ResetPrefs, st_cancel, .ConfirmAction)
     let laid_l = ui.engine.Laid.new(64u64)
     ui.engine.place(scene_l.draft.decl, 390.0, 844.0, text, mut laid_l)
     assert laid_l.target.len() > 20u64
@@ -173,7 +175,7 @@ test "settings_view renders all 4 tabs cleanly with <= 3 frosted overlays and ze
     }
     let themes_s = sample_themes()
     let sc_s = shortcuts_registry()
-    settings_view(mut scene_s.draft, ThemePalette.tokyo_night(), props_s, themes_s, [], sc_s, [], st_tab, .ToggleThemeMenu, st_theme, .ReloadThemes, .ToggleAdaptive, .ToggleMotionMenu, st_motion, .CopyToml, .ToggleGuide, .CycleMode, .ToggleRtl, .ToggleCoverOffset, .CycleFit, .CyclePrefetch, .ToggleAutoHide, .Rescan, .ToggleAutoScan, .ToggleGroupFolders, .ToggleComicInfo, .ClearThumbs, .AddFolder, st_remove_folder, .ResetAll, .ResetPrefs, st_cancel, .ConfirmAction)
+    settings_view(mut scene_s.draft, ThemePalette.tokyo_night(), props_s, themes_s, [], sc_s, [], st_tab, st_toggle_theme_menu, st_theme, .ReloadThemes, .ToggleAdaptive, st_toggle_motion_menu, st_motion, .CopyToml, .ToggleGuide, .CycleMode, .ToggleRtl, .ToggleCoverOffset, .CycleFit, .CyclePrefetch, .ToggleAutoHide, .Rescan, .ToggleAutoScan, .ToggleGroupFolders, .ToggleComicInfo, .ClearThumbs, .AddFolder, st_remove_folder, .ResetAll, .ResetPrefs, st_cancel, .ConfirmAction)
     let laid_s = ui.engine.Laid.new(64u64)
     ui.engine.place(scene_s.draft.decl, 1280.0, 720.0, text, mut laid_s)
     assert laid_s.target.len() > 25u64

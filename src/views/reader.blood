@@ -407,8 +407,10 @@ pub fn reader_view<Msg>(
             align: .Center,
             justify: .Center,
         })
-        v.describe_click_label("Back")
-        v.on_click(move on_back)
+        if props.hud_visible {
+            v.describe_click_label("Back")
+            v.on_click(move on_back)
+        }
         icon_chevron_left(mut v, "back-ico", 18.0, p.ink_primary)
         v.end(move g_back_btn)
         v.end(move g_back)
@@ -463,8 +465,10 @@ pub fn reader_view<Msg>(
             align: .Center,
             justify: .Center,
         })
-        v.describe_click_label(if props.rtl { "Reading direction: Right to Left" } else { "Reading direction: Left to Right" })
-        v.on_click(move on_toggle_rtl)
+        if props.hud_visible {
+            v.describe_click_label(if props.rtl { "Reading direction: Right to Left" } else { "Reading direction: Left to Right" })
+            v.on_click(move on_toggle_rtl)
+        }
         icon_direction(mut v, "dir-ico", 17.0, props.rtl, p.ink_primary)
         v.end(move g_dir)
         if show_spread_toggle {
@@ -477,8 +481,10 @@ pub fn reader_view<Msg>(
                 align: .Center,
                 justify: .Center,
             })
-            v.describe_click_label(if spread_active { "Switch to Single page" } else { "Switch to Double spread" })
-            v.on_click(move on_toggle_spread)
+            if props.hud_visible {
+                v.describe_click_label(if spread_active { "Switch to Single page" } else { "Switch to Double spread" })
+                v.on_click(move on_toggle_spread)
+            }
             icon_page_mode(mut v, "mode-ico", 17.0, spread_active, if spread_active { p.accent_highlight } else { p.ink_primary })
             v.end(move g_sp)
 
@@ -491,8 +497,10 @@ pub fn reader_view<Msg>(
                 align: .Center,
                 justify: .Center,
             })
-            v.describe_click_label(if wt_active { "Switch to Page mode" } else { "Switch to Vertical scroll" })
-            v.on_click(move on_toggle_webtoon)
+            if props.hud_visible {
+                v.describe_click_label(if wt_active { "Switch to Page mode" } else { "Switch to Vertical scroll" })
+                v.on_click(move on_toggle_webtoon)
+            }
             icon_scroll(mut v, "wt-ico", 16.0, if wt_active { p.accent_highlight } else { p.ink_primary })
             v.end(move g_wt)
         }
@@ -554,12 +562,14 @@ pub fn reader_view<Msg>(
             align: .Center,
             justify: .Center,
         })
-        if props.rtl {
-            v.describe_click_label("Next page")
-            v.on_click(on_next_page())
-        } else {
-            v.describe_click_label("Previous page")
-            v.on_click(on_prev_page())
+        if props.hud_visible {
+            if props.rtl {
+                v.describe_click_label("Next page")
+                v.on_click(on_next_page())
+            } else {
+                v.describe_click_label("Previous page")
+                v.on_click(on_prev_page())
+            }
         }
         icon_chevron_left(mut v, "ico", 17.0, p.ink_primary)
         v.end(move g_sl)
@@ -594,17 +604,19 @@ pub fn reader_view<Msg>(
             true,
             true,
         )
-        v.on_drag(|ev: ui.DragEvent| -> Option<Msg> {
-            if ev.kind is .Cancel { return .None }
-            let span = ev.rect.w - thumb_sz
-            let r = if span > 0.0 {
-                (ev.x - ev.rect.x - thumb_sz * 0.5) / span
-            } else {
-                0.0
-            }
-            let target = page_from_scrubber(r, total_pgs, is_rtl)
-            if target == cur_pg { .None } else { .Some(on_seek(target)) }
-        })
+        if props.hud_visible {
+            v.on_drag(|ev: ui.DragEvent| -> Option<Msg> {
+                if ev.kind is .Cancel { return .None }
+                let span = ev.rect.w - thumb_sz
+                let r = if span > 0.0 {
+                    (ev.x - ev.rect.x - thumb_sz * 0.5) / span
+                } else {
+                    0.0
+                }
+                let target = page_from_scrubber(r, total_pgs, is_rtl)
+                if target == cur_pg { .None } else { .Some(on_seek(target)) }
+            })
+        }
         let g_track = v.open_row("scrubber-track", ui.Box {
             w: .Fixed { pt: track_w },
             h: .Fixed { pt: 4.0 },
@@ -637,12 +649,14 @@ pub fn reader_view<Msg>(
             align: .Center,
             justify: .Center,
         })
-        if props.rtl {
-            v.describe_click_label("Previous page")
-            v.on_click(on_prev_page())
-        } else {
-            v.describe_click_label("Next page")
-            v.on_click(on_next_page())
+        if props.hud_visible {
+            if props.rtl {
+                v.describe_click_label("Previous page")
+                v.on_click(on_prev_page())
+            } else {
+                v.describe_click_label("Next page")
+                v.on_click(on_next_page())
+            }
         }
         icon_chevron_right(mut v, "ico", 17.0, p.ink_primary)
         v.end(move g_sr)

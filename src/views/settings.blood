@@ -317,6 +317,122 @@ priv fn setting_button_row<Msg>(
     v.end(move g)
 }
 
+/// ThemePalette-styled select dropdown (`menu_surface_style()` + outside-click dismiss scrim).
+/// Avoids `ui.kit.select`'s binary `.Dark`/`.Light` popover so Gruvbox, Tokyo Night, and custom
+/// `.toml` palettes stay 100% cohesive.
+priv fn themed_select<Msg>(
+    mut v: ui.View<Msg>,
+    key: str,
+    p: ThemePalette,
+    labels: [str],
+    selected_ix: Option<u64>,
+    open: bool,
+    width_pt: f32,
+    height_pt: f32,
+    on_toggle: || -> Msg from {},
+    on_select: |u64| -> Msg,
+) {
+    let cur_label = match selected_ix {
+        .Some(ix) => if ix < labels.len() { labels[ix] } else { "Select" },
+        .None => "Select",
+    }
+    let trigger_st = v.style(ui.Style {
+        bg: .Some(p.menu_bg),
+        hover_bg: .Some(p.hairline),
+        border: .Some(if open { p.focus_ring } else { p.glass_rim }),
+        border_w: 1.0,
+        radius: RADIUS_CARD,
+        corners: .Squircle,
+        color: .Some(p.menu_ink),
+        pad: ui.Insets.xy(12.0, 0.0),
+    })
+    let lbl_st = v.style(text_style(p, FONT_META, ui.FACE_SEMIBOLD, FONT_META * 1.25, p.menu_ink))
+    let g_wrap = v.open_col(key, ui.Box { w: .Fixed { pt: width_pt }, h: .Hug, gap: 4.0 })
+    let g_trig = v.open_row("trigger", ui.Box {
+        w: .Fixed { pt: width_pt },
+        h: .Fixed { pt: height_pt },
+        style: trigger_st,
+        gap: 8.0,
+        align: .Center,
+        justify: .SpaceBetween,
+    })
+    v.describe_click_label(cur_label)
+    v.on_click(on_toggle())
+    v.label_styled(cur_label, lbl_st)
+    icon_disclosure(mut v, "chev", 12.0, open, p.ink_secondary)
+    v.end(move g_trig)
+
+    if open {
+        // Transparent outside-click dismiss scrim (non-frosted)
+        let scrim_st = v.style(ui.Style { overlay: true, blocks_input: true })
+        let g_scrim = v.open_row("scrim", ui.Box { w: .Fill, h: .Fill, style: scrim_st })
+        v.on_click(on_toggle())
+        v.end(move g_scrim)
+
+        let pop_st = v.style(ui.Style {
+            overlay: true,
+            blocks_input: true,
+            fade_enter: true,
+            fade_exit: true,
+            enter_dy: 4.0,
+            transition: .Curve(motion.POP.enter),
+            ..p.menu_surface_style()
+        })
+        let item_active_st = v.style(ui.Style {
+            bg: .Some(p.surface_active),
+            hover_bg: .Some(p.surface_active),
+            border: .Some(p.active_rim),
+            border_w: 1.0,
+            radius: RADIUS_KEYCAP + 2.0,
+            corners: .Squircle,
+        })
+        let item_idle_st = v.style(ui.Style {
+            hover_bg: .Some(p.hairline),
+            radius: RADIUS_KEYCAP + 2.0,
+            corners: .Squircle,
+        })
+        let g_menu = v.open_col("menu", ui.Box {
+            w: .Fixed { pt: width_pt },
+            h: .Hug,
+            style: pop_st,
+            pad: ui.Insets.all(4.0),
+            gap: 2.0,
+            align: .Start,
+        })
+        loop (ix: u64 = 0u64) {
+            if ix >= labels.len() { break }
+            let is_sel = match selected_ix {
+                .Some(s_ix) => s_ix == ix,
+                .None => false,
+            }
+            let it_st = if is_sel { item_active_st } else { item_idle_st }
+            let it_lbl_st = v.style(text_style(
+                p,
+                FONT_META,
+                if is_sel { ui.FACE_SEMIBOLD } else { ui.FACE_MEDIUM },
+                FONT_META * 1.25,
+                if is_sel { p.ink_primary } else { p.menu_ink },
+            ))
+            let g_opt = v.open_row("opt-$ix", ui.Box {
+                w: .Fill,
+                min_h: if height_pt > 36.0 { height_pt } else { 34.0 },
+                style: it_st,
+                pad: ui.Insets.xy(10.0, 4.0),
+                align: .Center,
+                justify: .SpaceBetween,
+            })
+            v.describe(if is_sel { ui.SELECTABLE | ui.SELECTED } else { ui.SELECTABLE }, "")
+            v.describe_click_label(labels[ix])
+            v.on_click(on_select(ix))
+            v.label_styled(labels[ix], it_lbl_st)
+            v.end(move g_opt)
+            continue(ix + 1u64)
+        }
+        v.end(move g_menu)
+    }
+    v.end(move g_wrap)
+}
+
 /// Renders the persistent 4-tab `.glass-pill` bar above one full-width `.glass-slab` card.
 pub fn settings_view<Msg>(
     mut v: ui.View<Msg>,
@@ -327,11 +443,11 @@ pub fn settings_view<Msg>(
     shortcuts: [ShortcutDef],
     theme_warnings: [str],
     on_select_tab: |SettingsTab| -> Msg,
-    move on_toggle_theme_menu: Msg,
+    on_toggle_theme_menu: || -> Msg from {},
     on_select_theme: |str| -> Msg,
     move on_reload_themes: Msg,
     move on_toggle_adaptive: Msg,
-    move on_toggle_motion_menu: Msg,
+    on_toggle_motion_menu: || -> Msg from {},
     on_select_motion: |MotionSetting| -> Msg,
     move on_copy_toml: Msg,
     move on_toggle_guide: Msg,
@@ -570,15 +686,16 @@ pub fn settings_view<Msg>(
             let g_tctl = v.open_row("ctl", ui.Box { w: .Hug, h: .Hug, gap: 10.0, align: .Center })
             theme_swatch_dots(mut v, "swatches", p)
             let g_tsel = v.open_col("theme-sel-wrap", ui.Box { w: .Fixed { pt: if is_phone { 132.0 } else { 156.0 } }, h: .Hug })
-            ui.kit.select(
+            themed_select(
                 mut v,
                 "theme-select",
-                "Theme",
+                p,
                 theme_labels,
                 theme_sel_ix,
                 props.theme_menu_open,
-                p.ui_theme(),
-                move on_toggle_theme_menu,
+                if is_phone { 132.0 } else { 156.0 },
+                btn_h,
+                on_toggle_theme_menu,
                 |ix| {
                     let k = if ix < theme_options.len() { theme_options[ix].id_key.clone() } else { "blood" }
                     on_select_theme(k)
@@ -625,15 +742,16 @@ pub fn settings_view<Msg>(
             v.text("sub", "Control transitions and spring animations across the app", meta_st)
             v.end(move g_mtxt)
             let g_msel = v.open_col("motion-sel-wrap", ui.Box { w: .Fixed { pt: if is_phone { 132.0 } else { 156.0 } }, h: .Hug })
-            ui.kit.select(
+            themed_select(
                 mut v,
                 "motion-select",
-                "Motion",
+                p,
                 motion_labels,
                 .Some(motion_ix),
                 props.motion_menu_open,
-                p.ui_theme(),
-                move on_toggle_motion_menu,
+                if is_phone { 132.0 } else { 156.0 },
+                btn_h,
+                on_toggle_motion_menu,
                 |ix| on_select_motion(motion_setting_at(ix)),
             )
             v.end(move g_msel)

@@ -16,6 +16,7 @@ pub struct PrefetchPlanner {
     pub active_page: u64,
     pub page_count: u64,
     pub mode: ReadMode,
+    pub prefetch_ahead: u64 = 3u64,
 }
 
 /// Creates a new planner starting at page 0 with generation 1.
@@ -26,6 +27,7 @@ pub fn PrefetchPlanner.new(page_count: u64, mode: ReadMode) -> PrefetchPlanner {
         active_page: 0u64,
         page_count,
         mode,
+        prefetch_ahead: 3u64,
     }
 }
 
@@ -88,21 +90,28 @@ pub fn PrefetchPlanner.plan_window(p: PrefetchPlanner, mut out: Vec<PrefetchJob>
     } else {
         p.active_page
     }
+    let ahead = if p.prefetch_ahead == 0u64 { 1u64 } else if p.prefetch_ahead > 8u64 { 8u64 } else { p.prefetch_ahead }
     match p.mode {
         .Single | .Spread => {
             push_unique_prefetch(mut out, p.gen, active, 0u8)
-            push_ahead(mut out, p.gen, active, 1u64, p.page_count, 1u8)
-            push_ahead(mut out, p.gen, active, 2u64, p.page_count, 2u8)
+            if ahead >= 1u64 { push_ahead(mut out, p.gen, active, 1u64, p.page_count, 1u8) }
+            if ahead >= 2u64 { push_ahead(mut out, p.gen, active, 2u64, p.page_count, 2u8) }
             push_behind(mut out, p.gen, active, 1u64, 3u8)
-            push_ahead(mut out, p.gen, active, 3u64, p.page_count, 4u8)
-            push_behind(mut out, p.gen, active, 2u64, 5u8)
+            loop (d: u64 = 3u64) {
+                if d > ahead { break }
+                push_ahead(mut out, p.gen, active, d, p.page_count, (d + 1u64).to_u8())
+                continue(d + 1u64)
+            }
+            if ahead >= 3u64 { push_behind(mut out, p.gen, active, 2u64, 5u8) }
         }
         .Webtoon => {
             push_unique_prefetch(mut out, p.gen, active, 0u8)
-            push_ahead(mut out, p.gen, active, 1u64, p.page_count, 1u8)
-            push_ahead(mut out, p.gen, active, 2u64, p.page_count, 2u8)
-            push_ahead(mut out, p.gen, active, 3u64, p.page_count, 3u8)
-            push_behind(mut out, p.gen, active, 1u64, 4u8)
+            loop (d: u64 = 1u64) {
+                if d > ahead { break }
+                push_ahead(mut out, p.gen, active, d, p.page_count, d.to_u8())
+                continue(d + 1u64)
+            }
+            push_behind(mut out, p.gen, active, 1u64, (ahead + 1u64).to_u8())
         }
     }
 }

@@ -141,6 +141,13 @@ fn dir_aggregate_stat(dir_path: str, entries: [std.sys.DirEntry]) -> (i64, i64) 
     (max_mt, total_sz)
 }
 
+/// Runtime scan preferences wired from `Settings → Library`.
+@derive(Copy, Eq, Show)
+pub struct ScanOptions {
+    pub group_folders: bool = true
+    pub import_comic_info: bool = true
+}
+
 fn ingest_cbz_chapter(
     mut ldb: LibraryDb,
     folder_id: i64,
@@ -151,6 +158,7 @@ fn ingest_cbz_chapter(
     mtime: i64,
     size_bytes: i64,
     now_ms: i64,
+    import_comic_info: bool,
     mut existing: Map<str, ExistingChapter>,
     mut known_series: Map<str, i64>,
     mut seen_chapters: Set<str>,
@@ -196,10 +204,12 @@ fn ingest_cbz_chapter(
     }
 
     let ci = ComicInfo.empty()
-    if find_comic_info_in_archive(archive) is .Some(ci_idx) {
-        let ci_bytes = archive.bytes_at(ci_idx, cbz_metadata_options()) catch { _ => [] }
-        if ci_bytes.len() > 0 {
-            ci = parse_comic_info(ci_bytes.view_of())
+    if import_comic_info {
+        if find_comic_info_in_archive(archive) is .Some(ci_idx) {
+            let ci_bytes = archive.bytes_at(ci_idx, cbz_metadata_options()) catch { _ => [] }
+            if ci_bytes.len() > 0 {
+                ci = parse_comic_info(ci_bytes.view_of())
+            }
         }
     }
 
@@ -278,6 +288,7 @@ fn ingest_dir_chapter(
     ch_name: str,
     entries: [std.sys.DirEntry],
     now_ms: i64,
+    import_comic_info: bool,
     mut existing: Map<str, ExistingChapter>,
     mut known_series: Map<str, i64>,
     mut seen_chapters: Set<str>,
@@ -327,10 +338,12 @@ fn ingest_dir_chapter(
     }
 
     let ci = ComicInfo.empty()
-    if ci_file is .Some(cp) {
-        let raw_ci = std.sys.Fs.read(cp) catch { _ => [] }
-        if raw_ci.len() > 0 {
-            ci = parse_comic_info(raw_ci.view_of())
+    if import_comic_info {
+        if ci_file is .Some(cp) {
+            let raw_ci = std.sys.Fs.read(cp) catch { _ => [] }
+            if raw_ci.len() > 0 {
+                ci = parse_comic_info(raw_ci.view_of())
+            }
         }
     }
 
@@ -410,12 +423,20 @@ fn dir_has_images(entries: [std.sys.DirEntry]) -> bool {
     false
 }
 
-/// Incrementally scans a registered library folder into `LibraryDb`.
-/// Diffs chapters by `(mtime, size_bytes)` to skip unchanged CBZ archives and image dirs,
-/// and removes deleted chapters/empty series cleanly inside a single SQLite transaction.
-/// Uses `std.sys.Fs.list` directly rather than `pkg/walk` because `walk.Entry` does not
-/// carry `hidden`/`mtime`/`size_bytes` and shiro stops descending at single-folder series.
+/// Incrementally scans a registered library folder using default `ScanOptions`.
 pub fn scan_folder(mut ldb: LibraryDb, folder_id: i64, folder_path: str, now_ms: i64) -> ScanReport needs { std.sys.Fs } fails { bsqlite.Error } {
+    scan_folder_with_options(mut ldb, folder_id, folder_path, now_ms, ScanOptions {})?
+}
+
+/// Incrementally scans a registered library folder into `LibraryDb`, honoring `group_folders`
+/// and `import_comic_info` from `Settings → Library`.
+pub fn scan_folder_with_options(
+    mut ldb: LibraryDb,
+    folder_id: i64,
+    folder_path: str,
+    now_ms: i64,
+    opts: ScanOptions,
+) -> ScanReport needs { std.sys.Fs } fails { bsqlite.Error } {
     let report = ScanReport {
         stats: ScanStats.zero(),
         warnings: [],
@@ -456,7 +477,7 @@ pub fn scan_folder(mut ldb: LibraryDb, folder_id: i64, folder_path: str, now_ms:
                 // Single-folder series containing images directly.
                 ingest_dir_chapter(
                     mut ldb, folder_id, full, ent.name, full, ent.name,
-                    sub.view_of(), now_ms, mut existing, mut known_series,
+                    sub.view_of(), now_ms, opts.import_comic_info, mut existing, mut known_series,
                     mut seen_chapters, mut touched_series, mut pending_tags, mut report,
                 )?
             } else {
@@ -466,17 +487,21 @@ pub fn scan_folder(mut ldb: LibraryDb, folder_id: i64, folder_path: str, now_ms:
                     let child_full = std.path.join(full, child.name)
                     if child.kind == .Dir {
                         let ch_entries = std.sys.Fs.list(child_full) catch { _ => continue }
+                        let s_path = if opts.group_folders { full } else { child_full }
+                        let s_title = if opts.group_folders { ent.name } else { child.name }
                         ingest_dir_chapter(
-                            mut ldb, folder_id, full, ent.name, child_full, child.name,
-                            ch_entries.view_of(), now_ms, mut existing, mut known_series,
+                            mut ldb, folder_id, s_path, s_title, child_full, child.name,
+                            ch_entries.view_of(), now_ms, opts.import_comic_info, mut existing, mut known_series,
                             mut seen_chapters, mut touched_series, mut pending_tags, mut report,
                         )?
                     } else if is_cbz_name(child.name) {
                         let st = std.sys.Fs.stat(child_full) catch { _ => continue }
                         let mt = st.modified.ns / 1_000_000
+                        let s_path = if opts.group_folders { full } else { child_full }
+                        let s_title = if opts.group_folders { ent.name } else { strip_cbz_ext(child.name) }
                         ingest_cbz_chapter(
-                            mut ldb, folder_id, full, ent.name, child_full, child.name,
-                            mt, st.len.to_i64(), now_ms, mut existing, mut known_series,
+                            mut ldb, folder_id, s_path, s_title, child_full, child.name,
+                            mt, st.len.to_i64(), now_ms, opts.import_comic_info, mut existing, mut known_series,
                             mut seen_chapters, mut touched_series, mut pending_tags, mut report,
                         )?
                     }
@@ -489,7 +514,7 @@ pub fn scan_folder(mut ldb: LibraryDb, folder_id: i64, folder_path: str, now_ms:
             let title = strip_cbz_ext(ent.name)
             ingest_cbz_chapter(
                 mut ldb, folder_id, full, title, full, ent.name,
-                mt, st.len.to_i64(), now_ms, mut existing, mut known_series,
+                mt, st.len.to_i64(), now_ms, opts.import_comic_info, mut existing, mut known_series,
                 mut seen_chapters, mut touched_series, mut pending_tags, mut report,
             )?
         }

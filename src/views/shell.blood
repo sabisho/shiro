@@ -85,6 +85,8 @@ pub struct ShellProps {
     pub library_count_label: str = ""
     pub continue_count_label: str = ""
     pub collections_count_label: str = ""
+    pub unread_count_label: str = ""
+    pub completed_count_label: str = ""
 }
 
 /// Returns the dynamic count label for `dest`, if provided.
@@ -271,6 +273,7 @@ priv fn shell_rail_contents<Msg>(
     on_header_action: || -> Msg from {},
     header_is_close: bool,
     on_nav: |NavDest| -> Msg from {},
+    on_filter_status: |SeriesFilter| -> Msg from {},
     on_open_switcher: || -> Msg from {},
     show_switcher_hint: bool,
 ) {
@@ -328,7 +331,7 @@ priv fn shell_rail_contents<Msg>(
     let g_shd = v.open_row("status-hd", ui.Box { w: .Fill, h: .Hug, pad: ui.Insets.xy(12.0, 0.0) })
     v.label_styled("Status", hd_st)
     v.end(move g_shd)
-    let g_srow = v.open_row("status-browse", ui.Box {
+    let g_urow = v.open_row("status-unread", ui.Box {
         w: .Fill,
         h: .Fixed { pt: row_h - 4.0 },
         style: flat_ghost_st,
@@ -336,30 +339,49 @@ priv fn shell_rail_contents<Msg>(
         align: .Center,
         justify: .SpaceBetween,
     })
-    v.describe_click_label("Browse Unread and Completed")
-    v.on_click(on_nav(.Collections))
-    v.label_styled("Unread · Completed", muted_st)
-    v.end(move g_srow)
+    v.describe_click_label("Filter Unread series")
+    v.on_click(on_filter_status(.Unread))
+    v.label_styled("Unread", muted_st)
+    if !props.unread_count_label.is_empty() {
+        v.label_styled(props.unread_count_label, muted_st)
+    }
+    v.end(move g_urow)
+
+    let g_drow = v.open_row("status-completed", ui.Box {
+        w: .Fill,
+        h: .Fixed { pt: row_h - 4.0 },
+        style: flat_ghost_st,
+        pad: ui.Insets.xy(12.0, 0.0),
+        align: .Center,
+        justify: .SpaceBetween,
+    })
+    v.describe_click_label("Filter Completed series")
+    v.on_click(on_filter_status(.Completed))
+    v.label_styled("Completed", muted_st)
+    if !props.completed_count_label.is_empty() {
+        v.label_styled(props.completed_count_label, muted_st)
+    }
+    v.end(move g_drow)
 
     v.spacer_styled("grp-rule-2", .Fill, .Fixed { pt: 1.0 }, rule_st)
     let g_chd = v.open_row("collections-hd", ui.Box { w: .Fill, h: .Hug, pad: ui.Insets.xy(12.0, 0.0) })
     v.label_styled("Collections & Folders", hd_st)
     v.end(move g_chd)
+    let g_crow = v.open_row("col-summary", ui.Box {
+        w: .Fill,
+        h: .Fixed { pt: row_h - 4.0 },
+        style: flat_ghost_st,
+        pad: ui.Insets.xy(12.0, 0.0),
+        align: .Center,
+        justify: .SpaceBetween,
+    })
+    v.describe_click_label("Open Collections and Folders")
+    v.on_click(on_nav(.Collections))
+    v.label_styled("Browse all", muted_st)
     if !props.collections_count_label.is_empty() {
-        let g_crow = v.open_row("col-summary", ui.Box {
-            w: .Fill,
-            h: .Fixed { pt: row_h - 4.0 },
-            style: flat_ghost_st,
-            pad: ui.Insets.xy(12.0, 0.0),
-            align: .Center,
-            justify: .SpaceBetween,
-        })
-        v.describe_click_label("Open Collections and Folders")
-        v.on_click(on_nav(.Collections))
-        v.label_styled("Browse all", muted_st)
         v.label_styled(props.collections_count_label, muted_st)
-        v.end(move g_crow)
     }
+    v.end(move g_crow)
     v.end(move g_nav_sc)
     v.end(move g_top)
 
@@ -378,7 +400,7 @@ priv fn shell_rail_contents<Msg>(
         v.describe_click_label("Open Quick Switcher")
         v.on_click(on_open_switcher())
         v.label_styled("Quick Switch", muted_st)
-        keycap_chip(mut v, "ctrl-k", "Ctrl+K", p)
+        keycap_chip(mut v, "ctrl-k", switcher_shortcut_label(), p)
         v.end(move g_sw)
     }
     let set_active = props.active is .Settings
@@ -442,7 +464,7 @@ priv fn shell_search_capsule<Msg>(
         let g_kc = v.open_row("cmd-trigger", ui.Box { w: .Hug, h: .Hug, align: .Center })
         v.describe_click_label("Open Quick Switcher")
         v.on_click(on_open_switcher())
-        keycap_chip(mut v, "ctrlk-hint", "Ctrl+K", p)
+        keycap_chip(mut v, "ctrlk-hint", switcher_shortcut_label(), p)
         v.end(move g_kc)
     }
     v.end(move g)
@@ -492,6 +514,7 @@ pub fn shell_frame<Msg>(
     p: ThemePalette,
     props: ShellProps,
     on_nav: |NavDest| -> Msg from {},
+    on_filter_status: |SeriesFilter| -> Msg from {},
     on_toggle_rail: || -> Msg from {},
     on_toggle_drawer: || -> Msg from {},
     on_search_change: |move str| -> Msg,
@@ -591,6 +614,7 @@ pub fn shell_frame<Msg>(
                     on_toggle_rail,
                     false,
                     on_nav,
+                    on_filter_status,
                     on_open_switcher,
                     true,
                 )
@@ -682,6 +706,7 @@ pub fn shell_frame<Msg>(
                     on_toggle_drawer,
                     true,
                     on_nav,
+                    on_filter_status,
                     on_open_switcher,
                     false,
                 )

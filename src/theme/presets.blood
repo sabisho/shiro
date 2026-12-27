@@ -1,7 +1,7 @@
 namespace shiro
 
 // Built-in WCAG AA theme presets (DESIGN.md v2 Unified Glass & Control Token Matrix).
-// Zero hardcoded hex literals should appear outside `src/theme.blood` and `src/theme/presets.blood`.
+// Zero hardcoded hex literals should appear outside `src/theme/theme.blood` and `src/theme/presets.blood`.
 
 /// Returns the human-readable display name for a built-in theme preset.
 @budget(max_heap_allocs: 0)
