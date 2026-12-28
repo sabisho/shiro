@@ -124,3 +124,23 @@ This file tracks temporary workarounds where Blood `0.0.25`'s vendored `pkg/ui` 
 - **How to migrate:**
   1. Bump Blood / `pkg/ui`.
   2. Switch `action_button` to the native disabled button API and keep `disabled_btn_style`.
+
+---
+
+## UT-9: Official Programmatic Scroll API (`Scene.scroll_by` / `Scene.scroll_to` / `Cmds`)
+
+- **Why it exists today:**
+  - Blood `0.0.25`'s `pkg/ui` provides **no** public API to scroll an `open_scroll` / `View.scroll` container from code:
+    - `Scene` exposes only read-only queries: `Scene.scroll_of` (`step.blood:416`), `Scene.scroll_range`, and `Scene.scroll_range_below` (`routing/routes.blood:893-900`).
+    - `Cmds` (`app.blood:52-184`) has no scroll command (`send`, `after`, `focus`, `animate`, `quit`, `fullscreen`, `set_enabled`, `revoke`, `retire` only).
+    - `View` (`view.blood:723-961`) only declares scroll containers (`open_scroll`, `scroll`, `scroll_ctx`) with no programmatic offset control.
+    - `Scene.eph` (`step.blood:138`) and `ui.engine.Ephemera.scroll_by` (`routing/ephemera.blood:530`) are internal engine state/helpers (not public `Scene`/`View` APIs), and `VList.scroll_to`/`scroll_by` (`slab/fenwick.blood:261-272`) apply only to contiguous gapless `VList` rows, not `open_scroll` webtoon canvases.
+  - Relates to UT-2 (app-driven scroll upstream issues `#5881` / `#1390`).
+- **Current status in `shiro`:**
+  - Reader Webtoon keyboard scrolling (`j`/`Down`, `k`/`Up`) is **not** bound or listed in `shortcut_table()` so no dead shortcuts appear in Settings → Shortcuts or the `?` Help modal. No synthetic `Input.Wheel` or internal `scene.eph` workaround was added.
+- **Replacement trigger:**
+  - Upstream `pkg/ui` exposes an official programmatic scroll API (e.g., `Scene.scroll_by` / `Scene.scroll_to` or a `Cmds` scroll effect) for `open_scroll` containers.
+- **How to migrate:**
+  1. Bump Blood / `pkg/ui`.
+  2. Add Webtoon-only `j`/`Down` (scroll down) and `k`/`Up` (scroll up) rows to `shortcut_table()` in `src/logic/input/keymap.blood` and call the official scroll API in `apply_input_action` when `s.reader_mode is .Webtoon` (leaving Single and Spread modes unchanged).
+  3. Add tests confirming scrolling only activates in Webtoon mode and both shortcut lists include the new entries.
