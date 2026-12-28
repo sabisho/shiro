@@ -1,0 +1,182 @@
+namespace shiro
+
+const HEX_CHARS: str = "0123456789abcdef"
+
+fn push_hex_u64(mut out: str, val: u64) {
+    let shift: u64 = 60
+    loop {
+        let nib = ((val >> shift) & 0xFu64)
+        let b = HEX_CHARS.byte(nib)
+        if b < 128u8 {
+            out.push_byte(b)
+        }
+        if shift == 0 { break }
+        shift -= 4
+    }
+}
+
+/// Computes a deterministic 64-bit hex cache key from `(source_path, mtime, size_bytes)`.
+pub fn thumb_key(source_path: str, mtime: i64, size_bytes: i64) -> str {
+    let h = std.hash.Fnv64.new()
+    let path_bytes: [u8] = source_path
+    h.update(path_bytes)
+    let mt = mtime.to_u64()
+    let sz = size_bytes.to_u64()
+    let meta: [u8; 16] = [
+        (mt & 0xFFu64).to_u8(),
+        ((mt >> 8) & 0xFFu64).to_u8(),
+        ((mt >> 16) & 0xFFu64).to_u8(),
+        ((mt >> 24) & 0xFFu64).to_u8(),
+        ((mt >> 32) & 0xFFu64).to_u8(),
+        ((mt >> 40) & 0xFFu64).to_u8(),
+        ((mt >> 48) & 0xFFu64).to_u8(),
+        ((mt >> 56) & 0xFFu64).to_u8(),
+        (sz & 0xFFu64).to_u8(),
+        ((sz >> 8) & 0xFFu64).to_u8(),
+        ((sz >> 16) & 0xFFu64).to_u8(),
+        ((sz >> 24) & 0xFFu64).to_u8(),
+        ((sz >> 32) & 0xFFu64).to_u8(),
+        ((sz >> 40) & 0xFFu64).to_u8(),
+        ((sz >> 48) & 0xFFu64).to_u8(),
+        ((sz >> 56) & 0xFFu64).to_u8(),
+    ]
+    h.update(meta)
+    let out = std.text.with_capacity(16)
+    push_hex_u64(mut out, h.finish())
+    out
+}
+
+/// Returns the on-disk thumbnail cache filename (`<hash>.webp`) under `cache_dir`.
+pub fn thumb_path(cache_dir: str, source_path: str, mtime: i64, size_bytes: i64) -> str {
+    let name = thumb_key(source_path, mtime, size_bytes)
+    name.push(".webp")
+    std.path.join(cache_dir, name)
+}
+
+/// Returns true if a cached thumbnail file exists for the given source key.
+pub fn has_thumb(cache_dir: str, source_path: str, mtime: i64, size_bytes: i64) -> bool needs { std.sys.Fs } {
+    let p = thumb_path(cache_dir, source_path, mtime, size_bytes)
+    std.sys.Fs.exists(p) catch { _ => false }
+}
+
+/// Loads raw cached thumbnail bytes from disk.
+pub fn load_thumb_bytes(cache_dir: str, source_path: str, mtime: i64, size_bytes: i64) -> Option<Vec<u8>> needs { std.sys.Fs } {
+    let p = thumb_path(cache_dir, source_path, mtime, size_bytes)
+    let bytes = std.sys.Fs.read(p) catch { _ => return .None }
+    .Some(move bytes)
+}
+
+/// Saves raw encoded thumbnail bytes atomically under `cache_dir`.
+pub fn save_thumb_bytes(cache_dir: str, source_path: str, mtime: i64, size_bytes: i64, bytes: [u8]) -> str needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.make_dir_all(cache_dir)?
+    let p = thumb_path(cache_dir, source_path, mtime, size_bytes)
+    std.sys.Fs.write_atomic(p, bytes)?
+    p
+}
+
+/// Saves raw encoded thumbnail bytes atomically and returns `(path, signed_byte_delta)`
+/// so callers can maintain an exact running cache byte count even across overwrites.
+pub fn save_thumb_bytes_delta(cache_dir: str, source_path: str, mtime: i64, size_bytes: i64, bytes: [u8]) -> (str, i64) needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.make_dir_all(cache_dir)?
+    let p = thumb_path(cache_dir, source_path, mtime, size_bytes)
+    let prev_bytes: i64 = match (try std.sys.Fs.stat(p)) {
+        .Ok(st) => st.len.to_i64(),
+        .Err(_) => 0i64,
+    }
+    std.sys.Fs.write_atomic(p, bytes)?
+    let delta = bytes.len().to_i64() - prev_bytes
+    (p, delta)
+}
+
+/// Encodes a `DecodedImage` as compact WebP, writes it atomically, and returns `(path, signed_byte_delta)`.
+pub fn save_thumb_image_delta(cache_dir: str, source_path: str, mtime: i64, size_bytes: i64, img: view DecodedImage) -> (str, i64) needs { std.sys.Fs } fails { std.sys.IoError, MediaError } {
+    let tmp_img = image.Image {
+        w: img.w,
+        h: img.h,
+        pixels: img.rgba.clone(),
+    }
+    let encoded = image.webp_encode(tmp_img) catch { _ => fail .Malformed }
+    save_thumb_bytes_delta(cache_dir, source_path, mtime, size_bytes, encoded.view_of())?
+}
+
+/// Encodes a `DecodedImage` as compact WebP and writes it to the disk thumbnail cache.
+/// Note: `pkg/image.webp_encode` borrows an owning `image.Image`; prefer
+/// `save_thumb_image_owned` when transferring ownership to avoid copying the RGBA buffer.
+pub fn save_thumb_image(cache_dir: str, source_path: str, mtime: i64, size_bytes: i64, img: view DecodedImage) -> str needs { std.sys.Fs } fails { std.sys.IoError, MediaError } {
+    let (p, _delta) = save_thumb_image_delta(cache_dir, source_path, mtime, size_bytes, img)?
+    p
+}
+
+/// Encodes an owned `DecodedImage` as compact WebP without cloning its RGBA pixel buffer,
+/// writes it atomically, and returns `(returned_image, path, signed_byte_delta)` so callers
+/// (like thumbnail workers) can keep uploading the original RGBA pixels with zero copy.
+pub fn save_thumb_image_owned_delta(
+    cache_dir: str,
+    source_path: str,
+    mtime: i64,
+    size_bytes: i64,
+    move img: DecodedImage,
+) -> (DecodedImage, str, i64) needs { std.sys.Fs } {
+    let tmp_img = image.Image {
+        w: img.w,
+        h: img.h,
+        pixels: move img.rgba,
+    }
+    let encoded_res = try image.webp_encode(tmp_img)
+    let back = DecodedImage {
+        w: tmp_img.w,
+        h: tmp_img.h,
+        rgba: move tmp_img.pixels,
+    }
+    match encoded_res {
+        .Ok(encoded) => {
+            let (p, delta) = save_thumb_bytes_delta(cache_dir, source_path, mtime, size_bytes, encoded.view_of()) catch {
+                _ => ("", 0i64),
+            }
+            (move back, p, delta)
+        }
+        .Err(_) => (move back, "", 0i64),
+    }
+}
+
+/// Encodes an owned `DecodedImage` as compact WebP without cloning its RGBA pixel buffer
+/// and writes it atomically to the disk thumbnail cache.
+pub fn save_thumb_image_owned(cache_dir: str, source_path: str, mtime: i64, size_bytes: i64, move img: DecodedImage) -> str needs { std.sys.Fs } fails { std.sys.IoError, MediaError } {
+    let tmp_img = image.Image {
+        w: img.w,
+        h: img.h,
+        pixels: move img.rgba,
+    }
+    let encoded = image.webp_encode(tmp_img) catch { _ => fail .Malformed }
+    save_thumb_bytes(cache_dir, source_path, mtime, size_bytes, encoded.view_of())?
+}
+
+/// Removes `.webp` thumbnail files inside `cache_dir` whose filename is not in `keep_keys`.
+/// Returns the number of orphan files deleted.
+pub fn prune_orphans(cache_dir: str, keep_keys: [str]) -> u64 needs { std.sys.Fs } fails { std.sys.IoError } {
+    if !(std.sys.Fs.exists(cache_dir) catch { _ => false }) {
+        return 0
+    }
+    let keep: Set<str> = Set.new()
+    for k in keep_keys {
+        if k.ends_with(".webp") {
+            let _ = keep.insert(k.clone())
+        } else {
+            let fk = k.clone()
+            fk.push(".webp")
+            let _ = keep.insert(move fk)
+        }
+    }
+    let entries = std.sys.Fs.list(cache_dir)?
+    let removed: u64 = 0
+    for ent in entries {
+        if ent.kind == .Dir { continue }
+        if !ent.name.ends_with(".webp") { continue }
+        if !keep.contains(ent.name) {
+            let full = std.path.join(cache_dir, ent.name)
+            std.sys.Fs.remove(full) catch { _ => continue }
+            removed += 1
+        }
+    }
+    removed
+}

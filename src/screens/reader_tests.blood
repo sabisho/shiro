@@ -1,0 +1,247 @@
+namespace shiro
+
+@derive(Copy, Eq)
+priv enum ReaderTestMsg {
+    Back
+    ToggleHud
+    ToggleRtl
+    ToggleSpread
+    ToggleWebtoon
+    PrevPage
+    NextPage
+    Seek { page_idx: u64 }
+}
+
+priv fn rd_prev() -> ReaderTestMsg { .PrevPage }
+priv fn rd_next() -> ReaderTestMsg { .NextPage }
+priv fn rd_seek(page_idx: u64) -> ReaderTestMsg { .Seek { page_idx } }
+
+priv fn sample_slot(idx: u64) -> ReaderPageSlot {
+    ReaderPageSlot {
+        page_idx: idx,
+        image: ui.ImageId.none(),
+        width: 1200.0,
+        height: 1800.0,
+        is_loading: false,
+        is_error: false,
+        error_label: "",
+    }
+}
+
+test "canonical 640pt seam forces Single Page and hides Spread toggle on Phone" {
+    assert reader_effective_mode(.Spread, 390.0) == .Single
+    assert reader_effective_mode(.Spread, 639.0) == .Single
+    assert reader_effective_mode(.Spread, 640.0) == .Spread
+    assert reader_effective_mode(.Spread, 1440.0) == .Spread
+    assert reader_effective_mode(.Webtoon, 390.0) == .Webtoon
+
+    assert !reader_shows_spread_toggle(320.0)
+    assert !reader_shows_spread_toggle(639.0)
+    assert reader_shows_spread_toggle(640.0)
+    assert reader_shows_spread_toggle(1280.0)
+}
+
+test "reader_progress_fraction and fit_page_size clamp cleanly" {
+    assert reader_progress_fraction(0u64, 0u64) == 0.0
+    assert reader_progress_fraction(0u64, 1u64) == 1.0
+    assert reader_progress_fraction(0u64, 5u64) == 0.0
+    assert reader_progress_fraction(2u64, 5u64) == 0.5
+    assert reader_progress_fraction(99u64, 5u64) == 1.0
+
+    let fit = fit_page_size(1000.0, 2000.0, 800.0, 1000.0, 1.0)
+    assert fit.w == 500.0
+    assert fit.h == 1000.0
+
+    let zoomed = fit_page_size(1000.0, 2000.0, 800.0, 1000.0, 2.0)
+    assert zoomed.w == 1000.0
+    assert zoomed.h == 2000.0
+}
+
+test "reader_view renders desktop spread RTL, phone 320pt split truncation, and hidden HUD" {
+    let p = ThemePalette.blood()
+    let sh = ui.Window.headless(p.ui_theme())
+    let text = ui.TestText.default_fractional().as_outline()
+
+    // Desktop Spread RTL with HUD visible (4 frosted pills <= MAX_FROSTED)
+    let scene_d = ui.Scene.new<ReaderTestMsg>(1440.0, 900.0)
+    let props_d = ReaderViewProps {
+        series_name: "Vagabond",
+        volume_label: "Vol. 14",
+        mode: .Spread,
+        rtl: true,
+        hud_visible: true,
+        viewport_w: 1440.0,
+        viewport_h: 900.0,
+        zoom: 1.0,
+        pan_x: 0.0,
+        pan_y: 0.0,
+        page_label: "12 / 24",
+        page_idx: 11u64,
+        total_pages: 24u64,
+        left_slot: sample_slot(11u64),
+        right_slot: .Some(sample_slot(12u64)),
+        webtoon_total_h: 0.0,
+        webtoon_scroll_y: 0.0,
+        warning_label: "",
+    }
+    assert reader_hud_overlay_count(props_d) == 4u64
+    assert reader_hud_overlay_count(props_d) <= MAX_FROSTED
+    reader_view(mut scene_d.draft, p, props_d, [], .Back, .ToggleHud, .ToggleRtl, .ToggleSpread, .ToggleWebtoon, rd_prev, rd_next, rd_seek)
+    let laid_d = ui.engine.Laid.new(64u64)
+    ui.engine.place(scene_d.draft.decl, 1440.0, 900.0, text, mut laid_d)
+    assert laid_d.target.len() > 10u64
+
+    // Phone 320pt with very long series name (Spread forced to Single, toggle hidden)
+    let scene_m = ui.Scene.new<ReaderTestMsg>(320.0, 640.0)
+    let props_m = ReaderViewProps {
+        series_name: "A Very Long Unabridged Series Title That Must Truncate Before The Volume Label",
+        volume_label: "Vol. 14",
+        mode: .Spread,
+        rtl: true,
+        hud_visible: true,
+        viewport_w: 320.0,
+        viewport_h: 640.0,
+        zoom: 1.0,
+        pan_x: 0.0,
+        pan_y: 0.0,
+        page_label: "1 / 24",
+        page_idx: 0u64,
+        total_pages: 24u64,
+        left_slot: sample_slot(0u64),
+        right_slot: .Some(sample_slot(1u64)),
+        webtoon_total_h: 0.0,
+        webtoon_scroll_y: 0.0,
+        warning_label: "",
+    }
+    reader_view(mut scene_m.draft, ThemePalette.pink_bliss(), props_m, [], .Back, .ToggleHud, .ToggleRtl, .ToggleSpread, .ToggleWebtoon, rd_prev, rd_next, rd_seek)
+    let count_with_hud = scene_m.draft.node_count()
+    let laid_m = ui.engine.Laid.new(64u64)
+    ui.engine.place(scene_m.draft.decl, 320.0, 640.0, text, mut laid_m)
+    assert laid_m.target.len() > 8u64
+    let ctrl_id = ui.key("reader-root").child("hud-layer").child("hud-top").child("hud-controls-pill")
+    assert scene_m.draft.decl.find(ctrl_id.child("spread-toggle")).is_none()
+    assert scene_m.draft.decl.find(ctrl_id.child("webtoon-toggle")).is_some()
+
+    // Hidden HUD emits zero floating pills
+    let scene_h = ui.Scene.new<ReaderTestMsg>(1280.0, 720.0)
+    let props_h = ReaderViewProps {
+        series_name: "Vagabond",
+        volume_label: "Vol. 14",
+        mode: .Single,
+        rtl: false,
+        hud_visible: false,
+        viewport_w: 1280.0,
+        viewport_h: 720.0,
+        zoom: 1.0,
+        pan_x: 0.0,
+        pan_y: 0.0,
+        page_label: "1 / 10",
+        page_idx: 0u64,
+        total_pages: 10u64,
+        left_slot: sample_slot(0u64),
+        right_slot: .None,
+        webtoon_total_h: 0.0,
+        webtoon_scroll_y: 0.0,
+        warning_label: "",
+    }
+    assert reader_hud_overlay_count(props_h) == 0u64
+    reader_view(mut scene_h.draft, p, props_h, [], .Back, .ToggleHud, .ToggleRtl, .ToggleSpread, .ToggleWebtoon, rd_prev, rd_next, rd_seek)
+    assert scene_h.draft.node_count() < count_with_hud
+    let _ = sh.is_open()
+}
+
+test "reader_view emits valid Webtoon scroll layout" {
+    let p = ThemePalette.gruvbox()
+    let scene = ui.Scene.new<ReaderTestMsg>(800.0, 1000.0)
+    let slots: Vec<ReaderPageSlot> = [sample_slot(0u64), sample_slot(1u64), sample_slot(2u64)]
+    let props = ReaderViewProps {
+        series_name: "Solo Leveling",
+        volume_label: "Ch. 1",
+        mode: .Webtoon,
+        rtl: false,
+        hud_visible: true,
+        viewport_w: 800.0,
+        viewport_h: 1000.0,
+        zoom: 1.0,
+        pan_x: 0.0,
+        pan_y: 0.0,
+        page_label: "2 / 3",
+        page_idx: 1u64,
+        total_pages: 3u64,
+        left_slot: sample_slot(0u64),
+        right_slot: .None,
+        webtoon_total_h: 4000.0,
+        webtoon_scroll_y: 200.0,
+        warning_label: "",
+    }
+    reader_view(mut scene.draft, p, props, slots, .Back, .ToggleHud, .ToggleRtl, .ToggleSpread, .ToggleWebtoon, rd_prev, rd_next, rd_seek)
+    assert scene.draft.node_count() > 15u64
+}
+
+test "reader_scrubber_layout keeps 3- and 4-digit page counters single-line inside pill bounds" {
+    let text = ui.TestText.default_fractional().as_outline()
+    let p = ThemePalette.blood()
+    let widths: [f32; 5] = [320.0, 390.0, 640.0, 960.0, 1440.0]
+    let labels: [str; 3] = ["18–19 / 224", "999 / 999", "1234–1235 / 2000"]
+    let totals: [u64; 3] = [224u64, 999u64, 2000u64]
+    let max_single_line_h = FONT_META * 1.6
+
+    loop (wi: u64 = 0u64) {
+        if wi >= 5u64 { break }
+        let vw = widths[wi]
+        let is_phone = vw < BP_TABLET
+        let edge_pad: f32 = if is_phone { 12.0 } else { 18.0 }
+        let expected_pill_w = {
+            let raw = vw - edge_pad * 2.0
+            if raw > 840.0 { 840.0 } else { raw }
+        }
+        loop (li: u64 = 0u64) {
+            if li >= 3u64 { break }
+            let lbl = labels[li]
+            let tot = totals[li]
+            let mode: ReaderViewMode = if li == 1u64 { .Single } else { .Spread }
+            let eff_spread = !is_phone && mode is .Spread
+            let lay = reader_scrubber_layout(vw, edge_pad, is_phone, eff_spread, lbl, tot)
+            let total_used = lay.pad_x * 2.0 + lay.gap * 3.0 + lay.chev_size * 2.0 + (lay.track_w + 4.0) + lay.counter_w
+            assert total_used <= expected_pill_w + 0.01
+
+            let sc = ui.Scene.new<ReaderTestMsg>(vw, 640.0)
+            let props = ReaderViewProps {
+                series_name: "Vagabond",
+                volume_label: "Vol. 14",
+                mode,
+                rtl: true,
+                hud_visible: true,
+                viewport_w: vw,
+                viewport_h: 640.0,
+                zoom: 1.0,
+                pan_x: 0.0,
+                pan_y: 0.0,
+                page_label: lbl.clone(),
+                page_idx: 17u64,
+                total_pages: tot,
+                left_slot: sample_slot(17u64),
+                right_slot: if eff_spread { .Some(sample_slot(18u64)) } else { .None },
+                webtoon_total_h: 0.0,
+                webtoon_scroll_y: 0.0,
+                warning_label: "",
+            }
+            reader_view(mut sc.draft, p, props, [], .Back, .ToggleHud, .ToggleRtl, .ToggleSpread, .ToggleWebtoon, rd_prev, rd_next, rd_seek)
+            let laid = ui.engine.Laid.new(64u64)
+            ui.engine.place(sc.draft.decl, vw, 640.0, text, mut laid)
+            let base_id = ui.key("reader-root").child("hud-layer").child("hud-bottom-wrap").child("hud-scrubber-pill")
+            let .Some(pill_n) = sc.draft.decl.find(base_id) else { assert false; return }
+            let .Some(cnt_n) = sc.draft.decl.find(base_id.child("page-counter")) else { assert false; return }
+            let .Some(sr_n) = sc.draft.decl.find(base_id.child("scrub-right")) else { assert false; return }
+            let pill_r = laid.target[pill_n]
+            let cnt_r = laid.target[cnt_n]
+            let sr_r = laid.target[sr_n]
+            // Single-line (never wraps), never overlaps right chevron, never overflows pill.
+            assert cnt_r.h <= max_single_line_h
+            assert cnt_r.x + cnt_r.w <= sr_r.x + 0.5
+            assert sr_r.x + sr_r.w <= pill_r.x + pill_r.w + 0.5
+            continue(li + 1u64)
+        }
+        continue(wi + 1u64)
+    }
+}

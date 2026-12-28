@@ -1,0 +1,91 @@
+namespace shiro
+
+// ThemePalette-styled toggle switch matching official `ui.kit.REGULAR_SWITCH` geometry.
+// Uses real `v.spring` `SNAP` thumb glide (zero `Style.transition` to prevent double-sliding).
+
+/// Renders a toggle switch derived from `ThemePalette` and `ui.kit.REGULAR_SWITCH`.
+pub fn themed_switch<Msg>(
+    mut v: ui.View<Msg>,
+    key: str,
+    p: ThemePalette,
+    checked: bool,
+    min_touch_h: f32,
+    move on_toggle: Msg,
+) {
+    let sz = ui.kit.REGULAR_SWITCH
+    let pos = v.spring("${key}-pos", if checked { 1.0 } else { 0.0 }, motion.SNAP)
+    let clamped = ui.clamp01(pos)
+    let track_st = v.style(ui.Style {
+        bg: .Some(p.switch_off_track),
+        border: .Some(p.glass_rim),
+        border_w: 1.0,
+        radius: RADIUS_PILL,
+        corners: .Capsule,
+    })
+    let accent_st = v.style(ui.Style {
+        bg: .Some(p.accent_a),
+        gradient: .Some(ui.Gradient {
+            from: p.accent_a,
+            to: p.accent_b,
+            vertical: false,
+            rim_alpha: 0.0,
+        }),
+        opacity: clamped,
+        radius: RADIUS_PILL,
+        corners: .Capsule,
+    })
+    let knob = sz.thumb(clamped, 0.0)
+    let rail_pad = ui.Insets {
+        left: ui.nonneg_f32(knob.x),
+        top: ui.nonneg_f32(knob.y),
+        right: ui.nonneg_f32(sz.w - knob.w - knob.x),
+        bottom: ui.nonneg_f32(knob.y),
+    }
+    let thumb_st = v.style(ui.Style {
+        bg: .Some(p.switch_thumb),
+        radius: RADIUS_PILL,
+        corners: .Capsule,
+        shadow_blur: 2.0,
+        shadow_dy: 0.5,
+        shadow_alpha: 0.24,
+    })
+    let hit_st = v.style(ui.Style {
+        hover_bg: .Some(p.surface_hover),
+        pressed_bg: .Some(p.surface_active),
+        border: .Some(ui.Color.clear()),
+        hover_border: .Some(p.active_rim),
+        pressed_border: .Some(p.focus_ring),
+        border_w: 1.5,
+        radius: RADIUS_PILL,
+        corners: .Capsule,
+    })
+    let hit_h = if min_touch_h > sz.h { min_touch_h } else { sz.h }
+    let g_hit = v.open_row(key, ui.Box {
+        w: .Fixed { pt: sz.w + 6.0 },
+        h: .Fixed { pt: if hit_h < sz.h + 6.0 { sz.h + 6.0 } else { hit_h } },
+        style: hit_st,
+        align: .Center,
+        justify: .Center,
+    })
+    v.describe_switch(checked)
+    v.on_click(move on_toggle)
+    let g_track = v.open_stack("track", ui.Box {
+        w: .Fixed { pt: sz.w },
+        h: .Fixed { pt: sz.h },
+        style: track_st,
+        align: .Center,
+        justify: .Start,
+    })
+    v.rect("accent", ui.Box { w: .Fill, h: .Fill, style: accent_st })
+    let g_rail = v.open_row("rail", ui.Box {
+        w: .Fill,
+        h: .Fill,
+        pad: rail_pad,
+        align: .Center,
+        justify: .Start,
+    })
+    v.rect("thumb", ui.Box { w: .Fixed { pt: knob.w }, h: .Fixed { pt: knob.h }, style: thumb_st })
+    v.end(move g_rail)
+    v.end(move g_track)
+    v.end(move g_hit)
+}

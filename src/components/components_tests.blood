@@ -1,0 +1,61 @@
+namespace shiro
+
+@derive(Copy, Eq)
+priv enum GlassTestMsg {
+    Click
+}
+
+test "glass components build cleanly in headless scene with non-blocking overlays" {
+    let p = ThemePalette.blood()
+    let sh = ui.Window.headless(p.ui_theme())
+    let scene = ui.Scene.new<GlassTestMsg>(1280.0, 800.0)
+    let title_st = scene.draft.style(text_style(p, FONT_SECTION_TITLE, ui.FACE_SEMIBOLD, FONT_SECTION_TITLE * 1.25, p.ink_primary))
+
+    let slab_st = scene.draft.style(surface_slab(p, RADIUS_SLAB))
+    let pill_st = scene.draft.style(surface_pill(p))
+    scene.draft.col("root", ui.Box { w: .Fill, h: .Fill, gap: 16.0, pad: ui.Insets.all(24.0) }) { mut v =>
+        v.col("rail", ui.Box { w: .Fixed { pt: RAIL_W }, h: .Hug, style: slab_st, pad: ui.Insets.all(14.0), gap: 10.0 }) { mut v =>
+            brand_mark(mut v, "mark", p, 28.0)
+            v.label_styled("shiro", title_st)
+            primary_cta(mut v, "cta", "Continue", p, .Click)
+            keycap_chip(mut v, "kc", "/", p)
+        }
+        v.row("search", ui.Box { w: .Fixed { pt: 320.0 }, h: .Fixed { pt: TOPBAR_H }, style: pill_st, pad: ui.Insets.xy(16.0, 0.0), gap: 8.0, align: .Center }) { mut v =>
+            v.label_styled("Search library", title_st)
+            keycap_chip(mut v, "hint", "Ctrl+K", p)
+        }
+        v.row("row-1", ui.Box { w: .Fill, pad: ui.Insets.xy(0.0, 10.0), gap: 12.0, align: .Center }) { mut v =>
+            v.label_styled("Vol. 1", title_st)
+            progress_bar(mut v, "pb", p, 0.65, 120.0, 3.0)
+            unread_badge(mut v, "ub-3", p, 3u64)
+        }
+    }
+
+    assert scene.draft.node_count() > 0u64
+    let _ = sh.is_open()
+}
+
+test "unread_badge omits nodes when count is zero" {
+    let p = ThemePalette.gruvbox()
+    let scene = ui.Scene.new<GlassTestMsg>(400.0, 200.0)
+    let before: u64 = 0u64
+    let after_zero: u64 = 0u64
+    let after_nonzero: u64 = 0u64
+    scene.draft.row("root", ui.Box.hug()) { mut v =>
+        before = v.node_count()
+        unread_badge(mut v, "zero", p, 0u64)
+        after_zero = v.node_count()
+        unread_badge(mut v, "nonzero", p, 5u64)
+        after_nonzero = v.node_count()
+    }
+    assert after_zero == before
+    assert after_nonzero > before
+}
+
+test "clamp_progress bounds invalid and out-of-range values" {
+    assert clamp_progress(-0.5) == 0.0
+    assert clamp_progress(0.0) == 0.0
+    assert clamp_progress(0.42) == 0.42
+    assert clamp_progress(1.0) == 1.0
+    assert clamp_progress(2.5) == 1.0
+}

@@ -1,0 +1,392 @@
+namespace shiro
+
+// Two separate bounded GPU LRU `ImageId` pools (covers vs active reader pages).
+// Tracks eviction victims explicitly so the UI thread calls `Window.release_image`
+// deterministically and stale prefetch jobs never leak or overwrite newer chapters.
+
+/// Default cover/thumbnail GPU cache entry cap (`DESIGN.md` / `ARCHITECTURE.md`).
+pub const THUMB_CACHE_MAX_ENTRIES: u64 = 160u64
+/// Default cover/thumbnail GPU cache byte budget (96 MiB RGBA8).
+pub const THUMB_CACHE_MAX_BYTES: u64 = 96u64 * 1024u64 * 1024u64
+/// Default active reader page GPU cache entry cap.
+pub const PAGE_CACHE_MAX_ENTRIES: u64 = 32u64
+/// Default active reader page GPU cache byte budget (320 MiB RGBA8).
+pub const PAGE_CACHE_MAX_BYTES: u64 = 320u64 * 1024u64 * 1024u64
+
+/// Computes straight RGBA8 byte footprint for a texture of `(width, height)`.
+@budget(max_heap_allocs: 0)
+pub fn rgba8_byte_size(width: u32, height: u32) -> u64 {
+    width.to_u64() * height.to_u64() * 4u64
+}
+
+/// Internal slot entry owned by a `TexPool` (never `Copy` since it owns `key`).
+pub struct TexEntry {
+    pub key: str
+    pub image: ui.ImageId
+    pub width: u32
+    pub height: u32
+    pub bytes: u64
+    pub last_used: u64
+    pub alive: bool
+}
+
+/// Bounded LRU pool of GPU `ui.ImageId` handles with O(1) key lookup
+/// and deterministic eviction queuing for `Window.release_image`.
+pub struct TexPool {
+    entries: Vec<TexEntry>
+    free_slots: Vec<u64>
+    index: Map<str, u64>
+    pending_evictions: Vec<ui.ImageId>
+    pub max_entries: u64
+    pub max_bytes: u64
+    live_entries: u64
+    live_bytes: u64
+    tick: u64
+}
+
+/// Creates a bounded `TexPool` with entry and RGBA8 byte limits.
+pub fn TexPool.new(max_entries: u64, max_bytes: u64) -> TexPool {
+    let cap = if max_entries < 256u64 { max_entries } else { 256u64 }
+    TexPool {
+        entries: Vec.with_capacity(cap),
+        free_slots: [],
+        index: Map.new(),
+        pending_evictions: [],
+        max_entries,
+        max_bytes,
+        live_entries: 0u64,
+        live_bytes: 0u64,
+        tick: 0u64,
+    }
+}
+
+/// Number of live textures currently held by the pool.
+@budget(max_heap_allocs: 0)
+pub fn TexPool.len(pool: TexPool) -> u64 {
+    pool.live_entries
+}
+
+/// Total accounted RGBA8 bytes currently held by live textures in the pool.
+@budget(max_heap_allocs: 0)
+pub fn TexPool.bytes_used(pool: TexPool) -> u64 {
+    pool.live_bytes
+}
+
+/// Number of evicted `ui.ImageId` handles waiting for `flush_evictions`.
+@budget(max_heap_allocs: 0)
+pub fn TexPool.pending_eviction_count(pool: TexPool) -> u64 {
+    pool.pending_evictions.len()
+}
+
+/// Returns true when `key` is live in the pool without disturbing LRU order.
+@budget(max_heap_allocs: 0)
+pub fn TexPool.contains(pool: TexPool, key: str) -> bool {
+    pool.index.contains(key)
+}
+
+@budget(max_heap_allocs: 0)
+priv fn TexPool.next_tick(mut pool: TexPool) -> u64 {
+    pool.tick += 1u64
+    pool.tick
+}
+
+priv fn TexPool.queue_release(mut pool: TexPool, id: ui.ImageId) {
+    if !id.is_none() {
+        pool.pending_evictions.push(id)
+    }
+}
+
+/// Returns the cached `ui.ImageId` for `key` without promoting it to MRU.
+@budget(max_heap_allocs: 0)
+pub fn TexPool.peek(pool: TexPool, key: str) -> Option<ui.ImageId> {
+    let slot = pool.index.lookup(key)?
+    if slot >= pool.entries.len() || !pool.entries[slot].alive {
+        .None
+    } else {
+        .Some(pool.entries[slot].image)
+    }
+}
+
+/// Promotes `key` to MRU if present; returns `true` when found.
+@budget(max_heap_allocs: 0)
+pub fn TexPool.touch(mut pool: TexPool, key: str) -> bool {
+    let slot = pool.index.lookup(key) ?? return false
+    if slot >= pool.entries.len() || !pool.entries[slot].alive {
+        return false
+    }
+    pool.entries[slot].last_used = pool.next_tick()
+    true
+}
+
+/// Looks up `key` in O(1) and promotes it to most-recently-used on hit.
+@budget(max_heap_allocs: 0)
+pub fn TexPool.get(mut pool: TexPool, key: str) -> Option<ui.ImageId> {
+    let slot = pool.index.lookup(key)?
+    if slot >= pool.entries.len() || !pool.entries[slot].alive {
+        return .None
+    }
+    pool.entries[slot].last_used = pool.next_tick()
+    .Some(pool.entries[slot].image)
+}
+
+/// Finds the slot index of the least-recently-used alive entry.
+@budget(max_heap_allocs: 0)
+priv fn TexPool.find_lru_slot(pool: TexPool) -> Option<u64> {
+    let n = pool.entries.len()
+    let found = false
+    let best_slot: u64 = 0u64
+    let best_tick: u64 = std.u64.MAX
+    loop (i: u64 = 0u64) {
+        if i >= n { break }
+        if pool.entries[i].alive && (!found || pool.entries[i].last_used < best_tick) {
+            found = true
+            best_slot = i
+            best_tick = pool.entries[i].last_used
+        }
+        continue(i + 1u64)
+    }
+    if found { .Some(best_slot) } else { .None }
+}
+
+priv fn TexPool.evict_slot(mut pool: TexPool, slot: u64) -> Option<ui.ImageId> {
+    if slot >= pool.entries.len() || !pool.entries[slot].alive {
+        return .None
+    }
+    let old_key = std.mem.take(mut pool.entries[slot].key)
+    let evicted = pool.entries[slot].image
+    let old_bytes = pool.entries[slot].bytes
+    pool.entries[slot].image = ui.ImageId.none()
+    pool.entries[slot].width = 0u32
+    pool.entries[slot].height = 0u32
+    pool.entries[slot].bytes = 0u64
+    pool.entries[slot].last_used = 0u64
+    pool.entries[slot].alive = false
+    let _ = pool.index.remove(old_key)
+    pool.free_slots.push(slot)
+    if pool.live_entries > 0u64 {
+        pool.live_entries -= 1u64
+    }
+    if pool.live_bytes >= old_bytes {
+        pool.live_bytes -= old_bytes
+    } else {
+        pool.live_bytes = 0u64
+    }
+    if evicted.is_none() {
+        .None
+    } else {
+        pool.pending_evictions.push(evicted)
+        .Some(evicted)
+    }
+}
+
+priv fn TexPool.enforce_budget(mut pool: TexPool) {
+    loop {
+        let over_entries = pool.live_entries > pool.max_entries
+        let over_bytes = pool.live_bytes > pool.max_bytes && (pool.max_bytes == 0u64 || pool.live_entries > 1u64)
+        if !over_entries && !over_bytes {
+            break
+        }
+        let victim = pool.find_lru_slot() ?? break
+        let _ = pool.evict_slot(victim)
+    }
+}
+
+/// Inserts or replaces a texture under `key`, marking it MRU and queuing any evicted
+/// `ui.ImageId` handles (plus any displaced image on replace) for `flush_evictions`.
+pub fn TexPool.put(
+    mut pool: TexPool,
+    move key: str,
+    image: ui.ImageId,
+    width: u32,
+    height: u32,
+    bytes: u64,
+) {
+    if pool.max_entries == 0u64 || pool.max_bytes == 0u64 {
+        pool.queue_release(image)
+        return
+    }
+    let stamp = pool.next_tick()
+    let existing = pool.index.lookup(key)
+    if existing is .Some(slot) {
+        if slot < pool.entries.len() && pool.entries[slot].alive {
+            let prev = pool.entries[slot].image
+            let prev_bytes = pool.entries[slot].bytes
+            if !prev.is_none() && prev != image {
+                pool.pending_evictions.push(prev)
+            }
+            if pool.live_bytes >= prev_bytes {
+                pool.live_bytes -= prev_bytes
+            } else {
+                pool.live_bytes = 0u64
+            }
+            pool.entries[slot].image = image
+            pool.entries[slot].width = width
+            pool.entries[slot].height = height
+            pool.entries[slot].bytes = bytes
+            pool.entries[slot].last_used = stamp
+            pool.live_bytes += bytes
+            pool.enforce_budget()
+            return
+        }
+    }
+    let map_key = key.clone()
+    let entry = TexEntry {
+        key: move key,
+        image,
+        width,
+        height,
+        bytes,
+        last_used: stamp,
+        alive: true,
+    }
+    let slot: u64 = if pool.free_slots.len() > 0u64 {
+        let reused = pool.free_slots.pop() catch { _ => pool.entries.len() }
+        if reused < pool.entries.len() {
+            pool.entries[reused] = move entry
+            reused
+        } else {
+            let ix = pool.entries.len()
+            pool.entries.push(move entry)
+            ix
+        }
+    } else {
+        let ix = pool.entries.len()
+        pool.entries.push(move entry)
+        ix
+    }
+    pool.index.insert(move map_key, slot)
+    pool.live_entries += 1u64
+    pool.live_bytes += bytes
+    pool.enforce_budget()
+}
+
+/// Removes `key` from the pool, queuing its `ui.ImageId` for deterministic release.
+pub fn TexPool.remove(mut pool: TexPool, key: str) -> Option<ui.ImageId> {
+    let slot = pool.index.lookup(key)?
+    pool.evict_slot(slot)
+}
+
+/// Drains and returns all evicted `ui.ImageId` handles queued since the last drain.
+pub fn TexPool.take_evictions(mut pool: TexPool) -> Vec<ui.ImageId> {
+    std.mem.take(mut pool.pending_evictions)
+}
+
+/// Releases every queued evicted texture on the UI thread via `Window.release_image`.
+pub fn TexPool.flush_evictions(mut pool: TexPool, mut sh: ui.Window) needs { ui.WindowHost } {
+    let n = pool.pending_evictions.len()
+    loop (i: u64 = 0u64) {
+        if i >= n { break }
+        let id = pool.pending_evictions[i]
+        if !id.is_none() {
+            sh.release_image(id)
+        }
+        continue(i + 1u64)
+    }
+    pool.pending_evictions.clear()
+}
+
+/// Releases every live and pending texture in the pool and resets all counters.
+pub fn TexPool.clear_all(mut pool: TexPool, mut sh: ui.Window) needs { ui.WindowHost } {
+    let n = pool.entries.len()
+    loop (i: u64 = 0u64) {
+        if i >= n { break }
+        if pool.entries[i].alive {
+            let id = pool.entries[i].image
+            if !id.is_none() {
+                sh.release_image(id)
+            }
+            pool.entries[i].key = ""
+            pool.entries[i].image = ui.ImageId.none()
+            pool.entries[i].width = 0u32
+            pool.entries[i].height = 0u32
+            pool.entries[i].bytes = 0u64
+            pool.entries[i].last_used = 0u64
+            pool.entries[i].alive = false
+        }
+        continue(i + 1u64)
+    }
+    pool.flush_evictions(mut sh)
+    pool.free_slots.clear()
+    pool.index.clear()
+    pool.live_entries = 0u64
+    pool.live_bytes = 0u64
+}
+
+/// Isolated dual-pool GPU texture cache with stale-generation rejection for page prefetches.
+pub struct TexCache {
+    pub thumbs: TexPool
+    pub pages: TexPool
+    pub generation: u64
+}
+
+/// Creates a `TexCache` using the canonical cover (160 / 96 MiB) and page (32 / 320 MiB) caps.
+pub fn TexCache.new() -> TexCache {
+    TexCache {
+        thumbs: TexPool.new(THUMB_CACHE_MAX_ENTRIES, THUMB_CACHE_MAX_BYTES),
+        pages: TexPool.new(PAGE_CACHE_MAX_ENTRIES, PAGE_CACHE_MAX_BYTES),
+        generation: 1u64,
+    }
+}
+
+/// Creates a `TexCache` with explicit per-pool caps (useful for tests and tight-memory hosts).
+pub fn TexCache.with_caps(
+    thumb_entries: u64,
+    thumb_bytes: u64,
+    page_entries: u64,
+    page_bytes: u64,
+) -> TexCache {
+    TexCache {
+        thumbs: TexPool.new(thumb_entries, thumb_bytes),
+        pages: TexPool.new(page_entries, page_bytes),
+        generation: 1u64,
+    }
+}
+
+/// Advances the active chapter generation counter so in-flight stale prefetch jobs are discarded.
+@budget(max_heap_allocs: 0)
+pub fn TexCache.advance_generation(mut cache: TexCache) -> u64 {
+    cache.generation += 1u64
+    cache.generation
+}
+
+/// Returns `true` only when a finished prefetch job matches the current reader generation.
+@budget(max_heap_allocs: 0)
+pub fn TexCache.should_accept(cache: TexCache, job_gen: u64) -> bool {
+    job_gen == cache.generation
+}
+
+/// Inserts a decoded reader page only if `job_gen` is still current.
+/// Stale images are queued for deterministic GPU release instead of polluting the pool.
+pub fn TexCache.put_page_if_current(
+    mut cache: TexCache,
+    job_gen: u64,
+    move key: str,
+    image: ui.ImageId,
+    width: u32,
+    height: u32,
+    bytes: u64,
+) -> bool {
+    if !cache.should_accept(job_gen) {
+        cache.pages.queue_release(image)
+        return false
+    }
+    cache.pages.put(move key, image, width, height, bytes)
+    true
+}
+
+/// Flushes pending evictions across both isolated pools on the UI thread.
+pub fn TexCache.flush_evictions(mut cache: TexCache, mut sh: ui.Window) needs { ui.WindowHost } {
+    cache.thumbs.flush_evictions(mut sh)
+    cache.pages.flush_evictions(mut sh)
+}
+
+/// Clears only the active reader page pool (covers remain hot for instant back-navigation).
+pub fn TexCache.clear_pages(mut cache: TexCache, mut sh: ui.Window) needs { ui.WindowHost } {
+    cache.pages.clear_all(mut sh)
+}
+
+/// Releases every texture across both pools on window shutdown.
+pub fn TexCache.clear_all(mut cache: TexCache, mut sh: ui.Window) needs { ui.WindowHost } {
+    cache.thumbs.clear_all(mut sh)
+    cache.pages.clear_all(mut sh)
+}

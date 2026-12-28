@@ -1,0 +1,249 @@
+namespace shiro
+
+test "classify_image_ext strictly enforces allowlist and flags avif/jxl" {
+    assert classify_image_ext("001.png") == .Supported
+    assert classify_image_ext("002.JPG") == .Supported
+    assert classify_image_ext("cover.Jpeg") == .Supported
+    assert classify_image_ext("dir/004.WebP") == .Supported
+
+    assert classify_image_ext("005.avif") == .UnsupportedCodec
+    assert classify_image_ext("006.JXL") == .UnsupportedCodec
+
+    assert classify_image_ext("anim.gif") == .Ignored
+    assert classify_image_ext("scan.bmp") == .Ignored
+    assert classify_image_ext("scan.tiff") == .Ignored
+    assert classify_image_ext("raw.qoi") == .Ignored
+    assert classify_image_ext("raw.ppm") == .Ignored
+    assert classify_image_ext("ComicInfo.xml") == .Ignored
+    assert classify_image_ext(".png") == .Ignored
+    assert classify_image_ext("noext") == .Ignored
+}
+
+test "is_ignored_archive_entry filters macOS metadata, dotfiles, and dirs" {
+    assert is_ignored_archive_entry("__MACOSX/._001.png")
+    assert is_ignored_archive_entry("ch1/.DS_Store")
+    assert is_ignored_archive_entry(".hidden.png")
+    assert is_ignored_archive_entry("ch1/")
+    assert !is_ignored_archive_entry("ch1/001.png")
+    assert !is_ignored_archive_entry("第1話/002.webp")
+}
+
+test "list_cbz_pages sorts naturally, ignores macOS junk, and finds ComicInfo.xml" {
+    let ar = zip.Archive.new()
+    try {
+        ar.put("010.png", [1u8, 2u8], .Stored)?
+        ar.put("002.jpg", [3u8, 4u8], .Stored)?
+        ar.put("003.avif", [5u8], .Stored)?
+        ar.put("004.gif", [6u8], .Stored)?
+        ar.put("__MACOSX/._002.jpg", [7u8], .Stored)?
+        ar.put(".hidden.png", [8u8], .Stored)?
+        ar.put("sub/ComicInfo.xml", std.bytes.of_str("<ComicInfo/>").view_of(), .Stored)?
+        ar.put("ComicInfo.xml", std.bytes.of_str("<ComicInfo/>").view_of(), .Stored)?
+    } catch { _ => assert false }
+
+    let data = ar.to_bytes()
+    let pages = list_cbz_pages(data.view_of()) catch { _ => [] }
+    assert pages.len() == 3
+    assert pages[0].name == "002.jpg"
+    assert pages[0].index == 0
+    assert pages[0].support == .Supported
+    assert pages[1].name == "003.avif"
+    assert pages[1].index == 1
+    assert pages[1].support == .UnsupportedCodec
+    assert pages[2].name == "010.png"
+    assert pages[2].index == 2
+    assert has_unsupported_codec_pages(pages.view_of())
+
+    let ci = find_comic_info_entry(data.view_of())
+    assert ci.is_some()
+    let .Some(idx) = ci else { return }
+    assert ar.entries()[idx].path == "ComicInfo.xml"
+
+    let cbz = OpenCbz.from_bytes(data.view_of()) catch { _ => {
+        assert false
+        return
+    } }
+    assert cbz.page_count() == 3
+    assert cbz.pages()[0].name == "002.jpg"
+    let p0 = cbz.read_page(0) catch { _ => [] }
+    assert p0.len() == 2 && p0[0] == 3u8 && p0[1] == 4u8
+    let reusable: Vec<u8> = []
+    let n0 = cbz.read_page_into(2, mut reusable) catch { _ => 0 }
+    assert n0 == 2 && reusable.len() == 2 && reusable[0] == 1u8
+    let p0_one = read_cbz_page_from_bytes(data.view_of(), cbz.pages()[0]) catch { _ => [] }
+    assert p0_one.len() == 2 && p0_one[1] == 4u8
+}
+
+test "list_dir_pages and read_page_bytes work on TempDir" {
+    provide { std.sys.SystemEnv, std.sys.SystemFs } {
+        let tmp = std.r#test.TempDir.with_prefix("shiro-src-") catch { _ => return }
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let dir = std.r#test.TempDir.path(tmp)
+        let p1 = std.path.join(dir, "page10.png")
+        let p2 = std.path.join(dir, "page2.webp")
+        let p3 = std.path.join(dir, "page3.jxl")
+        let p4 = std.path.join(dir, "ignore.gif")
+        try {
+            std.sys.Fs.write(p1, [10u8, 20u8])?
+            std.sys.Fs.write(p2, [30u8, 40u8, 50u8])?
+            std.sys.Fs.write(p3, [60u8])?
+            std.sys.Fs.write(p4, [70u8])?
+            let pages = list_dir_pages(dir)?
+            assert pages.len() == 3
+            assert pages[0].name == "page2.webp"
+            assert pages[1].name == "page3.jxl"
+            assert pages[1].support == .UnsupportedCodec
+            assert pages[2].name == "page10.png"
+            let b = read_page_bytes(.Dir, dir, pages[0]) catch { _ => [] }
+            assert b.len() == 3
+            assert b[0] == 30u8
+        } catch { _ => assert false }
+    }
+}
+
+test "cbz size limits allow 2 GiB archives while keeping per-entry caps tight" {
+    let opts = cbz_zip_options()
+    assert CBZ_MAX_ARCHIVE_BYTES == 2_147_483_648u64
+    assert CBZ_MAX_INFLATED_BYTES == 2_147_483_648u64
+    assert CBZ_MAX_ENTRY_BYTES == 33_554_432u64
+    assert CBZ_MAX_INFLATE_BYTES == 33_554_432u64
+    assert CBZ_MAX_ENTRIES == 4_096u64
+    assert CBZ_MAX_METADATA_BYTES == 1_048_576u64
+    assert opts.max_archive_bytes == 2_147_483_648u64
+    assert opts.max_inflated_bytes == 2_147_483_648u64
+    assert opts.max_entry_bytes == 33_554_432u64
+    assert opts.max_inflate_bytes == 33_554_432u64
+
+    let meta = cbz_metadata_options()
+    assert meta.max_archive_bytes == 2_147_483_648u64
+    assert meta.max_entry_bytes == 1_048_576u64
+    assert meta.max_inflate_bytes == 1_048_576u64
+}
+
+test "pkg/zip enforces archive, aggregate, entry, and count limits on small synthetic archives" {
+    let ar = zip.Archive.new()
+    try {
+        ar.put("001.png", [1u8, 2u8, 3u8, 4u8, 5u8, 6u8, 7u8, 8u8], .Stored)?
+        ar.put("002.png", [9u8, 10u8, 11u8, 12u8, 13u8, 14u8, 15u8, 16u8], .Stored)?
+    } catch { _ => assert false }
+    let wire = ar.to_bytes()
+
+    let too_big_archive = try {
+        let _ = zip.Archive.from_bytes_with(wire.view_of(), zip.Options {
+            max_archive_bytes: wire.len() - 1u64,
+        })?
+        false
+    } catch {
+        zip.Error.ArchiveTooLarge { size, limit } => size == wire.len() && limit == wire.len() - 1u64,
+        _ => false,
+    }
+    assert too_big_archive
+
+    let too_big_agg = try {
+        let _ = zip.Archive.from_bytes_with(wire.view_of(), zip.Options {
+            max_archive_bytes: wire.len() + 1024u64,
+            max_entry_bytes: 16u64,
+            max_inflated_bytes: 12u64,
+        })?
+        false
+    } catch {
+        zip.Error.AggregateTooLarge { limit, .. } => limit == 12u64,
+        _ => false,
+    }
+    assert too_big_agg
+
+    let too_big_entry = try {
+        let _ = zip.Archive.from_bytes_with(wire.view_of(), zip.Options {
+            max_archive_bytes: wire.len() + 1024u64,
+            max_entry_bytes: 7u64,
+            max_inflated_bytes: 1024u64,
+        })?
+        false
+    } catch {
+        zip.Error.EntryTooLarge { size, limit } => size == 8u64 && limit == 7u64,
+        _ => false,
+    }
+    assert too_big_entry
+
+    let too_many = try {
+        let _ = zip.Archive.from_bytes_with(wire.view_of(), zip.Options {
+            max_archive_bytes: wire.len() + 1024u64,
+            max_entries: 1u64,
+        })?
+        false
+    } catch {
+        zip.Error.TooManyEntries { count, limit } => count == 2u64 && limit == 1u64,
+        _ => false,
+    }
+    assert too_many
+}
+
+test "format_zip_error and format_archive_warning show basename and real reason" {
+    assert path_basename("/home/user/manga/Vol 01.cbz") == "Vol 01.cbz"
+    assert path_basename("C:\\manga\\Vol 02.cbz") == "Vol 02.cbz"
+    assert path_basename("plain.cbz") == "plain.cbz"
+
+    let m_arch = format_zip_error(.ArchiveTooLarge { size: 2_200_000_000u64, limit: 2_147_483_648u64 })
+    assert m_arch.contains("too large") && m_arch.contains("2048 MiB")
+
+    let m_agg = format_zip_error(.AggregateTooLarge { used: 2_000_000_000u64, size: 200_000_000u64, limit: 2_147_483_648u64 })
+    assert m_agg.contains("uncompressed") && m_agg.contains("2048 MiB")
+
+    let m_entry = format_zip_error(.EntryTooLarge { size: 40_000_000u64, limit: 33_554_432u64 })
+    assert m_entry.contains("page inside") && m_entry.contains("32 MiB")
+
+    let m_comp = format_zip_error(.Unsupported { feature: .CompressionMethod { method: 9u16 } })
+    assert m_comp.contains("Unsupported compression") && m_comp.contains("9")
+
+    let m_enc = format_zip_error(.Unsupported { feature: .Encrypted })
+    assert m_enc.contains("encrypted")
+
+    let m_split = format_zip_error(.Unsupported { feature: .SplitArchive })
+    assert m_split.contains("Split")
+
+    let m_name = format_zip_error(.InvalidName { len: 10u64 })
+    assert m_name.contains("non-UTF-8")
+
+    let m_crc = format_zip_error(.CrcMismatch)
+    assert m_crc.contains("checksum")
+
+    let warn = format_archive_warning("/a/b/Book.cbz", m_comp)
+    assert warn.starts_with("Book.cbz: ") && warn.contains("Unsupported compression")
+}
+
+test "ArchiveSlot keeps at most one archive open and releases non-reader archives" {
+    provide { std.sys.SystemEnv, std.sys.SystemFs } {
+        let tmp = std.r#test.TempDir.with_prefix("shiro-slot-") catch { std.sys.IoError { .. } => return }
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let dir = std.r#test.TempDir.path(tmp)
+        let p1 = std.path.join(dir, "v1.cbz")
+        let p2 = std.path.join(dir, "v2.cbz")
+        try {
+            let a1 = zip.Archive.new()
+            a1.put("001.png", [1u8, 2u8], .Stored) catch { _ => assert false }
+            std.sys.Fs.write(p1, a1.to_bytes())?
+            let a2 = zip.Archive.new()
+            a2.put("001.png", [3u8, 4u8], .Stored) catch { _ => assert false }
+            std.sys.Fs.write(p2, a2.to_bytes())?
+
+            let slot = ArchiveSlot.empty()
+            slot.ensure_open(p1) catch { _ => assert false }
+            assert slot.path == p1 && slot.cbz.is_some()
+            // Not reader-owned -> released immediately.
+            slot.release_if_not_reader()
+            assert slot.path == "" && slot.cbz.is_none()
+
+            // Reader-owned -> stays cached across calls until switched or closed.
+            slot.reader_path = p1.clone()
+            slot.ensure_open(p1) catch { _ => assert false }
+            slot.release_if_not_reader()
+            assert slot.path == p1 && slot.cbz.is_some()
+
+            // Switching to another archive evicts p1 first and opens p2.
+            slot.ensure_open(p2) catch { _ => assert false }
+            assert slot.path == p2 && slot.cbz.is_some()
+            slot.close_reader()
+            assert slot.reader_path == "" && slot.path == "" && slot.cbz.is_none()
+        } catch { _ => assert false }
+    }
+}

@@ -1,0 +1,49 @@
+namespace shiro
+
+// Centered empty-state layout shared by Library (no folders) and Continue Reading.
+
+/// Options for `empty_state`.
+pub struct EmptyStateSpec {
+    pub key: str
+    pub title: str
+    pub body: str
+    pub cta_key: str
+    pub cta_label: str
+    pub min_h: f32
+    pub gap: f32
+    pub show_brand_mark: bool
+    pub is_phone: bool
+}
+
+/// Renders a centered empty state with optional brand mark, title, body copy, and primary CTA.
+pub fn empty_state<Msg>(
+    mut v: ui.View<Msg>,
+    p: ThemePalette,
+    spec: EmptyStateSpec,
+    move on_cta: Msg,
+) {
+    let title_fs = if spec.is_phone { FONT_DISPLAY_MOBILE } else { FONT_PAGE_TITLE }
+    let title_st = v.style(ui.Style {
+        text_align: .Some(.Center),
+        ..text_style(p, title_fs, ui.FACE_BOLD, title_fs * 1.35, p.ink_primary)
+    })
+    let body_st = v.style(ui.Style {
+        text_align: .Some(.Center),
+        ..text_style(p, FONT_BODY, ui.FACE_REGULAR, FONT_BODY * 1.45, p.ink_secondary)
+    })
+    let g_empty = v.open_col(spec.key, ui.Box {
+        w: .Fill,
+        h: .Fixed { pt: spec.min_h },
+        pad: ui.Insets.xy(16.0, 0.0),
+        gap: spec.gap,
+        align: .Center,
+        justify: .Center,
+    })
+    if spec.show_brand_mark {
+        brand_mark(mut v, "empty-mark", p, 44.0)
+    }
+    v.text_box("empty-title", spec.title, .Fill, .Hug, title_st)
+    v.text_box("empty-body", spec.body, .Fill, .Hug, body_st)
+    primary_cta(mut v, spec.cta_key, spec.cta_label, p, move on_cta)
+    v.end(move g_empty)
+}

@@ -1,0 +1,182 @@
+namespace shiro
+
+pub const MIN_ZOOM: f32 = 1.0
+pub const MAX_ZOOM: f32 = 4.0
+
+/// Camera state for single/spread zoom-pan and vertical webtoon scrolling (20 bytes, `Copy`).
+@derive(Copy, Show)
+pub struct ReaderViewport {
+    pub zoom: f32,
+    pub pan_x: f32,
+    pub pan_y: f32,
+    pub fit: FitMode,
+    pub scroll_y: f32,
+}
+
+@budget(max_heap_allocs: 0)
+pub fn ReaderViewport.default() -> ReaderViewport {
+    ReaderViewport {
+        zoom: MIN_ZOOM,
+        pan_x: 0.0,
+        pan_y: 0.0,
+        fit: .FitScreen,
+        scroll_y: 0.0,
+    }
+}
+
+@budget(max_heap_allocs: 0)
+fn clamp_f32(v: f32, lo: f32, hi: f32) -> f32 {
+    if v < lo { lo } else if v > hi { hi } else { v }
+}
+
+/// Computes the rendered `(w, h)` of a page given source dimensions, available
+/// viewport space, fit mode, and zoom factor (clamped to `MIN_ZOOM..=MAX_ZOOM`).
+@budget(max_heap_allocs: 0)
+pub fn fit_page_rect(src_w: f32, src_h: f32, avail_w: f32, avail_h: f32, fit: FitMode, zoom: f32) -> (f32, f32) {
+    if src_w <= 0.0 || src_h <= 0.0 || avail_w <= 0.0 || avail_h <= 0.0 {
+        return (0.0, 0.0)
+    }
+    let z = clamp_f32(zoom, MIN_ZOOM, MAX_ZOOM)
+    let (bw, bh) = match fit {
+        .FitWidth => {
+            let scale = avail_w / src_w
+            (avail_w, src_h * scale)
+        }
+        .FitHeight => {
+            let scale = avail_h / src_h
+            (src_w * scale, avail_h)
+        }
+        .FitScreen => {
+            let sx = avail_w / src_w
+            let sy = avail_h / src_h
+            let scale = if sx < sy { sx } else { sy }
+            (src_w * scale, src_h * scale)
+        }
+        .Original => (src_w, src_h),
+    }
+    (bw * z, bh * z)
+}
+
+/// Clamps `vp.pan_x` and `vp.pan_y` so zoomed content `(content_w, content_h)` never
+/// leaves dead margins inside `(avail_w, avail_h)`. When content fits, pan snaps to `0.0`.
+@budget(max_heap_allocs: 0)
+pub fn clamp_pan(mut vp: ReaderViewport, content_w: f32, content_h: f32, avail_w: f32, avail_h: f32) {
+    let max_x = if content_w > avail_w { (content_w - avail_w) * 0.5 } else { 0.0 }
+    let max_y = if content_h > avail_h { (content_h - avail_h) * 0.5 } else { 0.0 }
+    vp.pan_x = clamp_f32(vp.pan_x, -max_x, max_x)
+    vp.pan_y = clamp_f32(vp.pan_y, -max_y, max_y)
+}
+
+/// Multiplies `vp.zoom` by `factor` (clamped to `MIN_ZOOM..=MAX_ZOOM`), scales the
+/// current zoomed `(content_w, content_h)` and pan offset by the zoom ratio, and clamps pan.
+@budget(max_heap_allocs: 0)
+pub fn zoom_by(mut vp: ReaderViewport, factor: f32, content_w: f32, content_h: f32, avail_w: f32, avail_h: f32) {
+    if factor <= 0.0 || factor != factor {
+        return
+    }
+    let old_zoom = clamp_f32(vp.zoom, MIN_ZOOM, MAX_ZOOM)
+    let new_zoom = clamp_f32(old_zoom * factor, MIN_ZOOM, MAX_ZOOM)
+    let ratio = new_zoom / old_zoom
+    vp.zoom = new_zoom
+    vp.pan_x *= ratio
+    vp.pan_y *= ratio
+    clamp_pan(mut vp, content_w * ratio, content_h * ratio, avail_w, avail_h)
+}
+
+/// Translates `vp` pan by `(dx, dy)` and clamps against `(content_w, content_h)`.
+@budget(max_heap_allocs: 0)
+pub fn pan_by(mut vp: ReaderViewport, dx: f32, dy: f32, content_w: f32, content_h: f32, avail_w: f32, avail_h: f32) {
+    vp.pan_x += dx
+    vp.pan_y += dy
+    clamp_pan(mut vp, content_w, content_h, avail_w, avail_h)
+}
+
+/// Returns the half-open page index range `(start, end)` whose vertical extents
+/// intersect `[scroll_y - overscan_px, scroll_y + viewport_h + overscan_px]`.
+@budget(max_heap_allocs: 0)
+pub fn webtoon_visible_range(page_heights: [f32], scroll_y: f32, viewport_h: f32, overscan_px: f32) -> (u64, u64) {
+    let n = page_heights.len()
+    if n == 0u64 {
+        return (0u64, 0u64)
+    }
+    let pad = if overscan_px > 0.0 { overscan_px } else { 0.0 }
+    let vis_top = if scroll_y > pad { scroll_y - pad } else { 0.0 }
+    let raw_bot = scroll_y + viewport_h + pad
+    let vis_bot = if raw_bot > 0.0 { raw_bot } else { 0.0 }
+    if vis_bot <= vis_top {
+        return (0u64, 0u64)
+    }
+
+    let y: f32 = 0.0
+    let first: u64 = 0u64
+    let last_excl: u64 = 0u64
+    let found = false
+    let i: u64 = 0u64
+    while i < n {
+        let raw_h = page_heights[i]
+        let h = if raw_h > 0.0 { raw_h } else { 0.0 }
+        let next_y = y + h
+        if next_y > vis_top && y < vis_bot {
+            if !found {
+                first = i
+                found = true
+            }
+            last_excl = i + 1u64
+        } else if found && y >= vis_bot {
+            break
+        }
+        y = next_y
+        i += 1u64
+    }
+    if found { (first, last_excl) } else { (0u64, 0u64) }
+}
+
+/// Builds the `ui.kit.SliderSpec` backing the Reader scrubber for `total_pages`.
+@budget(max_heap_allocs: 0)
+pub fn scrubber_spec(total_pages: u64, width: f32) -> ui.kit.SliderSpec {
+    let max_idx = if total_pages <= 1u64 { 0u64 } else { total_pages - 1u64 }
+    ui.kit.SliderSpec {
+        min: 0.0,
+        max: max_idx.to_f32(),
+        step: 1.0,
+        width,
+        disabled: total_pages <= 1u64,
+    }
+}
+
+/// Maps `page_idx` in `0..total_pages` to a normalized scrubber position in `0.0..=1.0`
+/// using `ui.kit.slider_ratio`. Mirrors (`1.0 - f`) when `rtl == true`.
+@budget(max_heap_allocs: 0)
+pub fn scrubber_fraction(page_idx: u64, total_pages: u64, rtl: bool) -> f32 {
+    if total_pages <= 1u64 {
+        return if rtl { 1.0 } else { 0.0 }
+    }
+    let spec = scrubber_spec(total_pages, 1.0)
+    let f = ui.kit.slider_ratio(page_idx.to_f32(), spec)
+    if rtl { 1.0 - f } else { f }
+}
+
+/// Maps a normalized scrubber position `ratio` in `0.0..=1.0` back to a page index
+/// in `0..total_pages` using `ui.kit.slider_from_ratio`, honoring RTL mirroring.
+@budget(max_heap_allocs: 0)
+pub fn page_from_scrubber(ratio: f32, total_pages: u64, rtl: bool) -> u64 {
+    if total_pages <= 1u64 {
+        return 0u64
+    }
+    let max_idx = total_pages - 1u64
+    if ratio != ratio {
+        return if rtl { max_idx } else { 0u64 }
+    }
+    let r = clamp_f32(ratio, 0.0, 1.0)
+    let logical = if rtl { 1.0 - r } else { r }
+    let spec = scrubber_spec(total_pages, 1.0)
+    let val = ui.kit.slider_from_ratio(logical, spec)
+    let idx = (val + 0.5).to_i64()
+    if idx <= 0 {
+        0u64
+    } else if idx.to_u64() > max_idx {
+        max_idx
+    } else {
+        idx.to_u64()
+    }
+}

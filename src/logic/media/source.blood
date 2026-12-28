@@ -1,0 +1,508 @@
+namespace shiro
+
+@derive(Copy, Eq, Show)
+pub enum ImageSupport {
+    Supported,
+    UnsupportedCodec,
+    Ignored,
+}
+
+@derive(Copy, Eq, Show)
+pub enum SourceKind {
+    Cbz,
+    Dir,
+}
+
+@derive(Eq, Show)
+pub struct PageEntry {
+    pub name: str,
+    pub index: u64,
+    pub support: ImageSupport,
+    pub zip_index: u64,
+}
+
+@budget(max_heap_allocs: 0)
+fn ext_eq_ci(pb: [u8], dot_pos: u64, ext_lower: str) -> bool {
+    let eb: [u8] = ext_lower
+    let start = dot_pos + 1
+    let elen = pb.len() - start
+    if elen != eb.len() { return false }
+    let k: u64 = 0
+    while k < elen {
+        let c = pb[start + k]
+        let lc = if c >= 65 && c <= 90 { c + 32 } else { c }
+        if lc != eb[k] { return false }
+        k += 1
+    }
+    true
+}
+
+@budget(max_heap_allocs: 0)
+fn find_ext_dot(pb: [u8]) -> Option<u64> {
+    let i = pb.len()
+    while i > 0 {
+        i -= 1
+        let c = pb[i]
+        if c == 47 || c == 92 { return .None }
+        if c == 46 {
+            // Dotfiles without another extension (like ".png") are ignored.
+            if i == 0 { return .None }
+            let prev = pb[i - 1]
+            if prev == 47 || prev == 92 { return .None }
+            return .Some(i)
+        }
+    }
+    .None
+}
+
+/// Classifies a filename/path by extension using a zero-allocation ASCII case-insensitive check.
+/// Strictly allows `.png`, `.jpg`, `.jpeg`, `.webp` for decode; flags `.avif` and `.jxl`
+/// as `UnsupportedCodec`; ignores everything else (no GIF/BMP/TIFF/QOI/PPM).
+@budget(max_heap_allocs: 0)
+pub fn classify_image_ext(path: str) -> ImageSupport {
+    let pb: [u8] = path
+    let .Some(dot) = find_ext_dot(pb) else { return .Ignored }
+    if ext_eq_ci(pb, dot, "png")
+        || ext_eq_ci(pb, dot, "jpg")
+        || ext_eq_ci(pb, dot, "jpeg")
+        || ext_eq_ci(pb, dot, "webp")
+    {
+        return .Supported
+    }
+    if ext_eq_ci(pb, dot, "avif") || ext_eq_ci(pb, dot, "jxl") {
+        return .UnsupportedCodec
+    }
+    .Ignored
+}
+
+/// Returns true if an archive entry path is a directory, under `__MACOSX/`, or contains a dotfile segment.
+@budget(max_heap_allocs: 0)
+pub fn is_ignored_archive_entry(name: str) -> bool {
+    let nb: [u8] = name
+    let n = nb.len()
+    if n == 0 { return true }
+    let last = nb[n - 1]
+    if last == 47 || last == 92 { return true }
+    if name.starts_with("__MACOSX/") || name.starts_with("__MACOSX\\") {
+        return true
+    }
+    // Check if any path segment starts with `.` (e.g. `.DS_Store`, `._page01.png`, `.git/...`).
+    let seg_start = true
+    let i: u64 = 0
+    while i < n {
+        let c = nb[i]
+        if seg_start && c == 46 {
+            return true
+        }
+        seg_start = c == 47 || c == 92
+        i += 1
+    }
+    false
+}
+
+/// Returns true if the base filename equals `ComicInfo.xml` (ASCII case-insensitive).
+@budget(max_heap_allocs: 0)
+pub fn is_comic_info_name(name: str) -> bool {
+    if is_ignored_archive_entry(name) { return false }
+    let nb: [u8] = name
+    let n = nb.len()
+    let start: u64 = 0
+    let i = n
+    while i > 0 {
+        i -= 1
+        let c = nb[i]
+        if c == 47 || c == 92 {
+            start = i + 1
+            break
+        }
+    }
+    let target: [u8] = "comicinfo.xml"
+    if n - start != target.len() { return false }
+    let k: u64 = 0
+    while k < target.len() {
+        let c = nb[start + k]
+        let lc = if c >= 65 && c <= 90 { c + 32 } else { c }
+        if lc != target[k] { return false }
+        k += 1
+    }
+    true
+}
+
+/// Returns true if any page in `pages` is flagged as `UnsupportedCodec` (`.avif`/`.jxl`).
+@budget(max_heap_allocs: 0)
+pub fn has_unsupported_codec_pages(pages: [PageEntry]) -> bool {
+    for p in pages {
+        if p.support == .UnsupportedCodec {
+            return true
+        }
+    }
+    false
+}
+
+fn page_entry_cmp(a: PageEntry, b: PageEntry) -> Ordering {
+    natural_cmp(a.name, b.name)
+}
+
+fn sort_and_index_pages(mut pages: Vec<PageEntry>) {
+    pages.sort_by(page_entry_cmp)
+    let i: u64 = 0
+    while i < pages.len() {
+        pages[i].index = i
+        i += 1
+    }
+}
+
+/// Lists natural-sorted media pages in a directory.
+/// Skips non-media files, hidden dotfiles, and subdirectories; flags `.avif`/`.jxl` as `UnsupportedCodec`.
+pub fn list_dir_pages(dir_path: str) -> Vec<PageEntry> needs { std.sys.Fs } fails { std.sys.IoError } {
+    let entries = std.sys.Fs.list(dir_path)?
+    let pages: Vec<PageEntry> = Vec.with_capacity(entries.len())
+    for ent in entries {
+        if ent.kind == .Dir || ent.hidden { continue }
+        if ent.name.starts_with(".") { continue }
+        let sup = classify_image_ext(ent.name)
+        if sup == .Ignored { continue }
+        pages.push(PageEntry {
+            name: ent.name.clone(),
+            index: 0,
+            support: sup,
+            zip_index: 0,
+        })
+    }
+    sort_and_index_pages(mut pages)
+    pages
+}
+
+/// Bounded decompression policy for CBZ/ZIP archives to guard against zip bombs.
+/// Archive and aggregate uncompressed limits allow up to 2 GiB omnibus volumes
+/// (still strictly below `pkg/zip`'s `ZIP_MAX = 4 GiB - 1` classic 32-bit ceiling).
+/// Per-entry and metadata limits remain tight.
+pub const CBZ_MAX_ENTRIES: u64 = 4_096
+pub const CBZ_MAX_ARCHIVE_BYTES: u64 = 2_147_483_648
+pub const CBZ_MAX_ENTRY_BYTES: u64 = 33_554_432
+pub const CBZ_MAX_INFLATED_BYTES: u64 = 2_147_483_648
+pub const CBZ_MAX_INFLATE_BYTES: u64 = 33_554_432
+pub const CBZ_MAX_METADATA_BYTES: u64 = 1_048_576
+
+/// Returns explicit bounded `zip.Options` for reading CBZ archives safely.
+@budget(max_heap_allocs: 0)
+pub fn cbz_zip_options() -> zip.Options {
+    zip.Options {
+        max_entries: CBZ_MAX_ENTRIES,
+        max_archive_bytes: CBZ_MAX_ARCHIVE_BYTES,
+        max_entry_bytes: CBZ_MAX_ENTRY_BYTES,
+        max_inflated_bytes: CBZ_MAX_INFLATED_BYTES,
+        max_inflate_bytes: CBZ_MAX_INFLATE_BYTES,
+    }
+}
+
+/// Returns tight 1 MiB `zip.Options` specifically for extracting `ComicInfo.xml`.
+@budget(max_heap_allocs: 0)
+pub fn cbz_metadata_options() -> zip.Options {
+    zip.Options {
+        max_entries: CBZ_MAX_ENTRIES,
+        max_archive_bytes: CBZ_MAX_ARCHIVE_BYTES,
+        max_entry_bytes: CBZ_MAX_METADATA_BYTES,
+        max_inflated_bytes: CBZ_MAX_INFLATED_BYTES,
+        max_inflate_bytes: CBZ_MAX_METADATA_BYTES,
+    }
+}
+
+fn collect_archive_pages(archive: zip.Archive) -> (Vec<PageEntry>, u64) {
+    let entries = archive.entries()
+    let pages: Vec<PageEntry> = Vec.with_capacity(entries.len())
+    let unsupported_count: u64 = 0
+    let i: u64 = 0
+    while i < entries.len() {
+        let ent = entries[i]
+        if !is_ignored_archive_entry(ent.path) {
+            let sup = classify_image_ext(ent.path)
+            if sup != .Ignored {
+                if sup == .UnsupportedCodec { unsupported_count += 1 }
+                pages.push(PageEntry {
+                    name: ent.path.clone(),
+                    index: 0,
+                    support: sup,
+                    zip_index: i,
+                })
+            }
+        }
+        i += 1
+    }
+    sort_and_index_pages(mut pages)
+    (move pages, unsupported_count)
+}
+
+/// Lists natural-sorted media pages inside a CBZ/ZIP archive buffer.
+/// Ignores `__MACOSX`, directory entries, dotfiles, and non-media files.
+pub fn list_cbz_pages(bytes: [u8]) -> Vec<PageEntry> fails { zip.Error } {
+    let archive = zip.Archive.from_bytes_with(bytes, cbz_zip_options())?
+    let (pages, _) = collect_archive_pages(archive)
+    pages
+}
+
+/// Finds the optional `ComicInfo.xml` entry index in a CBZ/ZIP archive.
+/// Prefers a root-level `ComicInfo.xml` if multiple nested files exist.
+pub fn find_comic_info_entry(bytes: [u8]) -> Option<u64> {
+    let archive = zip.Archive.from_bytes_with(bytes, cbz_zip_options()) catch { _ => return .None }
+    find_comic_info_in_archive(archive)
+}
+
+pub fn find_comic_info_in_archive(archive: zip.Archive) -> Option<u64> {
+    let entries = archive.entries()
+    let best: Option<u64> = .None
+    let i: u64 = 0
+    while i < entries.len() {
+        let path = entries[i].path
+        if is_comic_info_name(path) {
+            if !path.contains("/") && !path.contains("\\") {
+                return .Some(i)
+            }
+            if best.is_none() {
+                best = .Some(i)
+            }
+        }
+        i += 1
+    }
+    best
+}
+
+pub enum SourceReadError {
+    Io(std.sys.IoError),
+    Zip(zip.Error),
+}
+
+/// Formats a byte count in MiB (or KB when smaller than 1 MiB) for user-facing error copy.
+pub fn format_mib(bytes: u64) -> str {
+    if bytes >= 1_048_576u64 {
+        if bytes % 1_048_576u64 == 0u64 {
+            let mb = bytes / 1_048_576u64
+            "$mb MiB"
+        } else {
+            let tenths = (bytes * 10u64) / 1_048_576u64
+            let whole = tenths / 10u64
+            let frac = tenths % 10u64
+            "$whole.$frac MiB"
+        }
+    } else if bytes >= 1024u64 {
+        let kb = bytes / 1024u64
+        "$kb KiB"
+    } else {
+        "$bytes B"
+    }
+}
+
+/// Returns just the filename portion of a path (handles both `/` and `\`) for UI copy.
+pub fn path_basename(path: str) -> str {
+    let pb: [u8] = path
+    let n = pb.len()
+    let i = n
+    while i > 0u64 {
+        i -= 1u64
+        let c = pb[i]
+        if c == 47u8 || c == 92u8 {
+            if i + 1u64 >= n {
+                return path.clone()
+            }
+            return path[i + 1u64..n].clone()
+        }
+    }
+    path.clone()
+}
+
+/// Formats a typed `zip.Error` into a clear, jargon-free user-facing reason.
+pub fn format_zip_error(err: zip.Error) -> str {
+    match err {
+        .Truncated => "Archive is truncated or incomplete",
+        .Malformed => "Archive header is malformed or corrupted",
+        .InvalidName { .. } => "Archive contains an invalid or non-UTF-8 filename",
+        .DuplicateEntry => "Archive contains duplicate filenames",
+        .Overlap => "Archive has overlapping entries",
+        .Unsupported { feature } => match feature {
+            .Encrypted => "Archive is encrypted (password-protected)",
+            .EnhancedDeflate => "Unsupported compression (Enhanced Deflate)",
+            .PatchedData => "Unsupported archive feature (patched data)",
+            .UnsupportedFlags { .. } => "Unsupported archive flags",
+            .SplitArchive => "Split or multi-disk archive is not supported",
+            .CompressionMethod { method } => "Unsupported compression method ($method)",
+        },
+        .TooManyEntries { count, limit } => "Too many files in archive ($count, max $limit)",
+        .ArchiveTooLarge { size, limit } => "Archive is too large (${format_mib(size)}, max ${format_mib(limit)})",
+        .EntryTooLarge { size, limit } => "A page inside is too large (${format_mib(size)}, max ${format_mib(limit)})",
+        .AggregateTooLarge { limit, .. } => "Total uncompressed size is too large (max ${format_mib(limit)})",
+        .InflatedTooLarge { limit } => "A page exceeded the ${format_mib(limit)} decompression limit",
+        .SizeMismatch => "Archive entry size mismatch",
+        .CrcMismatch => "Archive checksum mismatch (file may be corrupted)",
+        .Missing => "Entry missing from archive",
+    }
+}
+
+/// Formats a `SourceReadError` into a clear user-facing reason.
+pub fn format_source_read_error(err: SourceReadError) -> str {
+    match err {
+        .Io(_) => "Unable to read archive",
+        .Zip(zerr) => format_zip_error(zerr),
+    }
+}
+
+/// Formats an archive warning combining the basename and real failure reason.
+pub fn format_archive_warning(path: str, reason: str) -> str {
+    let name = path_basename(path)
+    "$name: $reason"
+}
+
+/// Already-parsed CBZ archive kept open for a chapter session so page turns reuse
+/// the central directory and deflate decode scratch buffer without re-reading disk.
+pub struct OpenCbz {
+    archive: zip.Archive,
+    scratch: zip.DecodeScratch,
+    pages: Vec<PageEntry>,
+}
+
+/// Single shared CBZ slot guaranteeing at most one archive is open in memory at a time
+/// across scanning, thumbnail extraction, and reading.
+pub struct ArchiveSlot {
+    pub path: str,
+    pub reader_path: str,
+    pub cbz: Option<OpenCbz>,
+}
+
+pub fn ArchiveSlot.empty() -> ArchiveSlot {
+    ArchiveSlot {
+        path: "",
+        reader_path: "",
+        cbz: .None,
+    }
+}
+
+/// Drops any cached archive immediately to free RAM.
+pub fn ArchiveSlot.clear_archive(mut slot: ArchiveSlot) {
+    slot.cbz = .None
+    slot.path = ""
+}
+
+/// Drops the cached archive when it does not belong to the active reader chapter.
+pub fn ArchiveSlot.release_if_not_reader(mut slot: ArchiveSlot) {
+    if slot.reader_path.is_empty() || slot.path != slot.reader_path {
+        slot.clear_archive()
+    }
+}
+
+/// Marks the active reader chapter closed and frees its cached archive immediately.
+pub fn ArchiveSlot.close_reader(mut slot: ArchiveSlot) {
+    slot.reader_path = ""
+    slot.clear_archive()
+}
+
+/// Opens `path` into this slot (reusing it if already open, or freeing the previous archive first).
+pub fn ArchiveSlot.ensure_open(mut slot: ArchiveSlot, path: str) needs { std.sys.Fs } fails { SourceReadError } {
+    if slot.path == path && slot.cbz.is_some() {
+        return
+    }
+    slot.clear_archive()
+    let opened = OpenCbz.open(path)?
+    slot.path = path.clone()
+    slot.cbz = .Some(move opened)
+}
+
+/// Opens and parses a CBZ archive from disk once with bounded decompression options.
+pub fn OpenCbz.open(path: str) -> OpenCbz needs { std.sys.Fs } fails { SourceReadError } {
+    let raw = std.sys.Fs.read(path) catch { e => fail .Io(e) }
+    OpenCbz.from_bytes(raw.view_of()) catch { e => fail .Zip(e) }
+}
+
+/// Parses a CBZ archive from already-loaded bytes once with bounded decompression options.
+pub fn OpenCbz.from_bytes(bytes: [u8]) -> OpenCbz fails { zip.Error } {
+    let archive = zip.Archive.from_bytes_with(bytes, cbz_zip_options())?
+    let (pages, _) = collect_archive_pages(archive)
+    OpenCbz {
+        archive: move archive,
+        scratch: zip.DecodeScratch.new(),
+        pages: move pages,
+    }
+}
+
+/// Returns the natural-sorted media page entries in the open CBZ.
+pub fn OpenCbz.pages(cbz: OpenCbz) -> [PageEntry] {
+    cbz.pages.view_of()
+}
+
+/// Returns the number of media pages in the open CBZ.
+pub fn OpenCbz.page_count(cbz: OpenCbz) -> u64 {
+    cbz.pages.len()
+}
+
+/// Reads the raw encoded bytes of page `page_index` from the open CBZ.
+pub fn OpenCbz.read_page(mut cbz: OpenCbz, page_index: u64) -> Vec<u8> fails { SourceReadError } {
+    if page_index >= cbz.pages.len() {
+        fail .Zip(.Missing)
+    }
+    let out: Vec<u8> = []
+    let zidx = cbz.pages[page_index].zip_index
+    let _ = cbz.archive.bytes_at_into(zidx, cbz_zip_options(), mut cbz.scratch, mut out) catch { e => fail .Zip(e) }
+    out
+}
+
+/// Decodes page `page_index` into caller-owned `out`, reusing both `cbz.scratch` and `out`.
+pub fn OpenCbz.read_page_into(mut cbz: OpenCbz, page_index: u64, mut out: Vec<u8>) -> u64 fails { SourceReadError } {
+    if page_index >= cbz.pages.len() {
+        fail .Zip(.Missing)
+    }
+    let zidx = cbz.pages[page_index].zip_index
+    cbz.archive.bytes_at_into(zidx, cbz_zip_options(), mut cbz.scratch, mut out) catch { e => fail .Zip(e) }
+}
+
+/// Reads the raw encoded bytes of a specific `PageEntry` from the open CBZ.
+pub fn OpenCbz.read_entry(mut cbz: OpenCbz, entry: PageEntry) -> Vec<u8> fails { SourceReadError } {
+    let out: Vec<u8> = []
+    let _ = cbz.archive.bytes_at_into(entry.zip_index, cbz_zip_options(), mut cbz.scratch, mut out) catch { e => fail .Zip(e) }
+    out
+}
+
+/// Finds the ZIP entry index for an exact entry path in O(1) via `zip.Archive.find`.
+pub fn OpenCbz.find_zip_index(cbz: OpenCbz, path: str) -> Option<u64> {
+    cbz.archive.find(path)
+}
+
+/// Reads the raw encoded bytes of a specific ZIP entry index without cloning any `PageEntry`.
+pub fn OpenCbz.read_zip_index(mut cbz: OpenCbz, zip_index: u64) -> Vec<u8> fails { SourceReadError } {
+    let out: Vec<u8> = []
+    let _ = cbz.archive.bytes_at_into(zip_index, cbz_zip_options(), mut cbz.scratch, mut out) catch { e => fail .Zip(e) }
+    out
+}
+
+/// Decodes a specific ZIP entry index into caller-owned `out`, reusing `cbz.scratch` and `out`.
+pub fn OpenCbz.read_zip_index_into(mut cbz: OpenCbz, zip_index: u64, mut out: Vec<u8>) -> u64 fails { SourceReadError } {
+    cbz.archive.bytes_at_into(zip_index, cbz_zip_options(), mut cbz.scratch, mut out) catch { e => fail .Zip(e) }
+}
+
+/// Reads optional `ComicInfo.xml` bytes (capped at 1 MiB) from an already-open CBZ.
+pub fn OpenCbz.read_comic_info(mut cbz: OpenCbz) -> Vec<u8> {
+    let .Some(ci_idx) = find_comic_info_in_archive(cbz.archive) else { return [] }
+    let out: Vec<u8> = []
+    let _ = cbz.archive.bytes_at_into(ci_idx, cbz_metadata_options(), mut cbz.scratch, mut out) catch {
+        zip.Error.Truncated | zip.Error.Malformed | zip.Error.InvalidName { .. } | zip.Error.DuplicateEntry | zip.Error.Overlap | zip.Error.Unsupported { .. } | zip.Error.TooManyEntries { .. } | zip.Error.ArchiveTooLarge { .. } | zip.Error.EntryTooLarge { .. } | zip.Error.AggregateTooLarge { .. } | zip.Error.InflatedTooLarge { .. } | zip.Error.SizeMismatch | zip.Error.CrcMismatch | zip.Error.Missing => return [],
+    }
+    out
+}
+
+/// Reads one page from an already-loaded CBZ byte buffer with bounded decompression options.
+pub fn read_cbz_page_from_bytes(bytes: [u8], entry: PageEntry) -> Vec<u8> fails { zip.Error } {
+    let opts = cbz_zip_options()
+    let archive = zip.Archive.from_bytes_with(bytes, opts)?
+    archive.bytes_at(entry.zip_index, opts)?
+}
+
+/// Reads the raw encoded bytes of a page from either a directory or a CBZ/ZIP archive.
+pub fn read_page_bytes(source_kind: SourceKind, source_path: str, entry: PageEntry) -> Vec<u8> needs { std.sys.Fs } fails { SourceReadError } {
+    match source_kind {
+        .Dir => {
+            let full = std.path.join(source_path, entry.name)
+            std.sys.Fs.read(full) catch { e => fail .Io(e) }
+        }
+        .Cbz => {
+            let raw = std.sys.Fs.read(source_path) catch { e => fail .Io(e) }
+            read_cbz_page_from_bytes(raw.view_of(), entry) catch { e => fail .Zip(e) }
+        }
+    }
+}

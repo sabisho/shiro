@@ -1,0 +1,480 @@
+namespace shiro
+
+// Series Detail view with adaptive cover-art backdrop (contrast-clamped),
+// shared-element cover handoff (`series-cover-${id}`), unabridged fluid hero title,
+// flat `1pt` hairline volume rows (never nested glass), overflow menu, and confirmation dialog.
+
+/// Lightweight display item for a single volume/chapter row.
+pub struct VolumeRowItem {
+    pub chapter_id: i64
+    /// Pinned volume/chapter label (e.g. `"Vol. 14"`). Never truncated.
+    pub label: str
+    /// 2-line CJK-safe chapter title or subtitle.
+    pub subtitle: str
+    pub progress_pct: u64
+    pub completed: bool
+    pub is_new: bool
+}
+
+/// Destructive or bulk action gated behind the Series Detail confirmation dialog.
+@derive(Copy, Eq, Hash, Show)
+pub enum DetailConfirmAction {
+    None
+    MarkAllRead
+    ResetProgress
+    RemoveSeries
+}
+
+/// Human-friendly confirmation dialog title.
+@budget(max_heap_allocs: 0)
+pub fn DetailConfirmAction.title(a: DetailConfirmAction) -> str {
+    match a {
+        .MarkAllRead => "Mark all volumes read?",
+        .ResetProgress => "Reset reading progress?",
+        .RemoveSeries => "Remove series from library?",
+        .None => "",
+    }
+}
+
+/// Human-friendly confirmation dialog body copy (zero jargon).
+@budget(max_heap_allocs: 0)
+pub fn DetailConfirmAction.body(a: DetailConfirmAction) -> str {
+    match a {
+        .MarkAllRead => "Every volume in this series will be marked as finished.",
+        .ResetProgress => "Your saved page positions for this series will be cleared.",
+        .RemoveSeries => "This hides the series from shiro. Your files stay safely on disk.",
+        .None => "",
+    }
+}
+
+/// Confirm button label for the dialog.
+@budget(max_heap_allocs: 0)
+pub fn DetailConfirmAction.confirm_label(a: DetailConfirmAction) -> str {
+    match a {
+        .MarkAllRead => "Mark All Read",
+        .ResetProgress => "Reset Progress",
+        .RemoveSeries => "Remove Series",
+        .None => "Confirm",
+    }
+}
+
+/// Single-source renderer for the Series Detail overflow menu actions
+/// (shared by the phone bottom sheet and tablet/desktop popover).
+pub fn detail_overflow_actions<Msg>(
+    mut v: ui.View<Msg>,
+    p: ThemePalette,
+    row_h: f32,
+    move on_request_mark_all_read: Msg,
+    move on_request_reset_progress: Msg,
+    move on_request_remove: Msg,
+) {
+    let ghost_st = v.style(ghost_btn_style(p))
+    let danger_st = v.style(danger_btn_style(p))
+    let rule_st = v.style(hairline_divider_style(p))
+    v.button_box("opt-mark-all", "Mark All Read", .Fill, .Fixed { pt: row_h }, ghost_st, move on_request_mark_all_read)
+    v.button_box("opt-reset", "Reset Progress", .Fill, .Fixed { pt: row_h }, ghost_st, move on_request_reset_progress)
+    v.rect("sep", ui.Box { w: .Fill, h: .Fixed { pt: 1.0 }, style: rule_st })
+    v.button_box("opt-remove", "Remove Series", .Fill, .Fixed { pt: row_h }, danger_st, move on_request_remove)
+}
+
+/// Props for the pure `detail_view` function.
+pub struct DetailViewProps {
+    pub series_id: i64
+    pub title: str
+    pub author: str
+    pub year_label: str
+    pub volume_count_label: str
+    pub summary: str
+    pub status_label: str
+    pub cover_image: ui.ImageId
+    pub adaptive_backdrop: AdaptiveBackdrop
+    pub use_adaptive_backdrop: bool
+    pub volumes: Vec<VolumeRowItem>
+    pub confirm_dialog_open: bool
+    pub confirm_action: DetailConfirmAction = .RemoveSeries
+    pub menu_open: bool
+    pub viewport_w: f32 = 1280.0
+    pub viewport_h: f32 = 800.0
+    pub rail_collapsed: bool = false
+    /// Keyboard-selected volume row index (wired from `resolve_key` `j/k/gg/G` navigation).
+    pub selected_idx: u64 = 0u64
+    pub show_selection: bool = false
+    /// Live trigger bounds in `detail-root`-local logical points (negative falls back to estimate).
+    pub menu_anchor_top: f32 = -1.0
+    pub menu_anchor_left: f32 = -1.0
+}
+
+/// Returns the `ui.Id` of `detail-root` (inner padded content origin) for exact menu anchoring.
+pub fn detail_root_id<Msg>(mut v: ui.View<Msg>) -> ui.Id {
+    v.scope_id().child("shell-keys").child("shell-root").child("content-slot").child("detail-root")
+}
+
+/// Returns the `ui.Id` of `more-btn` so `run_shiro` can anchor the overflow menu to live bounds.
+pub fn detail_more_button_id<Msg>(mut v: ui.View<Msg>, ultra_narrow: bool) -> ui.Id {
+    let hero_key = if ultra_narrow { "hero-centered" } else { "hero-split" }
+    let base = v.scope_id().child("shell-keys").child("shell-root").child("content-slot").child("detail-root").child("detail-scroll").child(hero_key)
+    let parent = if ultra_narrow { base } else { base.child("hero-info") }
+    parent.child("hero-actions").child("more-btn")
+}
+
+/// Returns the hero cover width for each viewport tier (`260pt` Desktop, `108pt` Phone).
+@budget(max_heap_allocs: 0)
+pub fn detail_cover_width(viewport_w: f32) -> f32 {
+    match viewport_tier(viewport_w) {
+        .Desktop => 260.0,
+        .Tablet => 188.0,
+        .Phone => 108.0,
+    }
+}
+
+/// Computes the fluid unabridged hero display font size between `22pt` and `34pt`.
+@budget(max_heap_allocs: 0)
+pub fn detail_hero_font_size(viewport_w: f32) -> f32 {
+    let scaled = viewport_w * 0.036
+    if scaled < 22.0 {
+        22.0
+    } else if scaled > FONT_DISPLAY {
+        FONT_DISPLAY
+    } else {
+        scaled
+    }
+}
+
+/// Joins non-empty metadata fields with `" · "`.
+priv fn join_hero_meta(author: str, year_label: str, vol_label: str) -> str {
+    let out = ""
+    if !author.is_empty() {
+        out.push(author)
+    }
+    if !year_label.is_empty() {
+        if !out.is_empty() { out.push(" · ") }
+        out.push(year_label)
+    }
+    if !vol_label.is_empty() {
+        if !out.is_empty() { out.push(" · ") }
+        out.push(vol_label)
+    }
+    out
+}
+
+/// Renders the Series Detail view with adaptive backdrop, shared-element cover,
+/// unabridged fluid title, flat hairline volume list, overflow menu, and confirm dialog.
+pub fn detail_view<Msg>(
+    mut v: ui.View<Msg>,
+    p: ThemePalette,
+    props: DetailViewProps,
+    move on_back: Msg,
+    move on_continue: Msg,
+    on_toggle_menu: || -> Msg from {},
+    move on_request_mark_all_read: Msg,
+    move on_request_reset_progress: Msg,
+    move on_request_remove: Msg,
+    on_cancel_confirm: || -> Msg from {},
+    move on_confirm_action: Msg,
+    on_open_chapter: |i64| -> Msg,
+) {
+    let tier = viewport_tier(props.viewport_w)
+    let is_phone = tier is .Phone
+    let is_ultra_narrow = props.viewport_w < BP_COMPACT_STACK
+    let pad_x = if is_phone { PAGE_PAD_MOBILE } else { PAGE_PAD }
+    let avail_w = ui.nonneg_f32(shell_content_width(props.viewport_w, props.rail_collapsed) - pad_x * 2.0)
+    let cover_w = detail_cover_width(props.viewport_w)
+    let cover_h = cover_height_for_width(cover_w)
+    let hero_fs = detail_hero_font_size(props.viewport_w)
+    let btn_h: f32 = if is_phone { TOUCH_MIN } else { 38.0 }
+
+    let base_backdrop = if props.use_adaptive_backdrop {
+        props.adaptive_backdrop.to_style(p.ink_primary)
+    } else {
+        p.backdrop_style()
+    }
+    // Keep `detail-root` flush on the canvas (matching Library/Continue/Collections — no outer card box).
+    let backdrop_st = v.style(clipped_backdrop_style(base_backdrop))
+    let cover_base = cover_art_style(p)
+    let title_align: Option<ui.TextAlign> = if is_ultra_narrow { .Some(.Center) } else { .Some(.Left) }
+    let title_st = v.style(align_style(text_style(p, hero_fs, ui.FACE_BOLD, hero_fs * 1.12, p.ink_primary), title_align))
+    let meta_st = v.style(align_style(tabular_text_style(p, FONT_META, ui.FACE_MEDIUM, FONT_META * 1.3, p.ink_muted), title_align))
+    let body_st = v.style(align_style(text_style(p, FONT_BODY, ui.FACE_REGULAR, FONT_BODY * 1.48, p.ink_secondary), title_align))
+    let section_st = v.style(text_style(p, FONT_SECTION_TITLE, ui.FACE_SEMIBOLD, FONT_SECTION_TITLE * 1.25, p.ink_primary))
+    let vol_label_st = v.style(tabular_text_style(p, FONT_BODY, ui.FACE_SEMIBOLD, FONT_BODY * 1.25, p.ink_primary))
+    let vol_sub_st = v.style(text_style(p, FONT_META, ui.FACE_REGULAR, FONT_META * 1.35, p.ink_secondary))
+    let vol_pct_st = v.style(tabular_text_style(p, FONT_META, ui.FACE_MEDIUM, FONT_META * 1.25, p.ink_muted))
+    let dot_st = v.style(dot_reading_style(p))
+    let dot_new_st = v.style(dot_new_style(p))
+    let ghost_st = v.style(ghost_btn_style(p))
+    let danger_st = v.style(danger_btn_style(p))
+    let status_st = v.style(text_style(p, FONT_META, ui.FACE_SEMIBOLD, FONT_META * 1.2, p.accent_highlight))
+    let meta_line = join_hero_meta(props.author, props.year_label, props.volume_count_label)
+    let rule_st = v.style(hairline_divider_style(p))
+    let done_st = v.style(badge_done_style(p))
+    let done_txt = v.style(tabular_text_style(p, FONT_META, ui.FACE_SEMIBOLD, FONT_META * 1.1, p.status_done_ink))
+
+    let g_root = v.open_stack("detail-root", ui.Box {
+        w: .Fill,
+        h: .Fill,
+        style: backdrop_st,
+        align: .Start,
+        justify: .Start,
+    })
+    let scroll_st = v.style(scroll_stretch_style())
+    let g_scroll = v.open_scroll("detail-scroll", ui.Box {
+        w: .Fill,
+        h: .Fill,
+        style: scroll_st,
+        pad: ui.Insets.xy(pad_x, if is_phone { 16.0 } else { 24.0 }),
+        gap: 24.0,
+        align: .Start,
+    })
+
+    // Top bar with circular floating unified-glass Back pill (matching shiro-preview.html)
+    let g_tb = v.open_row("top-bar", ui.Box {
+        w: .Fill,
+        h: .Hug,
+        align: .Center,
+        justify: .Start,
+    })
+    let back_pill_sz: f32 = if is_phone { TOUCH_MIN } else { 44.0 }
+    let g_back = open_glass_circle(mut v, "back-btn", p, back_pill_sz, "Back to library", surface_pill(p), move on_back)
+    icon_chevron_left(mut v, "back-ico", 18.0, p.ink_primary)
+    v.end(move g_back)
+    v.end(move g_tb)
+
+    // Editorial Hero (side-by-side on Desktop/Tablet, compact horizontal on Phone >= 380pt,
+    // centered vertical stack on ultra-narrow < 380pt; title is always unabridged)
+    if is_ultra_narrow {
+        let g_hc = v.open_col("hero-centered", ui.Box {
+            w: .Fill,
+            h: .Hug,
+            gap: 14.0,
+            align: .Center,
+            justify: .Center,
+        })
+        cover_frame(
+            mut v,
+            p,
+            CoverFrameSpec {
+                key: "hero-cover",
+                series_id: props.series_id,
+                width_pt: cover_w,
+                height_pt: cover_h,
+                image: props.cover_image,
+                enable_shared: true,
+            },
+            cover_base,
+            cover_base.shadow_blur,
+            cover_base.shadow_dy,
+            cover_base.shadow_alpha,
+        )
+        v.text("hero-title", props.title, title_st)
+        if !meta_line.is_empty() {
+            v.text("hero-meta", meta_line, meta_st)
+        }
+        if !props.status_label.is_empty() {
+            v.label_styled(props.status_label, status_st)
+        }
+        let g_acts = v.open_row("hero-actions", ui.Box { w: .Hug, h: .Hug, gap: 10.0, align: .Center, justify: .Center })
+        let cta_st = v.style(primary_cta_style(p))
+        v.button_box("continue-cta", "Continue", .Hug, .Fixed { pt: TOUCH_MIN }, cta_st, move on_continue)
+        let g_more = open_circle_ghost_btn(mut v, "more-btn", p, TOUCH_MIN, "More actions", on_toggle_menu)
+        icon_more(mut v, "more-ico", 18.0, p.ink_primary)
+        v.end(move g_more)
+        v.end(move g_acts)
+        if !props.summary.is_empty() {
+            v.text("hero-summary", props.summary, body_st)
+        }
+        v.end(move g_hc)
+    } else {
+        let hero_gap: f32 = if is_phone { 16.0 } else { 28.0 }
+        let text_col_w = ui.nonneg_f32(avail_w - cover_w - hero_gap)
+        let g_hs = v.open_row("hero-split", ui.Box {
+            w: .Fill,
+            h: .Hug,
+            gap: hero_gap,
+            align: .Start,
+        })
+        cover_frame(
+            mut v,
+            p,
+            CoverFrameSpec {
+                key: "hero-cover",
+                series_id: props.series_id,
+                width_pt: cover_w,
+                height_pt: cover_h,
+                image: props.cover_image,
+                enable_shared: true,
+            },
+            cover_base,
+            cover_base.shadow_blur,
+            cover_base.shadow_dy,
+            cover_base.shadow_alpha,
+        )
+        let g_hi = v.open_col("hero-info", ui.Box {
+            w: .Fixed { pt: text_col_w },
+            h: .Hug,
+            gap: 10.0,
+            align: .Start,
+        })
+        v.text("hero-title", props.title, title_st)
+        if !meta_line.is_empty() {
+            v.text("hero-meta", meta_line, meta_st)
+        }
+        if !props.status_label.is_empty() {
+            v.label_styled(props.status_label, status_st)
+        }
+        if !props.summary.is_empty() {
+            let g_sw = v.open_col("summary-wrap", ui.Box { w: .Fill, max_w: 620.0, h: .Hug })
+            v.text("hero-summary", props.summary, body_st)
+            v.end(move g_sw)
+        }
+        let g_acts = v.open_row("hero-actions", ui.Box { w: .Hug, h: .Hug, gap: 10.0, align: .Center })
+        let cta_st = v.style(primary_cta_style(p))
+        v.button_box("continue-cta", "Continue", .Hug, .Fixed { pt: btn_h }, cta_st, move on_continue)
+        let g_more = open_circle_ghost_btn(mut v, "more-btn", p, btn_h, "More actions", on_toggle_menu)
+        icon_more(mut v, "more-ico", 18.0, p.ink_primary)
+        v.end(move g_more)
+        v.end(move g_acts)
+        v.end(move g_hi)
+        v.end(move g_hs)
+    }
+
+    // Flat 1pt hairline volume list (ALWAYS left-aligned, NEVER nested glass)
+    let g_vs = v.open_col("volumes-section", ui.Box {
+        w: .Fill,
+        h: .Hug,
+        gap: 8.0,
+        align: .Start,
+    })
+    let g_vh = v.open_row("vol-header", ui.Box { w: .Fill, h: .Hug, gap: 10.0, align: .Baseline })
+    v.label_styled("Volumes", section_st)
+    v.label_styled("${props.volumes.len()}", vol_pct_st)
+    v.end(move g_vh)
+    v.rect("vol-top-rule", ui.Box { w: .Fill, h: .Fixed { pt: 1.0 }, style: rule_st })
+    let vol_row_h: f32 = if is_phone { 56.0 } else { 52.0 }
+    let row_styles = intern_hairline_row_styles(mut v, p)
+
+    loop (i: u64 = 0u64) {
+        if i >= props.volumes.len() { break }
+        let vol = props.volumes[i]
+        let pct = if vol.progress_pct > 100u64 { 100u64 } else { vol.progress_pct }
+        let is_sel = props.show_selection && i == props.selected_idx
+        let (g_item, g_row) = open_hairline_row_styled(
+            mut v,
+            row_styles,
+            HairlineRowSpec {
+                key: "vol-${vol.chapter_id}",
+                row_key: "content",
+                width: .Fill,
+                min_h: vol_row_h,
+                pad_x: 8.0,
+                pad_y: 10.0,
+                gap: 12.0,
+                selected: is_sel,
+                selectable: true,
+                focus_ring_selected: true,
+            },
+            "${vol.label} ($pct%)",
+            on_open_chapter(vol.chapter_id),
+        )
+        let g_left = v.open_row("left", ui.Box { w: .Fill, h: .Hug, gap: 12.0, align: .Center })
+        if !vol.completed {
+            if vol.progress_pct > 0u64 {
+                v.rect("state-dot", ui.Box { w: .Fixed { pt: 7.0 }, h: .Fixed { pt: 7.0 }, style: dot_st })
+            } else if vol.is_new {
+                v.rect("new-dot", ui.Box { w: .Fixed { pt: 7.0 }, h: .Fixed { pt: 7.0 }, style: dot_new_st })
+            }
+        }
+        if is_phone {
+            let g_lt = v.open_col("label-stack", ui.Box { w: .Fill, h: .Hug, gap: 2.0, align: .Start })
+            v.text("vol-label", vol.label, vol_label_st)
+            if !vol.subtitle.is_empty() {
+                v.text_box("vol-sub", vol.subtitle, .Fill, .Hug, vol_sub_st)
+            }
+            v.end(move g_lt)
+        } else {
+            v.text("vol-label", vol.label, vol_label_st)
+            if !vol.subtitle.is_empty() {
+                v.text_box("vol-sub", vol.subtitle, .Fill, .Hug, vol_sub_st)
+            }
+        }
+        v.end(move g_left)
+        let g_right = v.open_row("right", ui.Box { w: .Hug, h: .Hug, gap: 8.0, align: .Center })
+        if vol.completed {
+            let g_done = v.open_row("done", ui.Box { w: .Hug, h: .Hug, style: done_st, align: .Center, justify: .Center })
+            v.label_styled("Done", done_txt)
+            v.end(move g_done)
+        } else {
+            v.label_styled("$pct%", vol_pct_st)
+        }
+        v.end(move g_right)
+        close_hairline_row_styled(mut v, row_styles, move g_item, move g_row, i + 1u64 < props.volumes.len())
+        continue(i + 1u64)
+    }
+    v.end(move g_vs)
+    v.end(move g_scroll)
+
+    // Overflow actions: bottom action sheet on `< 640pt` phones, trigger-anchored menu on `>= 640pt`.
+    if props.menu_open {
+        if is_phone {
+            let sheet_title_st = v.style(text_style(p, FONT_SECTION_TITLE, ui.FACE_SEMIBOLD, FONT_SECTION_TITLE * 1.25, p.ink_primary))
+            let (g_scrim, g_anchor, g_sheet) = open_bottom_sheet_shell(mut v, "overflow-sheet", p, on_toggle_menu)
+            v.label_styled("Series Actions", sheet_title_st)
+            detail_overflow_actions(mut v, p, TOUCH_MIN, move on_request_mark_all_read, move on_request_reset_progress, move on_request_remove)
+            v.rect("sep-cancel", ui.Box { w: .Fill, h: .Fixed { pt: 1.0 }, style: rule_st })
+            v.button_box("opt-cancel", "Cancel", .Fill, .Fixed { pt: TOUCH_MIN }, ghost_st, on_toggle_menu())
+            v.end(move g_sheet)
+            v.end(move g_anchor)
+            v.end(move g_scrim)
+        } else {
+            blocking_scrim(mut v, "menu-scrim", 0.0, on_toggle_menu())
+
+            let menu_st = v.style(menu_overlay_style(p))
+            let place = clamp_popover_anchor(PopoverAnchorInput {
+                anchor_top: props.menu_anchor_top,
+                anchor_left: props.menu_anchor_left,
+                anchor_w: 220.0,
+                default_w: 220.0,
+                est_h: 148.0,
+                fallback_top: 24.0 + back_pill_sz + 24.0 + 196.0,
+                fallback_side: pad_x + cover_w + 28.0,
+                content_w: shell_content_width(props.viewport_w, props.rail_collapsed),
+                inner_h: ui.nonneg_f32(props.viewport_h - shell_content_top_inset(props.viewport_w, false) - shell_content_bottom_inset(props.viewport_w)),
+            })
+            let g_mpos = v.open_col("overflow-menu-pos", ui.Box {
+                w: .Fill,
+                h: .Fill,
+                pad: ui.Insets { left: place.side_pt, top: place.top_pt, right: pad_x, bottom: 16.0 },
+                align: .Start,
+                justify: .Start,
+            })
+            let g_menu = v.open_col("overflow-menu", ui.Box {
+                w: .Fixed { pt: place.width_pt },
+                h: .Hug,
+                style: menu_st,
+                pad: ui.Insets.all(8.0),
+                gap: 4.0,
+                align: .Start,
+            })
+            detail_overflow_actions(mut v, p, btn_h, move on_request_mark_all_read, move on_request_reset_progress, move on_request_remove)
+            v.end(move g_menu)
+            v.end(move g_mpos)
+        }
+    }
+
+    // Confirmation dialog modal via shared `confirm_modal` (scrim-click dismiss + Escape)
+    if props.confirm_dialog_open && !(props.confirm_action is .None) {
+        confirm_modal(
+            mut v,
+            "detail-confirm",
+            p,
+            props.confirm_action.title(),
+            props.confirm_action.body(),
+            props.confirm_action.confirm_label(),
+            props.confirm_action is .MarkAllRead,
+            props.viewport_w,
+            on_cancel_confirm,
+            move on_confirm_action,
+        )
+    }
+
+    v.end(move g_root)
+}

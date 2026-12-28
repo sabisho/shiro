@@ -1,0 +1,369 @@
+namespace shiro
+
+// Single-source keyboard shortcut table driving BOTH `View.key` bindings AND every shortcut list
+// (Settings → Shortcuts and `?` Help cheat sheet). Zero allocations in `resolve_key`.
+
+/// Single human-facing keyboard shortcut definition.
+pub struct ShortcutDef {
+    pub keys: str
+    pub action_label: str
+    pub group: str
+}
+
+/// Active input context governing key bindings and resolution.
+@derive(Copy, Eq, Hash, Show)
+pub enum InputScope {
+    Library
+    Continue
+    Collections
+    Settings
+    Detail
+    Reader
+    Modal
+}
+
+/// Scope category inside the canonical `shortcut_table()`.
+@derive(Copy, Eq, Hash, Show)
+pub enum ShortcutScope {
+    /// Bound in both Shell and Reader (not while a modal dialog is open).
+    Global
+    /// Bound in non-Reader shell routes (Library, Continue, Collections, Detail, Settings).
+    Shell
+    /// Bound in Reader route.
+    Reader
+    /// Bound while a modal dialog is open (never fires background shortcuts).
+    Modal
+}
+
+/// Semantic actions emitted by `resolve_key`.
+@derive(Copy, Eq, Hash, Show)
+pub enum InputAction {
+    None
+    MoveLeft
+    MoveRight
+    MoveUp
+    MoveDown
+    JumpTop
+    JumpBottom
+    OpenSelected
+    Back
+    ToggleRail
+    FocusSearch
+    OpenSwitcher
+    Rescan
+    ToggleHelp
+    NextPage
+    PrevPage
+    ToggleFullscreen
+    ToggleDirection
+    ToggleSpread
+    ToggleWebtoon
+    ToggleCoverOffset
+    ToggleHud
+    ZoomIn
+    ZoomOut
+    ZoomReset
+}
+
+/// One row of the single canonical shortcut table.
+/// Rows with non-empty `display_keys` populate `shortcuts_registry()` (Settings & Help).
+pub struct ShortcutTableRow {
+    pub bind_scope: ShortcutScope
+    pub key: ui.KeyIn
+    pub ctrl: bool
+    pub cmd: bool
+    pub shift: bool
+    pub key_name: str
+    pub action: InputAction
+    pub display_keys: str = ""
+    pub action_label: str = ""
+    pub group: str = ""
+}
+
+/// Minimal Copy chord state for Vim `gg` detection.
+@derive(Copy, Eq, Hash, Show)
+pub struct KeyState {
+    pub pending_g: bool = false
+}
+
+/// Returns `"⌘K"` on macOS (Darwin) and `"Ctrl+K"` on Linux/Windows.
+@budget(max_heap_allocs: 0)
+pub fn switcher_shortcut_label() -> str {
+    if std.os.target_os() == 1u8 { "⌘K" } else { "Ctrl+K" }
+}
+
+/// Returns `"⌘R"` on macOS (Darwin) and `"Ctrl+R"` on Linux/Windows.
+@budget(max_heap_allocs: 0)
+pub fn rescan_shortcut_label() -> str {
+    if std.os.target_os() == 1u8 { "⌘R" } else { "Ctrl+R" }
+}
+
+/// Single canonical shortcut table driving `bind_scope_keys`, `shortcuts_registry`, and tests.
+pub fn shortcut_table() -> Vec<ShortcutTableRow> {
+    [
+        // --- Modal-safe bindings (active inside open dialogs; blocks background shortcuts) ---
+        ShortcutTableRow { bind_scope: .Modal, key: .Escape, ctrl: false, cmd: false, shift: false, key_name: "Escape", action: .Back, display_keys: "Esc", action_label: "Go back or close overlay", group: "Navigation" },
+        ShortcutTableRow { bind_scope: .Modal, key: .Up, ctrl: false, cmd: false, shift: false, key_name: "Up", action: .MoveUp },
+        ShortcutTableRow { bind_scope: .Modal, key: .Down, ctrl: false, cmd: false, shift: false, key_name: "Down", action: .MoveDown },
+        ShortcutTableRow { bind_scope: .Modal, key: .Char { ch: 'k' }, ctrl: false, cmd: false, shift: false, key_name: "k", action: .MoveUp },
+        ShortcutTableRow { bind_scope: .Modal, key: .Char { ch: 'j' }, ctrl: false, cmd: false, shift: false, key_name: "j", action: .MoveDown },
+        ShortcutTableRow { bind_scope: .Modal, key: .Enter, ctrl: false, cmd: false, shift: false, key_name: "Enter", action: .OpenSelected },
+
+        // --- Global bindings (Shell + Reader; NOT bound while a dialog is open) ---
+        ShortcutTableRow { bind_scope: .Global, key: .Escape, ctrl: false, cmd: false, shift: false, key_name: "Escape", action: .Back },
+        ShortcutTableRow { bind_scope: .Global, key: .Char { ch: 'k' }, ctrl: true, cmd: false, shift: false, key_name: "k", action: .OpenSwitcher, display_keys: switcher_shortcut_label(), action_label: "Open Command Palette", group: "Navigation" },
+        ShortcutTableRow { bind_scope: .Global, key: .Char { ch: 'k' }, ctrl: false, cmd: true, shift: false, key_name: "k", action: .OpenSwitcher },
+        ShortcutTableRow { bind_scope: .Global, key: .Char { ch: 'r' }, ctrl: true, cmd: false, shift: false, key_name: "r", action: .Rescan, display_keys: rescan_shortcut_label(), action_label: "Rescan library folders", group: "Navigation" },
+        ShortcutTableRow { bind_scope: .Global, key: .Char { ch: 'r' }, ctrl: false, cmd: true, shift: false, key_name: "r", action: .Rescan },
+        ShortcutTableRow { bind_scope: .Global, key: .Char { ch: '?' }, ctrl: false, cmd: false, shift: false, key_name: "?", action: .ToggleHelp, display_keys: "?", action_label: "Show keyboard shortcuts", group: "Navigation" },
+
+        // --- Shell bindings (Library, Continue, Collections, Detail, Settings) ---
+        ShortcutTableRow { bind_scope: .Shell, key: .Char { ch: 'h' }, ctrl: false, cmd: false, shift: false, key_name: "h", action: .MoveLeft, display_keys: "h / j / k / l", action_label: "Move selection", group: "Navigation" },
+        ShortcutTableRow { bind_scope: .Shell, key: .Char { ch: 'j' }, ctrl: false, cmd: false, shift: false, key_name: "j", action: .MoveDown },
+        ShortcutTableRow { bind_scope: .Shell, key: .Char { ch: 'k' }, ctrl: false, cmd: false, shift: false, key_name: "k", action: .MoveUp },
+        ShortcutTableRow { bind_scope: .Shell, key: .Char { ch: 'l' }, ctrl: false, cmd: false, shift: false, key_name: "l", action: .MoveRight },
+        ShortcutTableRow { bind_scope: .Shell, key: .Left, ctrl: false, cmd: false, shift: false, key_name: "Left", action: .MoveLeft },
+        ShortcutTableRow { bind_scope: .Shell, key: .Right, ctrl: false, cmd: false, shift: false, key_name: "Right", action: .MoveRight },
+        ShortcutTableRow { bind_scope: .Shell, key: .Up, ctrl: false, cmd: false, shift: false, key_name: "Up", action: .MoveUp },
+        ShortcutTableRow { bind_scope: .Shell, key: .Down, ctrl: false, cmd: false, shift: false, key_name: "Down", action: .MoveDown },
+        ShortcutTableRow { bind_scope: .Shell, key: .Char { ch: 'g' }, ctrl: false, cmd: false, shift: false, key_name: "g", action: .JumpTop, display_keys: "gg / G", action_label: "Jump to top or bottom", group: "Navigation" },
+        ShortcutTableRow { bind_scope: .Shell, key: .Char { ch: 'G' }, ctrl: false, cmd: false, shift: true, key_name: "G", action: .JumpBottom },
+        ShortcutTableRow { bind_scope: .Shell, key: .Enter, ctrl: false, cmd: false, shift: false, key_name: "Enter", action: .OpenSelected, display_keys: "Enter", action_label: "Open selected item", group: "Navigation" },
+        ShortcutTableRow { bind_scope: .Shell, key: .Char { ch: '[' }, ctrl: false, cmd: false, shift: false, key_name: "[", action: .ToggleRail, display_keys: "[", action_label: "Toggle sidebar rail", group: "Navigation" },
+        ShortcutTableRow { bind_scope: .Shell, key: .Char { ch: '/' }, ctrl: false, cmd: false, shift: false, key_name: "/", action: .FocusSearch, display_keys: "/", action_label: "Open Command Palette", group: "Navigation" },
+        ShortcutTableRow { bind_scope: .Shell, key: .Backspace, ctrl: false, cmd: false, shift: false, key_name: "Backspace", action: .Back, display_keys: "Backspace", action_label: "Go back (Detail / Settings / Reader)", group: "Navigation" },
+
+        // --- Reader bindings ---
+        ShortcutTableRow { bind_scope: .Reader, key: .Space, ctrl: false, cmd: false, shift: false, key_name: "Space", action: .NextPage, display_keys: "Space / Arrows", action_label: "Turn page (mirrors in RTL)", group: "Reader" },
+        ShortcutTableRow { bind_scope: .Reader, key: .Space, ctrl: false, cmd: false, shift: true, key_name: "Space", action: .PrevPage, display_keys: "Shift+Space", action_label: "Previous page", group: "Reader" },
+        ShortcutTableRow { bind_scope: .Reader, key: .PageDown, ctrl: false, cmd: false, shift: false, key_name: "PageDown", action: .NextPage, display_keys: "PageUp / PageDown", action_label: "Previous / Next page", group: "Reader" },
+        ShortcutTableRow { bind_scope: .Reader, key: .PageUp, ctrl: false, cmd: false, shift: false, key_name: "PageUp", action: .PrevPage },
+        ShortcutTableRow { bind_scope: .Reader, key: .Left, ctrl: false, cmd: false, shift: false, key_name: "Left", action: .PrevPage },
+        ShortcutTableRow { bind_scope: .Reader, key: .Right, ctrl: false, cmd: false, shift: false, key_name: "Right", action: .NextPage },
+        ShortcutTableRow { bind_scope: .Reader, key: .Char { ch: 'h' }, ctrl: false, cmd: false, shift: false, key_name: "h", action: .PrevPage, display_keys: "h / l", action_label: "Previous / Next page (mirrors in RTL)", group: "Reader" },
+        ShortcutTableRow { bind_scope: .Reader, key: .Char { ch: 'l' }, ctrl: false, cmd: false, shift: false, key_name: "l", action: .NextPage },
+        ShortcutTableRow { bind_scope: .Reader, key: .Char { ch: 'g' }, ctrl: false, cmd: false, shift: false, key_name: "g", action: .JumpTop },
+        ShortcutTableRow { bind_scope: .Reader, key: .Char { ch: 'G' }, ctrl: false, cmd: false, shift: true, key_name: "G", action: .JumpBottom },
+        ShortcutTableRow { bind_scope: .Reader, key: .Backspace, ctrl: false, cmd: false, shift: false, key_name: "Backspace", action: .Back },
+        ShortcutTableRow { bind_scope: .Reader, key: .Char { ch: 'd' }, ctrl: false, cmd: false, shift: false, key_name: "d", action: .ToggleSpread, display_keys: "d", action_label: "Toggle Single / Spread view", group: "Reader" },
+        ShortcutTableRow { bind_scope: .Reader, key: .Char { ch: 'D' }, ctrl: false, cmd: false, shift: true, key_name: "D", action: .ToggleSpread },
+        ShortcutTableRow { bind_scope: .Reader, key: .Char { ch: 'w' }, ctrl: false, cmd: false, shift: false, key_name: "w", action: .ToggleWebtoon, display_keys: "w", action_label: "Toggle vertical scroll (Webtoon)", group: "Reader" },
+        ShortcutTableRow { bind_scope: .Reader, key: .Char { ch: 'W' }, ctrl: false, cmd: false, shift: true, key_name: "W", action: .ToggleWebtoon },
+        ShortcutTableRow { bind_scope: .Reader, key: .Char { ch: 'r' }, ctrl: false, cmd: false, shift: false, key_name: "r", action: .ToggleDirection, display_keys: "r", action_label: "Switch reading direction (RTL / LTR)", group: "Reader" },
+        ShortcutTableRow { bind_scope: .Reader, key: .Char { ch: 'R' }, ctrl: false, cmd: false, shift: true, key_name: "R", action: .ToggleDirection },
+        ShortcutTableRow { bind_scope: .Reader, key: .Char { ch: 'o' }, ctrl: false, cmd: false, shift: false, key_name: "o", action: .ToggleCoverOffset, display_keys: "o", action_label: "Toggle cover page offset", group: "Reader" },
+        ShortcutTableRow { bind_scope: .Reader, key: .Char { ch: 'O' }, ctrl: false, cmd: false, shift: true, key_name: "O", action: .ToggleCoverOffset },
+        ShortcutTableRow { bind_scope: .Reader, key: .Char { ch: 'm' }, ctrl: false, cmd: false, shift: false, key_name: "m", action: .ToggleHud, display_keys: "m", action_label: "Show or hide reading controls", group: "Reader" },
+        ShortcutTableRow { bind_scope: .Reader, key: .Char { ch: 'M' }, ctrl: false, cmd: false, shift: true, key_name: "M", action: .ToggleHud },
+        ShortcutTableRow { bind_scope: .Reader, key: .Enter, ctrl: false, cmd: false, shift: false, key_name: "Enter", action: .ToggleHud },
+        ShortcutTableRow { bind_scope: .Reader, key: .Char { ch: 'f' }, ctrl: false, cmd: false, shift: false, key_name: "f", action: .ToggleFullscreen, display_keys: "f", action_label: "Toggle fullscreen", group: "Reader" },
+        ShortcutTableRow { bind_scope: .Reader, key: .Char { ch: 'F' }, ctrl: false, cmd: false, shift: true, key_name: "F", action: .ToggleFullscreen },
+        ShortcutTableRow { bind_scope: .Reader, key: .Char { ch: '+' }, ctrl: false, cmd: false, shift: false, key_name: "+", action: .ZoomIn, display_keys: "+ / - / 0", action_label: "Zoom in, zoom out, or reset zoom", group: "Reader" },
+        ShortcutTableRow { bind_scope: .Reader, key: .Char { ch: '=' }, ctrl: false, cmd: false, shift: false, key_name: "=", action: .ZoomIn },
+        ShortcutTableRow { bind_scope: .Reader, key: .Char { ch: '-' }, ctrl: false, cmd: false, shift: false, key_name: "-", action: .ZoomOut },
+        ShortcutTableRow { bind_scope: .Reader, key: .Char { ch: '_' }, ctrl: false, cmd: false, shift: true, key_name: "_", action: .ZoomOut },
+        ShortcutTableRow { bind_scope: .Reader, key: .Char { ch: '0' }, ctrl: false, cmd: false, shift: false, key_name: "0", action: .ZoomReset },
+    ]
+}
+
+/// Returns the canonical single-source shortcut registry shared by Settings and Help,
+/// derived strictly from `shortcut_table()`.
+pub fn shortcuts_registry() -> Vec<ShortcutDef> {
+    let table = shortcut_table()
+    let out: Vec<ShortcutDef> = Vec.with_capacity(table.len())
+    for row in table {
+        if !row.display_keys.is_empty() {
+            out.push(ShortcutDef {
+                keys: row.display_keys.clone(),
+                action_label: row.action_label.clone(),
+                group: row.group.clone(),
+            })
+        }
+    }
+    out
+}
+
+/// Registers every `ui.View.key` binding for `scope` directly from `shortcut_table()`.
+/// In `.Modal`, ONLY modal-safe keys are bound so background shortcuts cannot fire.
+pub fn bind_scope_keys<Msg>(
+    mut v: ui.View<Msg>,
+    scope: InputScope,
+    allow_backspace: bool,
+    help_open: bool,
+    make_msg: |str, bool, bool| -> Msg,
+) {
+    let table = shortcut_table()
+    for row in table {
+        let should_bind = match scope {
+            .Modal => row.bind_scope is .Modal,
+            .Reader => row.bind_scope is .Global || row.bind_scope is .Reader,
+            .Library | .Continue | .Collections | .Detail | .Settings => {
+                row.bind_scope is .Global || row.bind_scope is .Shell
+            }
+        }
+        if !should_bind {
+            continue
+        }
+        if row.key_name == "Backspace" && !allow_backspace {
+            continue
+        }
+        // Normalize Cmd+K / Cmd+R to `ctrl: true` so `resolve_key` uses one platform-agnostic chord.
+        let eff_ctrl = row.ctrl || row.cmd
+        v.key(
+            row.key,
+            ui.Mods { cmd: row.cmd, shift: row.shift, ctrl: row.ctrl },
+            make_msg(row.key_name, eff_ctrl, row.shift),
+        )
+    }
+    // Allow `?` to toggle the Help modal closed while it is open (never opens it over another modal).
+    if scope is .Modal && help_open {
+        v.key(.Char { ch: '?' }, ui.Mods {}, make_msg("?", false, false))
+    }
+}
+
+/// Resolves a key press within `scope` using zero heap allocations.
+/// Handles the Vim `gg` chord, `G` jump-to-bottom, and RTL horizontal inversion in `Reader`.
+@budget(max_heap_allocs: 0)
+pub fn resolve_key(
+    mut ks: KeyState,
+    scope: InputScope,
+    key: str,
+    ctrl: bool,
+    shift: bool,
+    rtl: bool,
+) -> InputAction {
+    let was_pending_g = ks.pending_g
+    ks.pending_g = false
+
+    // Escape always goes back or closes the active overlay.
+    if key == "Escape" || key == "Esc" {
+        return .Back
+    }
+
+    // Modal scope isolates input from background navigation and reader shortcuts.
+    if scope is .Modal {
+        if key == "ArrowUp" || key == "Up" || (!ctrl && !shift && key == "k") {
+            return .MoveUp
+        }
+        if key == "ArrowDown" || key == "Down" || (!ctrl && !shift && key == "j") {
+            return .MoveDown
+        }
+        if key == "Enter" {
+            return .OpenSelected
+        }
+        return .None
+    }
+
+    // Global Ctrl/Cmd chords outside modal focus.
+    if ctrl {
+        if key == "k" || key == "K" {
+            return .OpenSwitcher
+        }
+        if key == "r" || key == "R" {
+            return .Rescan
+        }
+        return .None
+    }
+
+    // Vim `gg` chord and `G` jump-to-bottom (shared across Library, Detail, Reader).
+    if key == "G" || (shift && key == "g") {
+        return .JumpBottom
+    }
+    if !shift && key == "g" {
+        if was_pending_g {
+            return .JumpTop
+        }
+        ks.pending_g = true
+        return .None
+    }
+
+    if key == "?" {
+        return .ToggleHelp
+    }
+
+    match scope {
+        .Library => {
+            if key == "h" || key == "ArrowLeft" || key == "Left" {
+                .MoveLeft
+            } else if key == "l" || key == "ArrowRight" || key == "Right" {
+                .MoveRight
+            } else if key == "k" || key == "ArrowUp" || key == "Up" {
+                .MoveUp
+            } else if key == "j" || key == "ArrowDown" || key == "Down" {
+                .MoveDown
+            } else if key == "Enter" {
+                .OpenSelected
+            } else if key == "[" {
+                .ToggleRail
+            } else if key == "/" {
+                .FocusSearch
+            } else {
+                .None
+            }
+        }
+        .Continue | .Collections | .Settings => {
+            if key == "[" {
+                .ToggleRail
+            } else if key == "/" {
+                .FocusSearch
+            } else if key == "Backspace" && scope is .Settings {
+                .Back
+            } else {
+                .None
+            }
+        }
+        .Detail => {
+            if key == "k" || key == "ArrowUp" || key == "Up" {
+                .MoveUp
+            } else if key == "j" || key == "ArrowDown" || key == "Down" {
+                .MoveDown
+            } else if key == "Enter" {
+                .OpenSelected
+            } else if key == "[" {
+                .ToggleRail
+            } else if key == "/" {
+                .FocusSearch
+            } else if key == "Backspace" {
+                .Back
+            } else {
+                .None
+            }
+        }
+        .Reader => {
+            if key == "h" || key == "ArrowLeft" || key == "Left" {
+                if rtl { .NextPage } else { .PrevPage }
+            } else if key == "l" || key == "ArrowRight" || key == "Right" {
+                if rtl { .PrevPage } else { .NextPage }
+            } else if key == "Space" || key == " " {
+                if shift { .PrevPage } else { .NextPage }
+            } else if key == "PageDown" {
+                .NextPage
+            } else if key == "PageUp" {
+                .PrevPage
+            } else if key == "f" || key == "F" {
+                .ToggleFullscreen
+            } else if key == "d" || key == "D" {
+                .ToggleSpread
+            } else if key == "w" || key == "W" {
+                .ToggleWebtoon
+            } else if key == "r" || key == "R" {
+                .ToggleDirection
+            } else if key == "o" || key == "O" {
+                .ToggleCoverOffset
+            } else if key == "m" || key == "M" || key == "Enter" {
+                .ToggleHud
+            } else if key == "+" || key == "=" {
+                .ZoomIn
+            } else if key == "-" || key == "_" {
+                .ZoomOut
+            } else if key == "0" {
+                .ZoomReset
+            } else if key == "Backspace" {
+                .Back
+            } else {
+                .None
+            }
+        }
+        .Modal => .None,
+    }
+}

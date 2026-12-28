@@ -1,0 +1,193 @@
+namespace shiro
+
+test "theme option building and resolution cover all 4 built-in presets" {
+    let customs: Vec<CustomThemeEntry> = []
+    let opts = build_theme_options(customs)
+    assert opts.len() == 4u64
+    assert resolve_palette("blood", customs) == ThemePalette.blood()
+    assert resolve_palette("gruvbox", customs) == ThemePalette.gruvbox()
+    assert resolve_palette("tokyo-night", customs) == ThemePalette.tokyo_night()
+    assert resolve_palette("pink-bliss", customs) == ThemePalette.pink_bliss()
+    assert resolve_palette("unknown", customs) == ThemePalette.blood()
+}
+
+test "filter, sort, and read mode key round-trips stay consistent" {
+    assert read_mode_from_key(read_mode_to_key(.Single)) == .Single
+    assert read_mode_from_key(read_mode_to_key(.Spread)) == .Spread
+    assert read_mode_from_key(read_mode_to_key(.Webtoon)) == .Webtoon
+    assert folder_leaf_name("/home/user/manga/One Piece/") == "One Piece"
+    assert folder_leaf_name("/manga") == "manga"
+    assert next_filter(.All) == .Unread
+    assert next_sort(.TitleAsc) == .RecentlyRead
+}
+
+test "draw_app renders library route cleanly on headless window" {
+    let paths = AppPaths {
+        data_dir: "/tmp/shiro-test",
+        db_path: "/tmp/shiro-test/library.db",
+        thumb_dir: "/tmp/shiro-test/thumbs",
+        themes_dir: "/tmp/shiro-test/themes",
+        home_dir: "/tmp",
+    }
+    let state = AppState.new(move paths)
+    let sh = ui.Window.headless(state.palette.ui_theme())
+    let scene = ui.Scene.new<AppMsg>(1280.0, 800.0)
+    draw_app(mut state, mut scene.draft)
+    assert scene.draft.node_count() > 0u64
+    let _ = sh.is_open()
+}
+
+test "pick_resume_chapter_id picks most recently read incomplete, else first unread, else first" {
+    let chs: Vec<ChapterRow> = [
+        ChapterRow {
+            id: 1i64, series_id: 1i64, path: "/a/1.cbz", title: "Vol. 1",
+            chapter_num: .Some(1.0), volume_num: .Some(1.0), kind: "cbz",
+            page_count: 100i64, mtime: 0i64, size_bytes: 0i64,
+            last_page: 99i64, completed: true, new_flag: false, last_read_at: .Some(10i64),
+        },
+        ChapterRow {
+            id: 2i64, series_id: 1i64, path: "/a/2.cbz", title: "Vol. 2",
+            chapter_num: .Some(2.0), volume_num: .Some(2.0), kind: "cbz",
+            page_count: 100i64, mtime: 0i64, size_bytes: 0i64,
+            last_page: 12i64, completed: false, new_flag: false, last_read_at: .Some(50i64),
+        },
+        ChapterRow {
+            id: 3i64, series_id: 1i64, path: "/a/3.cbz", title: "Vol. 3",
+            chapter_num: .Some(3.0), volume_num: .Some(3.0), kind: "cbz",
+            page_count: 100i64, mtime: 0i64, size_bytes: 0i64,
+            last_page: 0i64, completed: false, new_flag: true, last_read_at: .None,
+        },
+    ]
+    assert pick_resume_chapter_id(chs) == .Some(2i64)
+}
+
+test "dispatch_prepare and dispatch_commit keep draw_app node count stable across clicks" {
+    provide { std.sys.Host, ui.WindowHost } {
+        let td = std.r#test.TempDir.with_prefix("shiro-click-") catch { _ => assert false }
+        let base = td.path().clone()
+        let db_path = std.path.join(base, "library.db")
+        let ldb = LibraryDb.open(db_path) catch { _ => { std.r#test.TempDir.close(move td) catch { _ => () }; assert false } }
+        let paths = AppPaths {
+            data_dir: base.clone(),
+            db_path,
+            thumb_dir: std.path.join(base, "thumbs"),
+            themes_dir: std.path.join(base, "themes"),
+            home_dir: base.clone(),
+        }
+        let state = AppState.new(move paths)
+        let sh = ui.Window.headless(state.palette.ui_theme())
+        let scene = ui.Scene.new<AppMsg>(1280.0, 800.0)
+        draw_app(mut state, mut scene.draft)
+        let first_count = scene.draft.node_count()
+
+        // Simulate clicking ToggleRail using the exact dispatch_prepare/dispatch_commit protocol.
+        let sink = ui.dispatch_prepare(mut scene)
+        handle_app_msg(mut state, mut ldb, mut sh, .ToggleRail)
+        ui.dispatch_commit(mut scene, move sink)
+        assert state.rail_collapsed
+        draw_app(mut state, mut scene.draft)
+        let collapsed_count = scene.draft.node_count()
+        assert collapsed_count < first_count + 10u64
+
+        // Simulate navigating to Settings and back.
+        let sink2 = ui.dispatch_prepare(mut scene)
+        handle_app_msg(mut state, mut ldb, mut sh, .Nav { dest: .Settings })
+        ui.dispatch_commit(mut scene, move sink2)
+        assert state.route is .Settings
+        draw_app(mut state, mut scene.draft)
+        assert scene.draft.node_count() > 20u64
+
+        // Simulate help overlay & toast dismiss.
+        let sink3 = ui.dispatch_prepare(mut scene)
+        handle_app_msg(mut state, mut ldb, mut sh, .ToggleHelp)
+        ui.dispatch_commit(mut scene, move sink3)
+        assert state.help_open
+        draw_app(mut state, mut scene.draft)
+        assert scene.draft.node_count() > 30u64
+
+        ldb.close()
+        scene.close()
+        std.r#test.TempDir.close(move td) catch { _ => () }
+        let _ = sh.is_open()
+    }
+}
+
+test "monotonic deadline helpers compute exact waits deterministically" {
+    assert deadline_remaining_ms(1000u64, 0u64) == 0u64
+    assert deadline_remaining_ms(1000u64, 1000u64) == 0u64
+    assert deadline_remaining_ms(1200u64, 1000u64) == 0u64
+    assert deadline_remaining_ms(1000u64, 1085u64) == 85u64
+
+    // Active worker work forces short active poll
+    assert next_loop_wait_ms(1000u64, true, 0u64, 0u64, 16u64, 200u64) == 16u64
+    // Idle with no deadlines sleeps full idle_poll_ms
+    assert next_loop_wait_ms(1000u64, false, 0u64, 0u64, 16u64, 200u64) == 200u64
+    // Picks nearest deadline capped at idle_poll_ms
+    assert next_loop_wait_ms(1000u64, false, 4500u64, 2000u64, 16u64, 200u64) == 200u64
+    assert next_loop_wait_ms(1920u64, false, 4500u64, 2000u64, 16u64, 200u64) == 80u64
+    // Expired deadline clamps to 1ms wakeup (never busy-spins at 0)
+    assert next_loop_wait_ms(2500u64, false, 0u64, 2000u64, 16u64, 200u64) == 1u64
+
+    // Signed thumbnail byte delta clamps cleanly on shrink/overwrite
+    assert apply_byte_delta(1000u64, 250i64) == 1250u64
+    assert apply_byte_delta(1000u64, -300i64) == 700u64
+    assert apply_byte_delta(100u64, -500i64) == 0u64
+}
+
+test "Info and Success toasts auto-dismiss while Warning and Error stay sticky" {
+    let paths = AppPaths {
+        data_dir: "/tmp/shiro-toast",
+        db_path: "/tmp/shiro-toast/library.db",
+        thumb_dir: "/tmp/shiro-toast/thumbs",
+        themes_dir: "/tmp/shiro-toast/themes",
+        home_dir: "/tmp",
+    }
+    let s = AppState.new(move paths)
+
+    // Info expires at 3500ms
+    set_toast(mut s, .Info, "Scanning library…")
+    assert !s.toast_queue.is_empty()
+    assert !tick_toasts(mut s, 1000u64)
+    assert toast_deadline_ms(s, 1000u64) == 4500u64
+    assert !tick_toasts(mut s, 4499u64)
+    assert !s.toast_queue.is_empty()
+    assert tick_toasts(mut s, 4500u64)
+    assert s.toast_queue.is_empty()
+
+    // Success expires at 3000ms
+    set_toast(mut s, .Success, "Copied sample theme file")
+    assert !tick_toasts(mut s, 5000u64)
+    assert toast_deadline_ms(s, 5000u64) == 8000u64
+    assert tick_toasts(mut s, 8001u64)
+    assert s.toast_queue.is_empty()
+
+    // Warning and Error stay sticky indefinitely
+    set_toast(mut s, .Warning, "Saved theme had low contrast")
+    assert !tick_toasts(mut s, 1000u64)
+    assert toast_deadline_ms(s, 1000u64) == 0u64
+    assert !tick_toasts(mut s, 60000u64)
+    assert !s.toast_queue.is_empty()
+
+    set_toast(mut s, .Error, "Could not clear thumbnail cache")
+    assert !tick_toasts(mut s, 1000u64)
+    assert toast_deadline_ms(s, 1000u64) == 0u64
+    assert !tick_toasts(mut s, 60000u64)
+    assert !s.toast_queue.is_empty()
+}
+
+test "confirmation dialogs use specific titles and button labels instead of generic prompts" {
+    let rf = SettingsConfirmKind.RemoveFolder { id: 1i64 }
+    let ra = SettingsConfirmKind.ResetAllProgress
+    let rp = SettingsConfirmKind.ResetPrefs
+    assert rf.title() != "Are you sure?" && !rf.title().is_empty()
+    assert ra.title() != "Are you sure?" && !ra.title().is_empty()
+    assert rp.title() != "Are you sure?" && !rp.title().is_empty()
+    assert rf.confirm_label() == "Remove Folder"
+    assert ra.confirm_label() == "Reset Progress"
+    assert rp.confirm_label() == "Reset Preferences"
+    assert !rf.body().is_empty() && !ra.body().is_empty() && !rp.body().is_empty()
+
+    assert DetailConfirmAction.MarkAllRead.confirm_label() == "Mark All Read"
+    assert DetailConfirmAction.ResetProgress.confirm_label() == "Reset Progress"
+    assert DetailConfirmAction.RemoveSeries.confirm_label() == "Remove Series"
+}

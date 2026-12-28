@@ -1,0 +1,43 @@
+namespace shiro
+
+// Thin horizontal progress bar with gradient accent fill (clamped `[0.0, 1.0]`).
+
+/// Clamps a progress fraction into `[0.0, 1.0]`, mapping NaN to `0.0`.
+@budget(max_heap_allocs: 0)
+pub fn clamp_progress(progress: f32) -> f32 {
+    if !std.f32.is_finite(progress) || progress <= 0.0 {
+        0.0
+    } else if progress >= 1.0 {
+        1.0
+    } else {
+        progress
+    }
+}
+
+/// Renders a horizontal progress bar track and gradient fill.
+pub fn progress_bar<Msg>(
+    mut v: ui.View<Msg>,
+    key: str,
+    p: ThemePalette,
+    progress: f32,
+    width_pt: f32,
+    height_pt: f32,
+) {
+    let track_st = v.style(progress_track_style(p))
+    let fill_st = v.style(progress_fill_style(p))
+    let w = ui.nonneg_f32(width_pt)
+    let h = if height_pt > 0.0 { height_pt } else { 3.0 }
+    let frac = clamp_progress(progress)
+    let fill_w = w * frac
+    v.row(key, ui.Box {
+        w: .Fixed { pt: w },
+        h: .Fixed { pt: h },
+        style: track_st,
+        align: .Center,
+        justify: .Start,
+    }) { mut v =>
+        if fill_w > 0.0 {
+            v.rect("fill", ui.Box { w: .Fixed { pt: fill_w }, h: .Fixed { pt: h }, style: fill_st })
+        }
+    }
+}

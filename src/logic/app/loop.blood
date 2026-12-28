@@ -1,0 +1,3354 @@
+namespace shiro
+
+// Full GPU event loop integrating shell, library, detail, reader, switcher, settings,
+// native OS pickers, local bsqlite store, TOML custom themes, and bounded GPU texture cache.
+
+/// Lightweight cached cover metadata avoiding redundant SQLite queries during async thumb loads.
+pub struct CoverSourceRef {
+    pub series_id: i64
+    pub source_path: str
+    pub entry_name: str
+    pub needs_accent: bool
+}
+
+/// Maximum number of cover thumbnails uploaded to the GPU per draw pass (keeps frame pacing smooth).
+pub const MAX_THUMBS_PER_FRAME: u64 = 1u64
+
+/// Maximum number of full manga pages uploaded to the GPU per draw pass (measured 7.65 ms each).
+pub const MAX_PAGES_PER_FRAME: u64 = 1u64
+
+/// Buffered decoded cover waiting for its per-frame GPU upload slot.
+pub struct PendingThumbUpload {
+    pub series_id: i64
+    pub w: u32
+    pub h: u32
+    pub rgba: Vec<u8>
+    pub accent_top: Option<str>
+    pub accent_bot: Option<str>
+    pub cache_delta_bytes: i64
+}
+
+/// Buffered decoded reader page waiting for its per-frame GPU upload slot.
+pub struct PendingPageUpload {
+    pub gen: u64
+    pub chapter_id: i64
+    pub page_idx: u64
+    pub w: u32
+    pub h: u32
+    pub rgba: Vec<u8>
+}
+
+/// Page size for windowed Library SQLite loading (supports 1,000+ series without truncation).
+pub const LIBRARY_PAGE_SIZE: i64 = 80i64
+
+/// Idle poll timeout (ms) when no workers, animations, or timers are active.
+pub const IDLE_POLL_MS: u64 = 200u64
+
+/// Active poll timeout (ms) when workers or scans are active.
+pub const ACTIVE_POLL_MS: u64 = 16u64
+
+/// Target thumbnail dimensions (2:3 ratio matching cover cards).
+pub const THUMB_TARGET_W: u32 = 320u32
+pub const THUMB_TARGET_H: u32 = 480u32
+
+/// Runtime application state rendered by `draw_app`.
+pub struct AppState {
+    pub palette: ThemePalette
+    pub theme_key: str
+    pub custom_themes: Vec<CustomThemeEntry>
+    pub theme_options: Vec<SettingsThemeOption>
+    pub theme_labels: Vec<str>
+    pub theme_sel_ix: Option<u64>
+    pub theme_warnings: Vec<str>
+    pub nav: NavDest
+    pub route: AppRoute
+    pub rail_collapsed: bool
+    pub drawer_open: bool
+    pub viewport_w: f32
+    pub viewport_h: f32
+    pub filter: SeriesFilter
+    pub sort: SeriesSort
+    pub search_query: str
+    pub library_items: Vec<LibraryItem>
+    pub continue_items: Vec<ContinueCardItem>
+    pub collections: Vec<CollectionRow>
+    pub browse_folders: Vec<BrowseFolderRow>
+    pub unread_total: u64
+    pub completed_total: u64
+    pub cover_sources: Vec<CoverSourceRef>
+    pub thumb_retries: Map<i64, u8>
+    pub thumb_inflight: Set<i64>
+    pub thumbs_all_loaded: bool
+    pub thumb_rr: bool
+    pub last_thumb_cursor: u64
+    pub thumb_cache_dirty: bool
+    pub thumb_cache_bytes: u64
+    pub thumb_cache_size_known: bool
+    pub search_ids: Vec<i64>
+    pub search_titles: Vec<str>
+    pub search_index_loaded: bool
+    pub total_series: u64
+    pub library_loaded_limit: i64
+    pub library_scroll_y: f32
+    pub selected_library_idx: u64
+    pub show_library_selection: bool
+    pub library_open_menu: LibraryMenu
+    pub library_menu_anchor_top: f32
+    pub library_menu_anchor_left: f32
+    pub library_menu_anchor_w: f32
+    pub has_folders: bool
+    pub scan_warnings: Vec<str>
+    pub is_scanning: bool
+    pub is_clearing_thumbs: bool
+    pub picker_req_token: u64
+    pub picker_busy: bool
+    // Detail state
+    pub detail_props: DetailViewProps
+    pub detail_chapters: Vec<ChapterRow>
+    pub selected_detail_idx: u64
+    pub show_detail_selection: bool
+    // Reader state (cached split titles, authoritative generation counter)
+    pub reader_series_id: i64
+    pub reader_chapter_id: i64
+    pub reader_series_name: str
+    pub reader_volume_label: str
+    pub reader_mode: ReadMode
+    pub reader_last_paged_mode: ReadMode
+    pub reader_mode_rev: u64
+    pub reader_rtl: bool
+    pub reader_hud_visible: bool
+    pub hud_hide_at_ms: u64
+    pub reader_page_idx: u64
+    pub reader_page_count: u64
+    pub reader_pages: Vec<PageEntry>
+    pub reader_page_sizes: Vec<PageSize>
+    pub reader_slots: Vec<SpreadSlot>
+    pub reader_source_kind: SourceKind
+    pub reader_source_path: str
+    pub chapter_opening: bool
+    pub progress_dirty: bool
+    pub progress_flush_at_ms: u64
+    pub reader_vp: ReaderViewport
+    pub reader_prefetch: PrefetchPlanner
+    pub prefetch_buf: Vec<PrefetchJob>
+    pub page_inflight: Set<u64>
+    pub wt_heights_buf: Vec<f32>
+    pub reader_warning: str
+    // Settings state
+    pub settings_tab: SettingsTab
+    pub open_menu: SettingsMenu
+    pub settings_menu_anchor_top: f32
+    pub settings_menu_anchor_left: f32
+    pub settings_menu_anchor_w: f32
+    pub adaptive_backdrop_enabled: bool
+    pub default_read_mode: ReadMode
+    pub default_rtl: bool
+    pub cover_offset: bool
+    pub image_scaling: FitMode
+    pub prefetch_ahead: u64
+    pub auto_hide_hud: bool
+    pub auto_scan: bool
+    pub group_folders: bool
+    pub import_comic_info: bool
+    pub thumb_cache_label: str
+    pub folders: Vec<SettingsFolderItem>
+    pub folder_paths: Vec<FolderRow>
+    pub shortcuts: Vec<ShortcutDef>
+    pub guide_accordion: ui.kit.AccordionState
+    pub settings_confirm_open: bool
+    pub settings_confirm_kind: SettingsConfirmKind
+    pub settings_confirm_label: str
+    // Overlays
+    pub switcher_open: bool
+    pub switcher_query: str
+    pub switcher_index: u64
+    pub switcher_all: Vec<SwitcherItem>
+    pub switcher_titles: Vec<str>
+    pub switcher_results: Vec<SwitcherResult>
+    pub switcher_results_dirty: bool
+    pub library_idx_by_id: Map<i64, u64>
+    pub library_dirty: bool
+    pub pending_thumb_uploads: Vec<PendingThumbUpload>
+    pub pending_page_uploads: Vec<PendingPageUpload>
+    pub pending_accents: Vec<(i64, str, str)>
+    pub custom_themes_loaded: bool
+    pub help_open: bool
+    // Input & GPU texture pool
+    pub key_state: KeyState
+    pub tex_cache: TexCache
+    pub paths: AppPaths
+    pub toast_queue: ui.kit.ToastQueue
+    pub last_toast_tick_ms: u64
+}
+
+/// Builds a fresh `AppState` populated with defaults and cached single-source shortcuts.
+pub fn AppState.new(move paths: AppPaths) -> AppState {
+    let custom_themes: Vec<CustomThemeEntry> = []
+    let theme_options = build_theme_options(custom_themes)
+    let init_labels: Vec<str> = Vec.with_capacity(theme_options.len())
+    for opt in theme_options {
+        init_labels.push(opt.label.clone())
+    }
+    AppState {
+        palette: ThemePalette.blood(),
+        theme_key: "blood",
+        custom_themes,
+        theme_options,
+        theme_labels: init_labels,
+        theme_sel_ix: .Some(0u64),
+        theme_warnings: [],
+        nav: .Library,
+        route: .Library,
+        rail_collapsed: false,
+        drawer_open: false,
+        viewport_w: 1280.0,
+        viewport_h: 800.0,
+        filter: .All,
+        sort: .TitleAsc,
+        search_query: "",
+        library_items: [],
+        continue_items: [],
+        collections: [],
+        browse_folders: [],
+        unread_total: 0u64,
+        completed_total: 0u64,
+        cover_sources: [],
+        thumb_retries: Map.new(),
+        thumb_inflight: Set.new(),
+        thumbs_all_loaded: true,
+        thumb_rr: false,
+        last_thumb_cursor: 0u64,
+        thumb_cache_dirty: true,
+        thumb_cache_bytes: 0u64,
+        thumb_cache_size_known: false,
+        search_ids: [],
+        search_titles: [],
+        search_index_loaded: false,
+        total_series: 0u64,
+        library_loaded_limit: LIBRARY_PAGE_SIZE,
+        library_scroll_y: 0.0,
+        selected_library_idx: 0u64,
+        show_library_selection: false,
+        library_open_menu: .None,
+        library_menu_anchor_top: -1.0,
+        library_menu_anchor_left: -1.0,
+        library_menu_anchor_w: 0.0,
+        has_folders: false,
+        scan_warnings: [],
+        is_scanning: false,
+        is_clearing_thumbs: false,
+        picker_req_token: 0u64,
+        picker_busy: false,
+        detail_props: DetailViewProps {
+            series_id: 0i64,
+            title: "",
+            author: "",
+            year_label: "",
+            volume_count_label: "",
+            summary: "",
+            status_label: "",
+            cover_image: ui.ImageId.none(),
+            adaptive_backdrop: AdaptiveBackdrop.from_palette(ThemePalette.blood()),
+            use_adaptive_backdrop: true,
+            volumes: [],
+            confirm_dialog_open: false,
+            confirm_action: .None,
+            menu_open: false,
+            viewport_w: 1280.0,
+            viewport_h: 800.0,
+        },
+        detail_chapters: [],
+        selected_detail_idx: 0u64,
+        show_detail_selection: false,
+        reader_series_id: 0i64,
+        reader_chapter_id: 0i64,
+        reader_series_name: "",
+        reader_volume_label: "",
+        reader_mode: .Single,
+        reader_last_paged_mode: .Single,
+        reader_mode_rev: 0u64,
+        reader_rtl: true,
+        reader_hud_visible: true,
+        hud_hide_at_ms: 0u64,
+        reader_page_idx: 0u64,
+        reader_page_count: 0u64,
+        reader_pages: [],
+        reader_page_sizes: [],
+        reader_slots: [],
+        reader_source_kind: .Dir,
+        reader_source_path: "",
+        chapter_opening: false,
+        progress_dirty: false,
+        progress_flush_at_ms: 0u64,
+        reader_vp: ReaderViewport.default(),
+        reader_prefetch: PrefetchPlanner.new(0u64, .Single),
+        prefetch_buf: Vec.with_capacity(8u64),
+        page_inflight: Set.new(),
+        wt_heights_buf: Vec.with_capacity(64u64),
+        reader_warning: "",
+        settings_tab: .Appearance,
+        open_menu: .None,
+        settings_menu_anchor_top: -1.0,
+        settings_menu_anchor_left: -1.0,
+        settings_menu_anchor_w: 0.0,
+        adaptive_backdrop_enabled: true,
+        default_read_mode: .Single,
+        default_rtl: true,
+        cover_offset: true,
+        image_scaling: .FitScreen,
+        prefetch_ahead: 3u64,
+        auto_hide_hud: true,
+        auto_scan: true,
+        group_folders: true,
+        import_comic_info: true,
+        thumb_cache_label: "0 KB stored locally",
+        folders: [],
+        folder_paths: [],
+        shortcuts: shortcuts_registry(),
+        guide_accordion: ui.kit.AccordionState.new(1u64, .Single, true),
+        settings_confirm_open: false,
+        settings_confirm_kind: .None,
+        settings_confirm_label: "",
+        switcher_open: false,
+        switcher_query: "",
+        switcher_index: 0u64,
+        switcher_all: [],
+        switcher_titles: [],
+        switcher_results: [],
+        switcher_results_dirty: true,
+        library_idx_by_id: Map.new(),
+        library_dirty: true,
+        pending_thumb_uploads: [],
+        pending_page_uploads: [],
+        pending_accents: [],
+        custom_themes_loaded: false,
+        help_open: false,
+        key_state: KeyState { pending_g: false },
+        tex_cache: TexCache.new(),
+        paths,
+        toast_queue: ui.kit.ToastQueue.with_max(1u64),
+        last_toast_tick_ms: 0u64,
+    }
+}
+
+/// Auto-dismiss TTL policy: Info (3.5s) and Success (3.0s) dismiss themselves;
+/// Warning and Error stay sticky until manually dismissed.
+@budget(max_heap_allocs: 0)
+pub fn toast_ttl_for_tone(tone: ui.kit.ToastTone) -> (u32, bool) {
+    match tone {
+        .Info => (3500u32, false),
+        .Success => (3000u32, false),
+        .Warning => (0u32, true),
+        .Error => (0u32, true),
+    }
+}
+
+/// Replaces the current notification inside `s.toast_queue`.
+pub fn set_toast(mut s: AppState, tone: ui.kit.ToastTone, move msg: str) {
+    s.toast_queue.dismiss_all()
+    s.last_toast_tick_ms = 0u64
+    if !msg.is_empty() {
+        let (ttl_ms, sticky) = toast_ttl_for_tone(tone)
+        let _ = s.toast_queue.push(tone, move msg, "", ttl_ms, sticky)
+    }
+}
+
+/// Advances timed toast TTLs by elapsed monotonic milliseconds; returns true if one expired.
+pub fn tick_toasts(mut s: AppState, now_ms: u64) -> bool {
+    if s.toast_queue.is_empty() {
+        s.last_toast_tick_ms = 0u64
+        return false
+    }
+    if s.last_toast_tick_ms == 0u64 || now_ms < s.last_toast_tick_ms {
+        s.last_toast_tick_ms = now_ms
+        return false
+    }
+    let dt = now_ms - s.last_toast_tick_ms
+    let dt_u32: u32 = if dt > 60000u64 { 60000u32 } else { dt.to_u32() }
+    s.last_toast_tick_ms = now_ms
+    s.toast_queue.tick(dt_u32) > 0u64
+}
+
+/// Returns the next monotonic deadline (ms) for an active non-sticky toast, or `0` if none.
+pub fn toast_deadline_ms(s: AppState, now_ms: u64) -> u64 {
+    let items = s.toast_queue.items()
+    if items.is_empty() {
+        return 0u64
+    }
+    let item = items[0u64]
+    if item.is_sticky() {
+        return 0u64
+    }
+    let rem: u64 = if item.elapsed_ms >= item.ttl_ms { 0u64 } else { (item.ttl_ms - item.elapsed_ms).to_u64() }
+    now_ms + rem
+}
+
+/// Clears any active notification in `s.toast_queue`.
+pub fn clear_toast(mut s: AppState) {
+    s.toast_queue.dismiss_all()
+}
+
+/// Returns the active notification message and tone, if any.
+pub fn current_toast(s: AppState) -> (str, ui.kit.ToastTone) {
+    let items = s.toast_queue.items()
+    if items.is_empty() {
+        ("", .Warning)
+    } else {
+        (items[0u64].title.clone(), items[0u64].tone)
+    }
+}
+
+/// Rebuilds cached `theme_labels` and `theme_sel_ix` whenever themes or active selection change.
+pub fn rebuild_theme_cache(mut s: AppState) {
+    s.theme_labels.clear()
+    s.theme_sel_ix = .None
+    loop (i: u64 = 0u64) {
+        if i >= s.theme_options.len() { break }
+        s.theme_labels.push(s.theme_options[i].label.clone())
+        if s.theme_options[i].id_key == s.theme_key {
+            s.theme_sel_ix = .Some(i)
+        }
+        continue(i + 1u64)
+    }
+}
+
+/// Reloads custom `.toml` themes from `themes_dir` without crashing on malformed files.
+pub fn reload_custom_themes(mut s: AppState) needs { std.sys.Fs } {
+    let (found, warnings) = discover_custom_themes(s.paths.themes_dir)
+    s.custom_themes = move found
+    s.theme_options = build_theme_options(s.custom_themes)
+    s.theme_warnings.clear()
+    for w in warnings {
+        s.theme_warnings.push("${w.file}: ${w.message}")
+    }
+    s.palette = resolve_palette(s.theme_key, s.custom_themes)
+    rebuild_theme_cache(mut s)
+    s.custom_themes_loaded = true
+}
+
+/// Human-friendly label for `FitMode`.
+@budget(max_heap_allocs: 0)
+pub fn fit_mode_label(f: FitMode) -> str {
+    match f {
+        .FitScreen => "Fit Screen",
+        .FitWidth => "Fit Width",
+        .FitHeight => "Fit Height",
+        .Original => "Original",
+    }
+}
+
+/// Cycles reader `FitMode`.
+@budget(max_heap_allocs: 0)
+pub fn next_fit_mode(f: FitMode) -> FitMode {
+    match f {
+        .FitScreen => .FitWidth,
+        .FitWidth => .FitHeight,
+        .FitHeight => .Original,
+        .Original => .FitScreen,
+    }
+}
+
+/// Serializes `FitMode` for SQLite settings storage.
+@budget(max_heap_allocs: 0)
+pub fn fit_mode_to_key(f: FitMode) -> str {
+    match f {
+        .FitScreen => "screen",
+        .FitWidth => "width",
+        .FitHeight => "height",
+        .Original => "original",
+    }
+}
+
+/// Parses a stored `FitMode` setting key.
+@budget(max_heap_allocs: 0)
+pub fn fit_mode_from_key(k: str) -> FitMode {
+    if k == "width" { .FitWidth }
+    else if k == "height" { .FitHeight }
+    else if k == "original" { .Original }
+    else { .FitScreen }
+}
+
+/// Cycles prefetch window size between 1, 3, and 5 pages ahead.
+@budget(max_heap_allocs: 0)
+pub fn next_prefetch_ahead(n: u64) -> u64 {
+    if n <= 1u64 { 3u64 } else if n <= 3u64 { 5u64 } else { 1u64 }
+}
+
+/// Formats the prefetch window readout for Settings.
+pub fn format_prefetch_label(n: u64) -> str {
+    if n == 1u64 { "1 page ahead" } else { "$n pages ahead" }
+}
+
+/// Computes local thumbnail cache size label without blocking render paths.
+pub fn format_thumb_cache_label(dir: str) -> str needs { std.sys.Fs } {
+    if !(std.sys.Fs.exists(dir) catch { _ => false }) {
+        return "0 KB stored locally"
+    }
+    let entries = std.sys.Fs.list(dir) catch { _ => return "0 KB stored locally" }
+    let total_bytes: u64 = 0u64
+    for ent in entries {
+        if ent.kind == .Dir || !ent.name.ends_with(".webp") { continue }
+        let full = std.path.join(dir, ent.name)
+        let st = std.sys.Fs.stat(full) catch { _ => continue }
+        total_bytes += st.len
+    }
+    format_thumb_bytes_label(total_bytes)
+}
+
+/// Appends built-in Views, built-in Themes, and discovered custom `.toml` themes to Command Palette.
+fn append_switcher_commands(mut out: Vec<SwitcherItem>, mut titles: Vec<str>, customs: [CustomThemeEntry]) {
+    out.push(SwitcherItem { id: -4i64, title: "Library", meta_label: "Route", kind_label: "View" })
+    titles.push("Library")
+    out.push(SwitcherItem { id: -1i64, title: "Continue Reading", meta_label: "Route", kind_label: "View" })
+    titles.push("Continue Reading")
+    out.push(SwitcherItem { id: -2i64, title: "Collections & Folders", meta_label: "Route", kind_label: "View" })
+    titles.push("Collections & Folders")
+    out.push(SwitcherItem { id: -3i64, title: "Settings", meta_label: "Preferences", kind_label: "View" })
+    titles.push("Settings")
+    out.push(SwitcherItem { id: -101i64, title: "Blood", meta_label: "Dark", kind_label: "Theme" })
+    titles.push("Blood")
+    out.push(SwitcherItem { id: -102i64, title: "Gruvbox", meta_label: "Dark", kind_label: "Theme" })
+    titles.push("Gruvbox")
+    out.push(SwitcherItem { id: -103i64, title: "Tokyo Night", meta_label: "Dark", kind_label: "Theme" })
+    titles.push("Tokyo Night")
+    out.push(SwitcherItem { id: -104i64, title: "Pink Bliss", meta_label: "Light", kind_label: "Theme" })
+    titles.push("Pink Bliss")
+    loop (ci: u64 = 0u64) {
+        if ci >= customs.len() { break }
+        let ct = customs[ci]
+        let polarity = if ct.palette.is_light { "Light" } else { "Dark" }
+        titles.push(ct.name.clone())
+        out.push(SwitcherItem {
+            id: -200i64 - ci.to_i64(),
+            title: ct.name.clone(),
+            meta_label: polarity,
+            kind_label: "Theme",
+        })
+        continue(ci + 1u64)
+    }
+}
+
+/// Appends one `SeriesSummary` row into cached library, switcher, and cover-source vectors.
+fn push_series_row(mut s: AppState, row: SeriesSummary, add_switcher: bool) {
+    let img = s.tex_cache.thumbs.peek("thumb:${row.id}") ?? ui.ImageId.none()
+    let ch_count = if row.chapter_count > 0i64 { row.chapter_count.to_u64() } else { 0u64 }
+    let rd_count = if row.read_count > 0i64 { row.read_count.to_u64() } else { 0u64 }
+    let un_count = if row.unread_count > 0i64 { row.unread_count.to_u64() } else { 0u64 }
+    let prog = if ch_count > 0u64 { rd_count.to_f32() / ch_count.to_f32() } else { 0.0 }
+    let idx = s.library_items.len()
+    s.library_items.push(LibraryItem {
+        id: row.id,
+        title: row.title.clone(),
+        meta_label: "$rd_count / $ch_count",
+        unread_count: un_count,
+        progress: prog,
+        cover_image: img,
+    })
+    s.library_idx_by_id.insert(row.id, idx)
+    if add_switcher {
+        s.switcher_titles.push(row.title.clone())
+        s.switcher_all.push(SwitcherItem {
+            id: row.id,
+            title: row.title.clone(),
+            meta_label: "$rd_count / $ch_count",
+            kind_label: "Series",
+        })
+        s.switcher_results_dirty = true
+    }
+    if row.cover_source is .Some(cs) && !cs.is_empty() {
+        let entry_name = match row.cover_entry {
+            .Some(ce) => ce.clone(),
+            .None => "",
+        }
+        let needs_accent = row.accent_top is .None || row.accent_bottom is .None
+        s.cover_sources.push(CoverSourceRef {
+            series_id: row.id,
+            source_path: cs.clone(),
+            entry_name,
+            needs_accent,
+        })
+    }
+}
+
+/// Incrementally loads the next page of series from SQLite when scrolling near the loaded tail.
+pub fn maybe_load_more_series(mut s: AppState, mut ldb: LibraryDb) needs { std.sys.Fs } {
+    if !s.search_query.trim().is_empty() || !(s.route is .Library) { return }
+    let loaded = s.library_items.len()
+    if loaded >= s.total_series { return }
+    let tier = viewport_tier(s.viewport_w)
+    let avail_w = shell_content_width(s.viewport_w, s.rail_collapsed)
+    let cols = grid_columns(avail_w, tier)
+    let card_w = card_width_for_grid(avail_w, cols, if tier is .Phone { GRID_GAP_MOBILE } else { GRID_GAP })
+    let row_h = cover_height_for_width(card_w) + 64.0
+    let loaded_rows = (loaded + cols - 1u64) / cols
+    let loaded_h = loaded_rows.to_f32() * row_h
+    if s.library_scroll_y + s.viewport_h * 2.5 < loaded_h { return }
+    let next_rows = ldb.query_series_grid_window(s.filter, s.sort, loaded.to_i64(), LIBRARY_PAGE_SIZE) catch {
+        _ => {
+            set_toast(mut s, .Error, "Could not load more series")
+            return
+        }
+    }
+    if next_rows.is_empty() { return }
+    s.library_loaded_limit += LIBRARY_PAGE_SIZE
+    s.thumbs_all_loaded = false
+    for row in next_rows {
+        push_series_row(mut s, row, true)
+    }
+}
+
+/// Fast grid-only refresh for Search, Filter, and Sort (zero `stat()` calls, zero folder/collection/continue queries).
+/// Uses the in-memory `(search_ids, search_titles)` index during fuzzy search to avoid full table scans per keystroke.
+pub fn refresh_grid_window(mut s: AppState, mut ldb: LibraryDb) needs { std.sys.Fs } fails { bsqlite.Error } {
+    let limit = if s.library_loaded_limit > LIBRARY_PAGE_SIZE { s.library_loaded_limit } else { LIBRARY_PAGE_SIZE }
+    let q = s.search_query.trim()
+    let summaries = if !q.is_empty() {
+        if !s.search_index_loaded {
+            let (ids, titles) = ldb.list_series_titles_with_cap(s.total_series)?
+            s.search_ids = move ids
+            s.search_titles = move titles
+            s.search_index_loaded = true
+        }
+        let matcher = fuzzy.Matcher.new(.Smart)
+        let ranked = matcher.rank_lines(q, s.search_titles.view_of(), limit.to_u64(), .Fuzzy)
+        let hit_ids: Vec<i64> = Vec.with_capacity(ranked.len())
+        for r in ranked {
+            if r.index < s.search_ids.len() {
+                hit_ids.push(s.search_ids[r.index])
+            }
+        }
+        s.total_series = hit_ids.len()
+        ldb.query_series_grid_by_ids(hit_ids.view_of())?
+    } else {
+        let total = ldb.count_series(s.filter)?
+        s.total_series = if total > 0i64 { total.to_u64() } else { 0u64 }
+        ldb.query_series_grid_window(s.filter, s.sort, 0i64, limit)?
+    }
+    s.library_items.clear()
+    s.library_idx_by_id.clear()
+    s.cover_sources.clear()
+    s.last_thumb_cursor = 0u64
+    s.thumbs_all_loaded = false
+    for row in summaries {
+        push_series_row(mut s, row, false)
+    }
+}
+
+/// Refreshes cached library, continue strip, collections, live folder counts, and in-memory search index.
+/// Uses single GROUP BY / summary queries (no N+1) and NEVER runs `Fs.stat()` on thumbnails on the UI thread.
+pub fn refresh_library_from_db(mut s: AppState, mut ldb: LibraryDb) needs { std.sys.Fs } fails { bsqlite.Error } {
+    let frows_with_counts = ldb.list_folders_with_counts()?
+    s.has_folders = !frows_with_counts.is_empty()
+    s.folders.clear()
+    s.browse_folders.clear()
+    s.folder_paths.clear()
+    for pair in move frows_with_counts {
+        let (fr, fcount) = move pair
+        let leaf = folder_leaf_name(fr.path)
+        s.folders.push(SettingsFolderItem {
+            id: fr.id,
+            name: leaf.clone(),
+            series_count_label: if fcount == 1u64 { "1 series" } else { "$fcount series" },
+        })
+        s.browse_folders.push(BrowseFolderRow {
+            id: fr.id,
+            name: leaf,
+            series_count: fcount,
+        })
+        s.folder_paths.push(move fr)
+    }
+
+    s.collections = ldb.list_collections()?
+    let (all_tot, unread_tot, done_tot) = ldb.count_status_summary()?
+    s.unread_total = unread_tot
+    s.completed_total = done_tot
+    s.thumb_cache_dirty = true
+
+    let limit = if s.library_loaded_limit > LIBRARY_PAGE_SIZE { s.library_loaded_limit } else { LIBRARY_PAGE_SIZE }
+    let q = s.search_query.trim()
+    let summaries = if !q.is_empty() {
+        // Only materialize the full (id, title) fuzzy index when an active search query exists.
+        let (s_ids, s_titles) = ldb.list_series_titles_with_cap(all_tot)?
+        s.search_ids = move s_ids
+        s.search_titles = move s_titles
+        s.search_index_loaded = true
+        let matcher = fuzzy.Matcher.new(.Smart)
+        let ranked = matcher.rank_lines(q, s.search_titles.view_of(), limit.to_u64(), .Fuzzy)
+        let hit_ids: Vec<i64> = Vec.with_capacity(ranked.len())
+        for r in ranked {
+            if r.index < s.search_ids.len() {
+                hit_ids.push(s.search_ids[r.index])
+            }
+        }
+        s.total_series = hit_ids.len()
+        ldb.query_series_grid_by_ids(hit_ids.view_of())?
+    } else {
+        // Lazy-invalidate instead of scanning all 1,500+ titles on every startup/mutation refresh.
+        s.search_ids.clear()
+        s.search_titles.clear()
+        s.search_index_loaded = false
+        let total = match s.filter {
+            .All => all_tot.to_i64(),
+            .Unread => unread_tot.to_i64(),
+            .Completed => done_tot.to_i64(),
+            other => ldb.count_series(other)?,
+        }
+        s.total_series = if total > 0i64 { total.to_u64() } else { 0u64 }
+        ldb.query_series_grid_window(s.filter, s.sort, 0i64, limit)?
+    }
+    s.library_items.clear()
+    s.library_idx_by_id.clear()
+    s.switcher_all.clear()
+    s.switcher_titles.clear()
+    s.switcher_results_dirty = true
+    s.cover_sources.clear()
+    s.last_thumb_cursor = 0u64
+    s.thumbs_all_loaded = false
+    for row in summaries {
+        push_series_row(mut s, row, true)
+    }
+    append_switcher_commands(mut s.switcher_all, mut s.switcher_titles, s.custom_themes)
+
+    let cont = ldb.query_continue_reading(12i64)?
+    s.continue_items.clear()
+    for ci in cont {
+        let img = s.tex_cache.thumbs.peek("thumb:${ci.series_id}") ?? ui.ImageId.none()
+        let pg = if ci.last_page > 0i64 { ci.last_page.to_u64() + 1u64 } else { 1u64 }
+        let tot = if ci.page_count > 0i64 { ci.page_count.to_u64() } else { 1u64 }
+        let prog = reader_progress_fraction(pg - 1u64, tot)
+        s.continue_items.push(ContinueCardItem {
+            id: ci.series_id,
+            title: ci.series_title.clone(),
+            meta_label: "p. $pg / $tot",
+            progress: prog,
+            cover_image: img,
+            in_grid: s.library_idx_by_id.contains(ci.series_id),
+        })
+    }
+    s.library_dirty = false
+}
+
+/// Loads all saved user preferences in ONE SQLite query (11× fewer round-trips on startup).
+pub fn load_settings_from_db(mut s: AppState, mut ldb: LibraryDb) needs { std.sys.Fs } fails { bsqlite.Error } {
+    let pairs = ldb.load_all_settings()?
+    for pair in pairs {
+        let (k, v) = pair
+        if k == "theme.key" {
+            s.theme_key = v.clone()
+        } else if k == "theme.adaptive_backdrop" {
+            s.adaptive_backdrop_enabled = v != "0"
+        } else if k == "reader.default_mode" {
+            s.default_read_mode = read_mode_from_key(v)
+        } else if k == "reader.direction" {
+            s.default_rtl = v != "ltr"
+        } else if k == "reader.cover_offset" {
+            s.cover_offset = v != "0"
+        } else if k == "reader.image_scaling" {
+            s.image_scaling = fit_mode_from_key(v)
+        } else if k == "reader.prefetch_ahead" {
+            if v == "1" { s.prefetch_ahead = 1u64 }
+            else if v == "5" { s.prefetch_ahead = 5u64 }
+            else { s.prefetch_ahead = 3u64 }
+        } else if k == "reader.auto_hide_hud" {
+            s.auto_hide_hud = v != "0"
+        } else if k == "library.auto_scan" {
+            s.auto_scan = v != "0"
+        } else if k == "library.group_folders" {
+            s.group_folders = v != "0"
+        } else if k == "library.import_comic_info" {
+            s.import_comic_info = v != "0"
+        }
+    }
+    s.palette = resolve_palette(s.theme_key, s.custom_themes)
+    rebuild_theme_cache(mut s)
+    s.custom_themes_loaded = true
+}
+
+/// Picks the best chapter to resume: most recently read incomplete, else first unread, else first.
+@budget(max_heap_allocs: 0)
+pub fn pick_resume_chapter_id(chapters: [ChapterRow]) -> Option<i64> {
+    if chapters.is_empty() { return .None }
+    let best_recent_id: Option<i64> = .None
+    let best_recent_at: i64 = -1i64
+    let first_unread_id: Option<i64> = .None
+    for ch in chapters {
+        if !ch.completed {
+            if first_unread_id is .None {
+                first_unread_id = .Some(ch.id)
+            }
+            if ch.last_read_at is .Some(ts) && ts > best_recent_at {
+                best_recent_at = ts
+                best_recent_id = .Some(ch.id)
+            }
+        }
+    }
+    if best_recent_id is .Some(id) { return .Some(id) }
+    if first_unread_id is .Some(id) { return .Some(id) }
+    .Some(chapters[0u64].id)
+}
+
+/// Syncs a newly uploaded cover `ImageId` into in-memory library/continue/detail rows in O(1).
+fn apply_cover_image_id(mut s: AppState, series_id: i64, img_id: ui.ImageId) {
+    if s.library_idx_by_id.lookup(series_id) is .Some(ix) {
+        if ix < s.library_items.len() && s.library_items[ix].id == series_id {
+            s.library_items[ix].cover_image = img_id
+        }
+    }
+    loop (j: u64 = 0u64) {
+        if j >= s.continue_items.len() { break }
+        if s.continue_items[j].id == series_id {
+            s.continue_items[j].cover_image = img_id
+        }
+        continue(j + 1u64)
+    }
+    if s.detail_props.series_id == series_id {
+        s.detail_props.cover_image = img_id
+    }
+}
+
+/// Flushes batched adaptive backdrop hex pairs to SQLite in ONE transaction instead of N individual commits.
+pub fn flush_pending_accents(mut s: AppState, mut ldb: LibraryDb) needs { std.sys.Fs } {
+    if s.pending_accents.is_empty() { return }
+    let batch = std.mem.take(mut s.pending_accents)
+    let tx_ok = match (try ldb.begin_tx()) {
+        .Ok(_) => true,
+        .Err(_) => false,
+    }
+    for entry in move batch {
+        let (sid, th, bh) = move entry
+        let _ = ldb.set_series_accents(sid, .Some(th), .Some(bh)) catch { _ => () }
+    }
+    if tx_ok {
+        let _ = ldb.commit_tx() catch { _ => ldb.rollback_tx() }
+    }
+}
+
+/// Queues up to 8 missing cover thumbnails across the 2 parallel thumb worker lanes (non-blocking),
+/// prioritizing the currently visible row window first.
+pub fn dispatch_cover_jobs(mut s: AppState, pool: WorkerPool) {
+    if s.route is .Reader { .. } || s.thumbs_all_loaded { return }
+    if s.thumb_inflight.len() >= 16u64 { return }
+    let n = s.cover_sources.len()
+    if n == 0u64 {
+        s.thumbs_all_loaded = true
+        return
+    }
+    let tier = viewport_tier(s.viewport_w)
+    let avail_w = shell_content_width(s.viewport_w, s.rail_collapsed)
+    let cols = grid_columns(avail_w, tier)
+    let card_w = card_width_for_grid(avail_w, cols, grid_gap_for_tier(tier))
+    let row_h = grid_row_height(card_w, grid_gap_for_tier(tier))
+    let start_row: u64 = if s.library_scroll_y > 0.0 && row_h > 0.0 {
+        (s.library_scroll_y / row_h).to_u64()
+    } else {
+        0u64
+    }
+    let start_idx = start_row * cols
+    let origin = if start_idx < n { start_idx } else { s.last_thumb_cursor % n }
+    let sent: u64 = 0u64
+    let pending: u64 = 0u64
+    let checked: u64 = 0u64
+    loop {
+        if checked >= n { break }
+        if sent >= 8u64 {
+            pending += 1u64
+            break
+        }
+        let i = (origin + checked) % n
+        checked += 1u64
+        let sid = s.cover_sources[i].series_id
+        if s.thumb_inflight.contains(sid) {
+            pending += 1u64
+            continue
+        }
+        let retries = s.thumb_retries.lookup(sid) ?? 0u8
+        if retries >= MAX_THUMB_RETRIES {
+            continue
+        }
+        // Fast zero-alloc check: skip string formatting + Map lookup if cover ImageId is already wired.
+        if s.library_idx_by_id.lookup(sid) is .Some(lix) {
+            if lix < s.library_items.len() && !s.library_items[lix].cover_image.is_none() {
+                continue
+            }
+        }
+        let key = "thumb:$sid"
+        if s.tex_cache.thumbs.contains(key) {
+            continue
+        }
+        let job = ThumbJob.LoadThumb {
+            series_id: sid,
+            source_path: s.cover_sources[i].source_path.clone(),
+            entry_name: s.cover_sources[i].entry_name.clone(),
+            thumb_dir: s.paths.thumb_dir.clone(),
+            needs_accent: s.cover_sources[i].needs_accent,
+            palette_is_light: s.palette.is_light,
+            bg_top: s.palette.bg_top,
+            bg_bot: s.palette.bg_bottom,
+            ink: s.palette.ink_primary,
+        }
+        if pool.submit_thumb(s.thumb_rr, move job) {
+            s.thumb_rr = !s.thumb_rr
+            let _ = s.thumb_inflight.insert(sid)
+            s.last_thumb_cursor = (i + 1u64) % n
+            sent += 1u64
+        } else {
+            pending += 1u64
+            break
+        }
+    }
+    if pending == 0u64 && sent == 0u64 {
+        s.thumbs_all_loaded = true
+    }
+}
+
+/// Queues active + sliding-window reader pages onto the dedicated Page Worker lane (non-blocking).
+pub fn dispatch_reader_page_jobs(mut s: AppState, pool: WorkerPool) {
+    if !(s.route is .Reader { .. }) || s.chapter_opening || s.reader_page_count == 0u64 { return }
+    s.prefetch_buf.clear()
+    s.reader_prefetch.plan_window(mut s.prefetch_buf)
+    let is_cbz = s.reader_source_kind is .Cbz
+    for job in s.prefetch_buf {
+        if !s.reader_prefetch.is_current(job.gen) { return }
+        let pi = job.page_idx
+        if pi >= s.reader_pages.len() || s.page_inflight.contains(pi) { continue }
+        let key = "page:${s.reader_chapter_id}:$pi"
+        if s.tex_cache.pages.contains(key) { continue }
+        let entry = s.reader_pages[pi]
+        if !(entry.support is .Supported) { continue }
+        let wjob = PageJob.LoadPage {
+            gen: job.gen,
+            chapter_id: s.reader_chapter_id,
+            page_idx: pi,
+            is_cbz,
+            source_path: if is_cbz { s.reader_source_path.clone() } else { entry.name.clone() },
+            entry_name: entry.name.clone(),
+        }
+        if pool.submit_page(move wjob) {
+            let _ = s.page_inflight.insert(pi)
+        } else {
+            break
+        }
+    }
+}
+
+/// Queues an asynchronous full folder diff scan on the isolated I/O lane (non-blocking).
+pub fn dispatch_scan_job(mut s: AppState, pool: WorkerPool) {
+    if s.is_scanning || s.folder_paths.is_empty() { return }
+    let list: Vec<WorkerFolder> = Vec.with_capacity(s.folder_paths.len())
+    for fr in s.folder_paths {
+        list.push(WorkerFolder { id: fr.id, path: fr.path.clone() })
+    }
+    let db_path = s.paths.db_path.clone()
+    let thumb_dir = s.paths.thumb_dir.clone()
+    if pool.submit_io(.ScanFolders {
+        folders: move list,
+        db_path,
+        thumb_dir,
+        group_folders: s.group_folders,
+        import_comic_info: s.import_comic_info,
+    }) {
+        s.is_scanning = true
+        s.thumb_retries.clear()
+        s.thumbs_all_loaded = false
+    }
+}
+
+/// Queues a lazy thumbnail cache size measurement on the isolated I/O lane (never on startup/keystroke).
+pub fn dispatch_thumb_cache_size_job(mut s: AppState, pool: WorkerPool) {
+    if s.thumb_cache_size_known || !s.thumb_cache_dirty { return }
+    if pool.submit_io(.ThumbCacheSize { thumb_dir: s.paths.thumb_dir.clone() }) {
+        s.thumb_cache_dirty = false
+    }
+}
+
+/// Adds a newly chosen native folder path to SQLite and triggers an async scan.
+fn add_chosen_folder_async(mut s: AppState, mut ldb: LibraryDb, pool: WorkerPool, chosen: str) needs { std.sys.Fs } {
+    let _ = ldb.add_folder(chosen, 0i64) catch {
+        _ => {
+            set_toast(mut s, .Error, "Could not add folder")
+            return
+        }
+    }
+    let _ = refresh_library_from_db(mut s, mut ldb) catch {
+        _ => set_toast(mut s, .Error, "Could not refresh library")
+    }
+    dispatch_scan_job(mut s, pool)
+    set_toast(mut s, .Info, "Scanning new folder…")
+}
+
+/// Queues the temporary Linux XDG Desktop Portal folder chooser on the isolated I/O lane (UT-1).
+pub fn dispatch_pick_folder_job(mut s: AppState, pool: WorkerPool) {
+    if s.picker_busy { return }
+    s.picker_req_token += 1u64
+    let req_token = s.picker_req_token
+    if pool.submit_io(.PickFolder { req_token, title: "Add Manga Folder" }) {
+        s.picker_busy = true
+    } else {
+        set_toast(mut s, .Warning, "No system file chooser portal is available")
+    }
+}
+
+/// Uploads up to `MAX_PAGES_PER_FRAME` pending pages and `MAX_THUMBS_PER_FRAME` pending thumbs
+/// per draw pass so GPU texture uploads (measured 7.65 ms/page, 1.64 ms/thumb) never stall a frame.
+priv fn upload_pending_textures(
+    mut s: AppState,
+    mut ldb: LibraryDb,
+    mut sh: ui.Window,
+) needs { std.sys.Fs, ui.WindowHost } {
+    // 1. Prioritize active reader pages (discard stale generations without touching the GPU).
+    let uploaded_pages: u64 = 0u64
+    let pages = std.mem.take(mut s.pending_page_uploads)
+    let page_cap = if pages.len() > MAX_PAGES_PER_FRAME { pages.len() - MAX_PAGES_PER_FRAME } else { 0u64 }
+    let kept_pages: Vec<PendingPageUpload> = if page_cap > 0u64 { Vec.with_capacity(page_cap) } else { [] }
+    for item in move pages {
+        if item.chapter_id != s.reader_chapter_id || !s.reader_prefetch.is_current(item.gen) {
+            continue
+        }
+        if uploaded_pages >= MAX_PAGES_PER_FRAME {
+            kept_pages.push(move item)
+            continue
+        }
+        let PendingPageUpload { gen, chapter_id, page_idx, w, h, rgba } = move item
+        if page_idx < s.reader_page_sizes.len() {
+            let prev = s.reader_page_sizes[page_idx]
+            if prev.w != w || prev.h != h {
+                let prev_land = is_landscape(prev)
+                let next_sz = PageSize { w, h }
+                s.reader_page_sizes[page_idx] = next_sz
+                if is_landscape(next_sz) != prev_land {
+                    s.reader_slots = build_spread_layout(s.reader_page_sizes, s.cover_offset)
+                }
+            }
+        }
+        let key = "page:$chapter_id:$page_idx"
+        let img_id = sh.upload_image(rgba, w.to_u64(), h.to_u64())
+        let byte_sz = rgba8_byte_size(w, h)
+        let _ = s.tex_cache.put_page_if_current(gen, key, img_id, w, h, byte_sz)
+        uploaded_pages += 1u64
+    }
+    s.pending_page_uploads = move kept_pages
+
+    // 2. Upload bounded covers per frame.
+    let uploaded_thumbs: u64 = 0u64
+    let thumbs = std.mem.take(mut s.pending_thumb_uploads)
+    let thumb_cap = if thumbs.len() > MAX_THUMBS_PER_FRAME { thumbs.len() - MAX_THUMBS_PER_FRAME } else { 0u64 }
+    let kept_thumbs: Vec<PendingThumbUpload> = if thumb_cap > 0u64 { Vec.with_capacity(thumb_cap) } else { [] }
+    for item in move thumbs {
+        if uploaded_thumbs >= MAX_THUMBS_PER_FRAME {
+            kept_thumbs.push(move item)
+            continue
+        }
+        let PendingThumbUpload { series_id, w, h, rgba, accent_top, accent_bot, cache_delta_bytes } = move item
+        if cache_delta_bytes != 0i64 && s.thumb_cache_size_known {
+            s.thumb_cache_bytes = apply_byte_delta(s.thumb_cache_bytes, cache_delta_bytes)
+            s.thumb_cache_label = format_thumb_bytes_label(s.thumb_cache_bytes)
+        }
+        let key = "thumb:$series_id"
+        let img_id = sh.upload_image(rgba, w.to_u64(), h.to_u64())
+        let byte_sz = rgba8_byte_size(w, h)
+        s.tex_cache.thumbs.put(key, img_id, w, h, byte_sz)
+        apply_cover_image_id(mut s, series_id, img_id)
+        match (accent_top, accent_bot) {
+            (.Some(th), .Some(bh)) => {
+                if s.detail_props.series_id == series_id {
+                    if AdaptiveBackdrop.from_hex_pair(th, bh) is .Some(ab) {
+                        s.detail_props.adaptive_backdrop = ab
+                    }
+                }
+                s.pending_accents.push((series_id, th, bh))
+                if s.pending_accents.len() >= 16u64 {
+                    flush_pending_accents(mut s, mut ldb)
+                }
+                let accent_cleared = false
+                if s.library_idx_by_id.lookup(series_id) is .Some(lix) {
+                    if lix < s.cover_sources.len() && s.cover_sources[lix].series_id == series_id {
+                        s.cover_sources[lix].needs_accent = false
+                        accent_cleared = true
+                    }
+                }
+                if !accent_cleared {
+                    loop (ci: u64 = 0u64) {
+                        if ci >= s.cover_sources.len() { break }
+                        if s.cover_sources[ci].series_id == series_id {
+                            s.cover_sources[ci].needs_accent = false
+                            break
+                        }
+                        continue(ci + 1u64)
+                    }
+                }
+            }
+            _ => (),
+        }
+        uploaded_thumbs += 1u64
+    }
+    s.pending_thumb_uploads = move kept_thumbs
+    if uploaded_pages > 0u64 || uploaded_thumbs > 0u64 {
+        s.tex_cache.flush_evictions(mut sh)
+    }
+}
+
+/// Non-blocking drain of completed worker results on the UI thread (state sync + capped GPU uploads).
+pub fn drain_worker_results(
+    mut s: AppState,
+    mut ldb: LibraryDb,
+    mut sh: ui.Window,
+    pool: WorkerPool,
+) needs { std.sys.Fs, ui.WindowHost } {
+    loop {
+        let .Some(res) = pool.try_recv() else { break }
+        match move res {
+            .ChapterOpened { gen, chapter_id, pages, has_unsupported, error_message } => {
+                if chapter_id != s.reader_chapter_id || !s.reader_prefetch.is_current(gen) {
+                    continue
+                }
+                s.chapter_opening = false
+                if !error_message.is_empty() {
+                    s.reader_warning = error_message
+                    continue
+                }
+                if has_unsupported {
+                    s.reader_warning = "Some pages use an unsupported image format"
+                }
+                let n = pages.len()
+                s.reader_pages = move pages
+                s.reader_page_count = n
+                let start_pg = s.reader_page_idx
+                s.reader_page_idx = if n == 0u64 { 0u64 } else if start_pg >= n { n - 1u64 } else { start_pg }
+                s.reader_page_sizes.clear()
+                for _i in 0u64..n {
+                    s.reader_page_sizes.push(PageSize { w: 1200u32, h: 1800u32 })
+                }
+                s.reader_slots = build_spread_layout(s.reader_page_sizes, s.cover_offset)
+                s.reader_prefetch = PrefetchPlanner.new(n, s.reader_mode)
+                s.reader_prefetch.prefetch_ahead = s.prefetch_ahead
+                s.reader_prefetch.gen = gen
+                s.reader_prefetch.active_page = s.reader_page_idx
+                s.page_inflight.clear()
+                dispatch_reader_page_jobs(mut s, pool)
+            }
+            .ThumbReady { series_id, w, h, rgba, accent_top, accent_bot, cache_delta_bytes } => {
+                let _ = s.thumb_inflight.remove(series_id)
+                let _ = s.thumb_retries.remove(series_id)
+                s.pending_thumb_uploads.push(PendingThumbUpload {
+                    series_id, w, h, rgba: move rgba, accent_top, accent_bot, cache_delta_bytes,
+                })
+            }
+            .ThumbFailed { series_id } => {
+                let _ = s.thumb_inflight.remove(series_id)
+                let prev = s.thumb_retries.lookup(series_id) ?? 0u8
+                s.thumb_retries.insert(series_id, prev + 1u8)
+            }
+            .PageReady { gen, chapter_id, page_idx, w, h, rgba } => {
+                let _ = s.page_inflight.remove(page_idx)
+                if chapter_id != s.reader_chapter_id || !s.reader_prefetch.is_current(gen) {
+                    continue
+                }
+                s.pending_page_uploads.push(PendingPageUpload {
+                    gen, chapter_id, page_idx, w, h, rgba: move rgba,
+                })
+            }
+            .PageError { gen, chapter_id, page_idx, message } => {
+                let _ = s.page_inflight.remove(page_idx)
+                if chapter_id == s.reader_chapter_id && s.reader_prefetch.is_current(gen) {
+                    s.reader_warning = message.clone()
+                    set_toast(mut s, .Error, move message)
+                }
+            }
+            .ScanDone { warnings, added_total, cancelled } => {
+                s.is_scanning = false
+                if cancelled { continue }
+                let warn_count = warnings.len()
+                s.scan_warnings = move warnings
+                s.thumb_retries.clear()
+                s.thumbs_all_loaded = false
+                s.thumb_cache_dirty = true
+                s.library_dirty = true
+                let _ = refresh_library_from_db(mut s, mut ldb) catch {
+                    _ => set_toast(mut s, .Error, "Could not refresh library after scan")
+                }
+                if added_total > 0u64 {
+                    set_toast(mut s, .Success, "Added $added_total new items")
+                } else if warn_count > 0u64 {
+                    set_toast(mut s, .Warning, "Scan finished with $warn_count warning(s)")
+                }
+            }
+            .ThumbCacheSizeReady { total_bytes, label } => {
+                s.thumb_cache_bytes = total_bytes
+                s.thumb_cache_size_known = true
+                s.thumb_cache_label = label
+            }
+            .ThumbsCleared { removed, label, failed } => {
+                s.is_clearing_thumbs = false
+                if failed {
+                    set_toast(mut s, .Error, "Could not clear thumbnail cache")
+                } else {
+                    s.thumb_cache_bytes = 0u64
+                    s.thumb_cache_size_known = true
+                    s.thumb_cache_label = label
+                    s.thumb_cache_dirty = false
+                    if removed == 0u64 { set_toast(mut s, .Info, "Thumbnail cache is already clean") } else { set_toast(mut s, .Success, "Cleared $removed cached thumbnails") }
+                }
+            }
+            .FolderPicked { result } => {
+                s.picker_busy = false
+                match move result {
+                    .Selected { path } => add_chosen_folder_async(mut s, mut ldb, pool, path),
+                    .Cancelled => (),
+                    .Failed { message } => set_toast(mut s, .Error, move message),
+                }
+            }
+        }
+    }
+    upload_pending_textures(mut s, mut ldb, mut sh)
+}
+
+/// Loads Series Detail data + cached adaptive backdrop colors via O(log N) primary-key lookup.
+pub fn open_series_detail(mut s: AppState, mut ldb: LibraryDb, series_id: i64) needs { std.sys.Fs } fails { bsqlite.Error } {
+    let .Some(summary) = ldb.query_series_by_id(series_id)? else { return }
+    let chapters = ldb.query_chapters_for_series(series_id)?
+    let vols: Vec<VolumeRowItem> = Vec.with_capacity(chapters.len())
+    for ch in chapters {
+        let tot = if ch.page_count > 0i64 { ch.page_count.to_u64() } else { 1u64 }
+        let lp = if ch.last_page > 0i64 { ch.last_page.to_u64() } else { 0u64 }
+        let pct = if ch.completed {
+            100u64
+        } else if tot > 0u64 {
+            ((lp + 1u64) * 100u64) / tot
+        } else {
+            0u64
+        }
+        let vol_sub = if !ch.completed && lp > 0u64 {
+            "p. ${lp + 1u64} / $tot"
+        } else if tot == 1u64 {
+            "1 page"
+        } else {
+            "$tot pages"
+        }
+        vols.push(VolumeRowItem {
+            chapter_id: ch.id,
+            label: ch.title.clone(),
+            subtitle: vol_sub,
+            progress_pct: if pct > 100u64 { 100u64 } else { pct },
+            completed: ch.completed,
+            is_new: ch.new_flag,
+        })
+    }
+    let backdrop = match (summary.accent_top, summary.accent_bottom) {
+        (.Some(t), .Some(b)) => AdaptiveBackdrop.from_hex_pair(t, b) ?? AdaptiveBackdrop.from_palette(s.palette),
+        _ => AdaptiveBackdrop.from_palette(s.palette),
+    }
+    let cover_img = s.tex_cache.thumbs.peek("thumb:${summary.id}") ?? ui.ImageId.none()
+    let d_author = match summary.author {
+        .Some(a) => a.clone(),
+        .None => "",
+    }
+    let d_summary = match summary.summary {
+        .Some(sm) => sm.clone(),
+        .None => "",
+    }
+    s.selected_detail_idx = 0u64
+    s.show_detail_selection = false
+    s.detail_props = DetailViewProps {
+        series_id: summary.id,
+        title: summary.title.clone(),
+        author: d_author,
+        year_label: "",
+        volume_count_label: "${vols.len()} Volumes",
+        summary: d_summary,
+        status_label: summary.status.clone(),
+        cover_image: cover_img,
+        adaptive_backdrop: backdrop,
+        use_adaptive_backdrop: s.adaptive_backdrop_enabled,
+        volumes: vols,
+        confirm_dialog_open: false,
+        confirm_action: .None,
+        menu_open: false,
+        viewport_w: s.viewport_w,
+        viewport_h: s.viewport_h,
+        rail_collapsed: s.rail_collapsed,
+        selected_idx: 0u64,
+        show_selection: false,
+        menu_anchor_top: -1.0,
+        menu_anchor_left: -1.0,
+    }
+    s.detail_chapters = move chapters
+    s.route = .Detail { series_id }
+}
+
+/// Opens a chapter inside the Reader, caching split-truncation titles and resetting page cache.
+pub fn open_chapter_reader(
+    mut s: AppState,
+    mut sh: ui.Window,
+    chapter_id: i64,
+) needs { std.sys.Clock, std.sys.Fs, ui.WindowHost } {
+    let found_idx: Option<u64> = .None
+    loop (i: u64 = 0u64) {
+        if i >= s.detail_chapters.len() { break }
+        if s.detail_chapters[i].id == chapter_id {
+            found_idx = .Some(i)
+            break
+        }
+        continue(i + 1u64)
+    }
+    let .Some(idx) = found_idx else { return }
+    let ch = s.detail_chapters[idx]
+    let (sname, vlabel) = cache_reader_titles(s.detail_props.title, ch.title)
+    s.reader_series_id = ch.series_id
+    s.reader_chapter_id = ch.id
+    s.reader_series_name = sname
+    s.reader_volume_label = vlabel
+    s.reader_mode = s.default_read_mode
+    s.reader_rtl = s.default_rtl
+    s.reader_hud_visible = true
+    s.reader_source_path = ch.path.clone()
+    s.reader_source_kind = if ch.kind == "cbz" { .Cbz } else { .Dir }
+    s.reader_warning = ""
+    s.chapter_opening = false
+    s.reader_pages.clear()
+    s.reader_page_sizes.clear()
+    s.tex_cache.clear_pages(mut sh)
+    let gen = s.tex_cache.advance_generation()
+
+    if s.reader_source_kind is .Cbz {
+        let opened = OpenCbz.open(ch.path) catch {
+            err => {
+                s.reader_warning = format_archive_warning(ch.path, format_source_read_error(err))
+                s.route = .Reader { series_id: ch.series_id, chapter_id: ch.id }
+                return
+            }
+        }
+        let pgs: Vec<PageEntry> = Vec.with_capacity(opened.pages.len())
+        for pg in opened.pages {
+            pgs.push(PageEntry {
+                name: pg.name.clone(),
+                index: pg.index,
+                support: pg.support,
+                zip_index: pg.zip_index,
+            })
+        }
+        if has_unsupported_codec_pages(pgs) {
+            s.reader_warning = "Some pages use an unsupported image format"
+        }
+        s.reader_pages = pgs
+    } else {
+        let pgs = list_dir_pages(ch.path) catch {
+            _ => {
+                s.reader_warning = "Could not open this chapter folder"
+                s.route = .Reader { series_id: ch.series_id, chapter_id: ch.id }
+                return
+            }
+        }
+        if has_unsupported_codec_pages(pgs) {
+            s.reader_warning = "Some pages use an unsupported image format"
+        }
+        s.reader_pages = pgs
+    }
+
+    let n = s.reader_pages.len()
+    s.reader_page_count = n
+    let start_pg = if ch.last_page > 0i64 { ch.last_page.to_u64() } else { 0u64 }
+    s.reader_page_idx = if n == 0u64 { 0u64 } else if start_pg >= n { n - 1u64 } else { start_pg }
+    for _i in 0u64..n {
+        s.reader_page_sizes.push(PageSize { w: 1200u32, h: 1800u32 })
+    }
+    s.reader_slots = build_spread_layout(s.reader_page_sizes, s.cover_offset)
+    s.reader_prefetch = PrefetchPlanner.new(n, s.reader_mode)
+    s.reader_prefetch.prefetch_ahead = s.prefetch_ahead
+    s.reader_prefetch.gen = gen
+    s.reader_prefetch.active_page = s.reader_page_idx
+    s.reader_hud_visible = true
+    s.hud_hide_at_ms = if s.auto_hide_hud { mono_now_ms() + HUD_AUTOHIDE_MS } else { 0u64 }
+    s.reader_vp = ReaderViewport.default()
+    s.reader_vp.fit = s.image_scaling
+    s.route = .Reader { series_id: ch.series_id, chapter_id: ch.id }
+}
+
+/// Opens a chapter completely off the UI thread (0 ms UI stall even for 500 MB CBZ archives).
+/// The dedicated Page Worker reads and caches the open `OpenCbz` and replies with `ChapterOpened`.
+pub fn open_chapter_reader_async(
+    mut s: AppState,
+    mut sh: ui.Window,
+    pool: WorkerPool,
+    chapter_id: i64,
+) needs { std.sys.Clock, ui.WindowHost } {
+    let found_idx: Option<u64> = .None
+    loop (i: u64 = 0u64) {
+        if i >= s.detail_chapters.len() { break }
+        if s.detail_chapters[i].id == chapter_id {
+            found_idx = .Some(i)
+            break
+        }
+        continue(i + 1u64)
+    }
+    let .Some(idx) = found_idx else { return }
+    let ch = s.detail_chapters[idx]
+    let (sname, vlabel) = cache_reader_titles(s.detail_props.title, ch.title)
+    s.reader_series_id = ch.series_id
+    s.reader_chapter_id = ch.id
+    s.reader_series_name = sname
+    s.reader_volume_label = vlabel
+    s.reader_mode = s.default_read_mode
+    s.reader_rtl = s.default_rtl
+    s.reader_hud_visible = true
+    s.hud_hide_at_ms = if s.auto_hide_hud { mono_now_ms() + HUD_AUTOHIDE_MS } else { 0u64 }
+    s.reader_source_path = ch.path.clone()
+    let is_cbz = ch.kind == "cbz"
+    s.reader_source_kind = if is_cbz { .Cbz } else { .Dir }
+    s.reader_warning = ""
+    s.reader_pages.clear()
+    s.reader_page_sizes.clear()
+    s.reader_slots.clear()
+    s.page_inflight.clear()
+    s.tex_cache.clear_pages(mut sh)
+    let gen = s.tex_cache.advance_generation()
+    s.reader_page_idx = if ch.last_page > 0i64 { ch.last_page.to_u64() } else { 0u64 }
+    s.reader_page_count = if ch.page_count > 0i64 { ch.page_count.to_u64() } else { 0u64 }
+    s.reader_prefetch = PrefetchPlanner.new(s.reader_page_count, s.reader_mode)
+    s.reader_prefetch.prefetch_ahead = s.prefetch_ahead
+    s.reader_prefetch.gen = gen
+    s.reader_prefetch.active_page = s.reader_page_idx
+    s.reader_vp = ReaderViewport.default()
+    s.reader_vp.fit = s.image_scaling
+    s.chapter_opening = true
+    s.progress_dirty = false
+    s.progress_flush_at_ms = 0u64
+    s.route = .Reader { series_id: ch.series_id, chapter_id: ch.id }
+
+    let _ = pool.submit_page(.OpenChapter {
+        gen,
+        chapter_id: ch.id,
+        is_cbz,
+        source_path: ch.path.clone(),
+    })
+}
+
+/// Ensures the active reader page is decoded & uploaded into the bounded page LRU pool (sync test helper).
+pub fn ensure_reader_page_texture(
+    mut s: AppState,
+    mut sh: ui.Window,
+    page_idx: u64,
+) needs { std.sys.Fs, ui.WindowHost } {
+    if page_idx >= s.reader_pages.len() {
+        return
+    }
+    let key = "page:${s.reader_chapter_id}:$page_idx"
+    if s.tex_cache.pages.get(key) is .Some(_) {
+        return
+    }
+    let entry = s.reader_pages[page_idx]
+    if !(entry.support is .Supported) {
+        return
+    }
+    let raw_bytes: Vec<u8> = match s.reader_source_kind {
+        .Cbz => {
+            let cbz_val = OpenCbz.open(s.reader_source_path) catch { _ => return }
+            cbz_val.read_page(page_idx) catch { _ => return }
+        }
+        .Dir => {
+            read_page_bytes(.Dir, s.reader_source_path, entry) catch { _ => return }
+        }
+    }
+    let decoded = decode_page(raw_bytes, 32_000_000u64) catch {
+        _ => {
+            s.reader_warning = "One page could not be decoded"
+            return
+        }
+    }
+    if page_idx < s.reader_page_sizes.len() {
+        let prev = s.reader_page_sizes[page_idx]
+        if prev.w != decoded.w || prev.h != decoded.h {
+            s.reader_page_sizes[page_idx] = PageSize { w: decoded.w, h: decoded.h }
+            s.reader_slots = build_spread_layout(s.reader_page_sizes, s.cover_offset)
+        }
+    }
+    let img_id = sh.upload_image(decoded.rgba, decoded.w.to_u64(), decoded.h.to_u64())
+    let byte_sz = rgba8_byte_size(decoded.w, decoded.h)
+    let _ = s.tex_cache.put_page_if_current(s.reader_prefetch.gen, key, img_id, decoded.w, decoded.h, byte_sz)
+    s.tex_cache.flush_evictions(mut sh)
+}
+
+/// Ensures every currently visible reader page is loaded (including `slot.second` in Spread mode).
+pub fn ensure_reader_visible_textures(
+    mut s: AppState,
+    mut sh: ui.Window,
+) needs { std.sys.Fs, ui.WindowHost } {
+    if s.reader_page_count == 0u64 { return }
+    ensure_reader_page_texture(mut s, mut sh, s.reader_page_idx)
+    if s.reader_mode is .Spread && !s.reader_slots.is_empty() {
+        let si = slot_index_for_page(s.reader_slots, s.reader_page_idx)
+        let slot = s.reader_slots[si]
+        if slot.first != s.reader_page_idx {
+            ensure_reader_page_texture(mut s, mut sh, slot.first)
+        }
+        if slot.second is .Some(ridx) {
+            ensure_reader_page_texture(mut s, mut sh, ridx)
+        }
+    } else if s.reader_mode is .Webtoon {
+        let end = std.num.min<u64>(s.reader_page_idx + 2u64, s.reader_page_count)
+        loop (pi: u64 = s.reader_page_idx) {
+            if pi >= end { break }
+            ensure_reader_page_texture(mut s, mut sh, pi)
+            continue(pi + 1u64)
+        }
+    }
+}
+
+/// Decodes at most 1 queued neighbor page from the sliding prefetch window using the reused buffer.
+pub fn pump_reader_prefetch(
+    mut s: AppState,
+    mut sh: ui.Window,
+) -> bool needs { std.sys.Fs, ui.WindowHost } {
+    if !(s.route is .Reader { .. }) || s.reader_page_count == 0u64 {
+        return false
+    }
+    s.prefetch_buf.clear()
+    s.reader_prefetch.plan_window(mut s.prefetch_buf)
+    for job in s.prefetch_buf {
+        if !s.reader_prefetch.is_current(job.gen) { return false }
+        let key = "page:${s.reader_chapter_id}:${job.page_idx}"
+        if !s.tex_cache.pages.contains(key) {
+            ensure_reader_page_texture(mut s, mut sh, job.page_idx)
+            return true
+        }
+    }
+    false
+}
+
+/// Persists current reader progress to SQLite (safe no-op if DB write errors).
+pub fn persist_reader_progress(mut s: AppState, mut ldb: LibraryDb) needs { std.sys.Fs } {
+    if s.reader_chapter_id <= 0i64 || s.reader_page_count == 0u64 {
+        return
+    }
+    let done = s.reader_page_idx + 1u64 >= s.reader_page_count
+    let _ = ldb.update_progress(s.reader_chapter_id, s.reader_page_idx.to_i64(), done, 0i64) catch { _ => () }
+    s.progress_dirty = false
+    s.progress_flush_at_ms = 0u64
+    s.library_dirty = true
+}
+
+/// Flushes pending debounced progress write to SQLite when dirty.
+pub fn flush_reader_progress_if_dirty(mut s: AppState, mut ldb: LibraryDb) needs { std.sys.Fs } {
+    if s.progress_dirty {
+        persist_reader_progress(mut s, mut ldb)
+    }
+}
+
+priv fn app_key_msg(key: str, ctrl: bool, shift: bool) -> AppMsg {
+    AppMsg.KeyInput { key: key.clone(), ctrl, shift }
+}
+
+priv fn render_global_modals(mut v: ui.View<AppMsg>, mut s: AppState) {
+    if s.switcher_open {
+        if s.switcher_results_dirty {
+            s.switcher_results = rank_switcher_titles(s.switcher_titles.view_of(), s.switcher_query, SWITCHER_MAX_RESULTS)
+            s.switcher_results_dirty = false
+        }
+        let sw_props = SwitcherProps {
+            open: true,
+            query: s.switcher_query.clone(),
+            selected_index: s.switcher_index,
+            viewport_w: s.viewport_w,
+            viewport_h: s.viewport_h,
+        }
+        switcher_modal_ranked(
+            mut v,
+            "quick-switcher",
+            s.palette,
+            sw_props,
+            s.switcher_all,
+            s.switcher_results,
+            || AppMsg.CloseSwitcher,
+            AppMsg.SwitcherUp,
+            AppMsg.SwitcherDown,
+            |move query| AppMsg.SwitcherQuery { query },
+            |id| AppMsg.SwitcherSelect { id },
+        )
+    }
+
+    if s.help_open {
+        help_modal(mut v, "help-modal", s.palette, s.shortcuts, s.viewport_w, || AppMsg.ToggleHelp)
+    }
+}
+
+priv fn current_input_scope(s: AppState) -> InputScope {
+    if s.switcher_open || s.help_open || s.settings_confirm_open || s.detail_props.confirm_dialog_open {
+        .Modal
+    } else {
+        match s.route {
+            .Library => .Library,
+            .Continue => .Continue,
+            .Collections => .Collections,
+            .Detail { .. } => .Detail,
+            .Reader { .. } => .Reader,
+            .Settings => .Settings,
+        }
+    }
+}
+
+priv fn resolve_key_input(mut s: AppState, key: str, ctrl: bool, shift: bool) -> (InputScope, InputAction, bool) {
+    if s.help_open && key == "?" && !ctrl {
+        s.help_open = false
+        return (.Modal, .None, true)
+    }
+    let scope = current_input_scope(s)
+    let action = resolve_key(mut s.key_state, scope, key, ctrl, shift, s.reader_rtl)
+    (scope, action, false)
+}
+
+/// Draws the current `AppState` route into `v`.
+pub fn draw_app(mut s: AppState, mut v: ui.View<AppMsg>) {
+    if s.route is .Reader { .. } {
+        let eff_mode = reader_effective_mode(to_reader_view_mode(s.reader_mode), s.viewport_w)
+        let slot = if !s.reader_slots.is_empty() {
+            let si = slot_index_for_page(s.reader_slots, s.reader_page_idx)
+            s.reader_slots[si]
+        } else {
+            SpreadSlot { first: s.reader_page_idx, second: .None, is_solo_wide: false }
+        }
+        let left_key = "page:${s.reader_chapter_id}:${slot.first}"
+        let left_img = s.tex_cache.pages.peek(left_key) ?? ui.ImageId.none()
+        let left_sz = if slot.first < s.reader_page_sizes.len() {
+            s.reader_page_sizes[slot.first]
+        } else {
+            PageSize { w: 1200u32, h: 1800u32 }
+        }
+        let left_slot = ReaderPageSlot {
+            page_idx: slot.first,
+            image: left_img,
+            width: left_sz.w.to_f32(),
+            height: left_sz.h.to_f32(),
+            is_loading: left_img.is_none(),
+        }
+        let right_slot: Option<ReaderPageSlot> = match slot.second {
+            .Some(ridx) => {
+                let rk = "page:${s.reader_chapter_id}:$ridx"
+                let rimg = s.tex_cache.pages.peek(rk) ?? ui.ImageId.none()
+                let rsz = if ridx < s.reader_page_sizes.len() {
+                    s.reader_page_sizes[ridx]
+                } else {
+                    PageSize { w: 1200u32, h: 1800u32 }
+                }
+                .Some(ReaderPageSlot {
+                    page_idx: ridx,
+                    image: rimg,
+                    width: rsz.w.to_f32(),
+                    height: rsz.h.to_f32(),
+                    is_loading: rimg.is_none(),
+                })
+            }
+            .None => .None,
+        }
+        let page_lbl = format_page_counter(slot, s.reader_page_count, s.reader_mode)
+        let wt_slots: Vec<ReaderPageSlot> = []
+        let wt_total_h: f32 = 0.0
+        let wt_top_pad: f32 = 0.0
+        if eff_mode is .Webtoon && s.reader_page_count > 0u64 {
+            let max_w = if s.viewport_w > 920.0 { 920.0 } else { ui.nonneg_f32(s.viewport_w) }
+            // Reuse `s.wt_heights_buf` across frames (zero per-frame Vec allocation).
+            let heights = std.mem.take(mut s.wt_heights_buf)
+            heights.clear()
+            loop (hi: u64 = 0u64) {
+                if hi >= s.reader_page_count { break }
+                let hsz = if hi < s.reader_page_sizes.len() {
+                    s.reader_page_sizes[hi]
+                } else {
+                    PageSize { w: 1200u32, h: 1800u32 }
+                }
+                let fsz = fit_page_size(hsz.w.to_f32(), hsz.h.to_f32(), max_w, 10000.0, 1.0)
+                heights.push(fsz.h)
+                wt_total_h += fsz.h
+                continue(hi + 1u64)
+            }
+            let (start_i, end_i) = webtoon_visible_range(
+                heights,
+                s.reader_vp.scroll_y,
+                s.viewport_h,
+                s.viewport_h * 0.75,
+            )
+            loop (ti: u64 = 0u64) {
+                if ti >= start_i { break }
+                wt_top_pad += heights[ti]
+                continue(ti + 1u64)
+            }
+            s.wt_heights_buf = move heights
+            loop (wi: u64 = start_i) {
+                if wi >= end_i { break }
+                let wk = "page:${s.reader_chapter_id}:$wi"
+                let wimg = s.tex_cache.pages.peek(wk) ?? ui.ImageId.none()
+                let wsz = if wi < s.reader_page_sizes.len() {
+                    s.reader_page_sizes[wi]
+                } else {
+                    PageSize { w: 1200u32, h: 1800u32 }
+                }
+                wt_slots.push(ReaderPageSlot {
+                    page_idx: wi,
+                    image: wimg,
+                    width: wsz.w.to_f32(),
+                    height: wsz.h.to_f32(),
+                    is_loading: wimg.is_none(),
+                })
+                continue(wi + 1u64)
+            }
+        }
+        let rprops = ReaderViewProps {
+            series_name: s.reader_series_name.clone(),
+            volume_label: s.reader_volume_label.clone(),
+            mode: eff_mode,
+            rtl: s.reader_rtl,
+            hud_visible: s.reader_hud_visible,
+            viewport_w: s.viewport_w,
+            viewport_h: s.viewport_h,
+            zoom: s.reader_vp.zoom,
+            pan_x: s.reader_vp.pan_x,
+            pan_y: s.reader_vp.pan_y,
+            page_label: page_lbl,
+            page_idx: s.reader_page_idx,
+            total_pages: if s.reader_page_count > 0u64 { s.reader_page_count } else { 1u64 },
+            left_slot,
+            right_slot,
+            webtoon_total_h: wt_total_h,
+            webtoon_scroll_y: wt_top_pad,
+            warning_label: s.reader_warning.clone(),
+            mode_rev: s.reader_mode_rev,
+        }
+        let g_rk = v.open_stack("reader-keys", ui.Box { w: .Fill, h: .Fill })
+        let reader_modal = s.switcher_open || s.help_open
+        let rk_scope: InputScope = if reader_modal { .Modal } else { .Reader }
+        bind_scope_keys(mut v, rk_scope, true, s.help_open, app_key_msg)
+        reader_view(
+            mut v,
+            s.palette,
+            rprops,
+            wt_slots,
+            AppMsg.ReaderExit,
+            AppMsg.ReaderToggleHud,
+            AppMsg.ReaderToggleRtl,
+            AppMsg.ReaderToggleSpread,
+            AppMsg.ReaderToggleWebtoon,
+            || AppMsg.ReaderPrev,
+            || AppMsg.ReaderNext,
+            |page_idx| AppMsg.ReaderSeek { page_idx },
+        )
+        let (toast_msg, toast_tone) = current_toast(s)
+        if !toast_msg.is_empty() {
+            let reader_toast_top: f32 = if s.reader_hud_visible { 72.0 } else { 16.0 }
+            toast_pill(mut v, "status-toast", s.palette, toast_msg, toast_tone, reader_toast_top, s.viewport_w, AppMsg.DismissToast)
+        }
+        render_global_modals(mut v, mut s)
+        v.end(move g_rk)
+        return
+    }
+
+    let show_search = match s.route {
+        .Library | .Continue | .Collections => s.has_folders,
+        _ => false,
+    }
+    let is_phone = viewport_tier(s.viewport_w) is .Phone
+    let has_any_modal = s.switcher_open || s.help_open || s.settings_confirm_open || s.detail_props.confirm_dialog_open
+    let browse_total = s.collections.len() + s.browse_folders.len()
+    let sp = ShellProps {
+        active: s.nav,
+        viewport_w: s.viewport_w,
+        viewport_h: s.viewport_h,
+        rail_collapsed: s.rail_collapsed,
+        drawer_open: s.drawer_open,
+        show_search_bar: show_search,
+        search_query: s.search_query.clone(),
+        has_modal: has_any_modal,
+        has_toast: !s.toast_queue.is_empty(),
+        library_count_label: if s.total_series > 0u64 { "${s.total_series}" } else { "" },
+        continue_count_label: if !s.continue_items.is_empty() { "${s.continue_items.len()}" } else { "" },
+        collections_count_label: if browse_total > 0u64 { "$browse_total" } else { "" },
+        unread_count_label: if s.unread_total > 0u64 { "${s.unread_total}" } else { "" },
+        completed_count_label: if s.completed_total > 0u64 { "${s.completed_total}" } else { "" },
+        active_filter: s.filter,
+    }
+
+    let saved_detail_confirm = s.detail_props.confirm_dialog_open
+    let saved_detail_menu = s.detail_props.menu_open
+    if s.route is .Detail { .. } {
+        s.detail_props.selected_idx = s.selected_detail_idx
+        s.detail_props.show_selection = s.show_detail_selection
+        s.detail_props.confirm_dialog_open = false
+        if is_phone { s.detail_props.menu_open = false }
+    }
+    let g_sk = v.open_stack("shell-keys", ui.Box { w: .Fill, h: .Fill })
+    let sk_scope = current_input_scope(s)
+    let allow_bs = (s.route is .Detail { .. } || s.route is .Settings) && !s.detail_props.menu_open && (s.open_menu is .None) && (s.library_open_menu is .None)
+    bind_scope_keys(mut v, sk_scope, allow_bs, s.help_open, app_key_msg)
+    shell_frame(
+        mut v,
+        s.palette,
+        sp,
+        s.collections,
+        s.browse_folders,
+        |dest| AppMsg.Nav { dest },
+        |filter| AppMsg.FilterBy { filter },
+        || AppMsg.ToggleRail,
+        || AppMsg.ToggleDrawer,
+        |move query| AppMsg.SearchQuery { query },
+        || AppMsg.OpenSwitcher,
+        |mut v| {
+            match s.route {
+                .Library => {
+                    let active_filter_lbl = active_filter_display_label(s)
+                    let f_ix: Option<u64> = match s.filter {
+                        .All => .Some(0u64),
+                        .Unread => .Some(1u64),
+                        .Reading => .Some(2u64),
+                        .Completed => .Some(3u64),
+                        .OnHold => .Some(4u64),
+                        _ => .None,
+                    }
+                    let s_ix: u64 = match s.sort {
+                        .TitleAsc => 0u64,
+                        .RecentlyRead => 1u64,
+                        .RecentlyAdded => 2u64,
+                        .UnreadFirst => 3u64,
+                        .TitleDesc => 4u64,
+                    }
+                    let lib_props = LibraryViewProps {
+                        total_count: s.total_series,
+                        filter_label: active_filter_lbl,
+                        sort_label: sort_label(s.sort),
+                        filter_ix: f_ix,
+                        sort_ix: .Some(s_ix),
+                        open_menu: if is_phone { .None } else { s.library_open_menu },
+                        has_active_filter: !(s.filter is .All),
+                        search_query: s.search_query.clone(),
+                        scroll_offset: s.library_scroll_y,
+                        viewport_w: s.viewport_w,
+                        viewport_h: s.viewport_h,
+                        has_folders: s.has_folders,
+                        rail_collapsed: s.rail_collapsed,
+                        selected_idx: s.selected_library_idx,
+                        show_selection: s.show_library_selection,
+                        menu_anchor_top: s.library_menu_anchor_top,
+                        menu_anchor_left: s.library_menu_anchor_left,
+                        menu_anchor_w: s.library_menu_anchor_w,
+                    }
+                    library_view(
+                        mut v,
+                        s.palette,
+                        lib_props,
+                        s.library_items,
+                        s.continue_items,
+                        s.scan_warnings,
+                        AppMsg.OpenFolderPicker,
+                        |menu| AppMsg.LibraryToggleMenu { menu },
+                        |filter| AppMsg.LibrarySelectFilter { filter },
+                        |sort| AppMsg.LibrarySelectSort { sort },
+                        AppMsg.LibraryClearFilters,
+                        |id| AppMsg.OpenSeries { id },
+                        |id| AppMsg.ResumeSeries { id },
+                        AppMsg.DismissScanWarnings,
+                    )
+                }
+                .Continue => {
+                    continue_view(
+                        mut v,
+                        s.palette,
+                        s.continue_items,
+                        s.viewport_w,
+                        s.rail_collapsed,
+                        |id| AppMsg.ResumeSeries { id },
+                        AppMsg.Nav { dest: .Library },
+                    )
+                }
+                .Collections => {
+                    collections_view(
+                        mut v,
+                        s.palette,
+                        s.viewport_w,
+                        s.unread_total,
+                        s.completed_total,
+                        s.collections,
+                        s.browse_folders,
+                        |filter| AppMsg.FilterBy { filter },
+                        |id| AppMsg.FilterBy { filter: .Collection { id } },
+                        |id| AppMsg.FilterBy { filter: .Folder { id } },
+                    )
+                }
+                .Detail { .. } => {
+                    detail_view(
+                        mut v,
+                        s.palette,
+                        s.detail_props,
+                        AppMsg.Back,
+                        AppMsg.DetailContinue,
+                        || AppMsg.DetailToggleMenu,
+                        AppMsg.DetailRequestConfirm { action: .MarkAllRead },
+                        AppMsg.DetailRequestConfirm { action: .ResetProgress },
+                        AppMsg.DetailRequestConfirm { action: .RemoveSeries },
+                        || AppMsg.DetailCancelConfirm,
+                        AppMsg.DetailConfirm,
+                        |chapter_id| AppMsg.OpenChapter { chapter_id },
+                    )
+                }
+                .Settings => {
+                    let read_mode_ix: u64 = match s.default_read_mode {
+                        .Single => 0u64,
+                        .Spread => 1u64,
+                        .Webtoon => 2u64,
+                    }
+                    let fit_ix: u64 = match s.image_scaling {
+                        .FitScreen => 0u64,
+                        .FitWidth => 1u64,
+                        .FitHeight => 2u64,
+                        .Original => 3u64,
+                    }
+                    let prefetch_ix: u64 = if s.prefetch_ahead <= 1u64 { 0u64 } else if s.prefetch_ahead <= 3u64 { 1u64 } else { 2u64 }
+                    let set_props = SettingsViewProps {
+                        active_tab: s.settings_tab,
+                        viewport_w: s.viewport_w,
+                        rail_collapsed: s.rail_collapsed,
+                        active_theme_key: s.theme_key.clone(),
+                        open_menu: if is_phone { .None } else { s.open_menu },
+                        adaptive_backdrop_enabled: s.adaptive_backdrop_enabled,
+                        default_read_mode_ix: read_mode_ix,
+                        default_rtl: s.default_rtl,
+                        cover_offset: s.cover_offset,
+                        image_scaling_ix: fit_ix,
+                        prefetch_ix,
+                        auto_hide_hud: s.auto_hide_hud,
+                        auto_scan: s.auto_scan,
+                        group_folders: s.group_folders,
+                        import_comic_info: s.import_comic_info,
+                        thumb_cache_label: s.thumb_cache_label.clone(),
+                        is_scanning: s.is_scanning,
+                        is_clearing_thumbs: s.is_clearing_thumbs,
+                        guide_expanded: s.guide_accordion.is_open(0u64),
+                        confirm_dialog_open: false,
+                        confirm_title: s.settings_confirm_kind.title(),
+                        confirm_label: s.settings_confirm_kind.body(),
+                        confirm_action_label: s.settings_confirm_kind.confirm_label(),
+                        viewport_h: s.viewport_h,
+                        menu_anchor_top: s.settings_menu_anchor_top,
+                        menu_anchor_left: s.settings_menu_anchor_left,
+                        menu_anchor_w: s.settings_menu_anchor_w,
+                    }
+                    settings_view(
+                        mut v,
+                        s.palette,
+                        set_props,
+                        s.theme_options,
+                        s.theme_labels,
+                        s.theme_sel_ix,
+                        s.folders,
+                        s.shortcuts,
+                        s.theme_warnings,
+                        |tab| AppMsg.SettingsSelectTab { tab },
+                        |menu| AppMsg.SettingsToggleMenu { menu },
+                        |key| AppMsg.SettingsSelectTheme { key: key.clone() },
+                        AppMsg.SettingsReloadThemes,
+                        AppMsg.SettingsOpenThemesFolder,
+                        AppMsg.SettingsToggleAdaptive,
+                        AppMsg.SettingsCopyToml,
+                        AppMsg.SettingsToggleGuide,
+                        |ix| AppMsg.SettingsSelectReadMode { mode: if ix == 1u64 { .Spread } else if ix == 2u64 { .Webtoon } else { .Single } },
+                        AppMsg.SettingsToggleDefaultRtl,
+                        AppMsg.SettingsToggleCoverOffset,
+                        |ix| AppMsg.SettingsSelectFit { fit: if ix == 1u64 { .FitWidth } else if ix == 2u64 { .FitHeight } else if ix == 3u64 { .Original } else { .FitScreen } },
+                        |ix| AppMsg.SettingsSelectPrefetch { ahead: if ix == 0u64 { 1u64 } else if ix == 2u64 { 5u64 } else { 3u64 } },
+                        AppMsg.SettingsToggleAutoHide,
+                        AppMsg.Rescan,
+                        AppMsg.SettingsToggleAutoScan,
+                        AppMsg.SettingsToggleGroupFolders,
+                        AppMsg.SettingsToggleComicInfo,
+                        AppMsg.SettingsClearThumbs,
+                        AppMsg.OpenFolderPicker,
+                        |id| AppMsg.SettingsRequestRemoveFolder { id },
+                        AppMsg.SettingsRequestResetAll,
+                        AppMsg.SettingsRequestResetPrefs,
+                        || AppMsg.SettingsCancelConfirm,
+                        AppMsg.SettingsConfirm,
+                        AppMsg.DismissThemeWarnings,
+                    )
+                }
+                .Reader { .. } => (),
+            }
+        },
+    )
+
+    render_global_modals(mut v, mut s)
+
+    if s.route is .Detail { .. } {
+        s.detail_props.confirm_dialog_open = saved_detail_confirm
+        s.detail_props.menu_open = saved_detail_menu
+    }
+
+    // Hoisted full-viewport confirmation dialogs (centered cleanly above sidebar & bottom dock)
+    if s.route is .Detail { .. } && s.detail_props.confirm_dialog_open && !(s.detail_props.confirm_action is .None) {
+        let act = s.detail_props.confirm_action
+        confirm_modal(
+            mut v,
+            "detail-confirm",
+            s.palette,
+            act.title(),
+            act.body(),
+            act.confirm_label(),
+            act is .MarkAllRead,
+            s.viewport_w,
+            || AppMsg.DetailCancelConfirm,
+            AppMsg.DetailConfirm,
+        )
+    }
+    if s.route is .Settings && s.settings_confirm_open {
+        let kind = s.settings_confirm_kind
+        confirm_modal(
+            mut v,
+            "settings-confirm",
+            s.palette,
+            kind.title(),
+            kind.body(),
+            kind.confirm_label(),
+            false,
+            s.viewport_w,
+            || AppMsg.SettingsCancelConfirm,
+            AppMsg.SettingsConfirm,
+        )
+    }
+
+    // Hoisted `< 640pt` phone bottom action sheets (full-viewport scrim covers bottom dock cleanly)
+    if is_phone {
+        if s.route is .Library {
+            match s.library_open_menu {
+                .Filter => {
+                    let f_ix: Option<u64> = match s.filter {
+                        .All => .Some(0u64),
+                        .Unread => .Some(1u64),
+                        .Reading => .Some(2u64),
+                        .Completed => .Some(3u64),
+                        .OnHold => .Some(4u64),
+                        _ => .None,
+                    }
+                    themed_select_sheet(
+                        mut v,
+                        "lib-filter",
+                        s.palette,
+                        "Filter Library",
+                        FILTER_LABELS,
+                        f_ix,
+                        || AppMsg.LibraryToggleMenu { menu: .Filter },
+                        |ix| {
+                            let f: SeriesFilter = match ix {
+                                1u64 => .Unread,
+                                2u64 => .Reading,
+                                3u64 => .Completed,
+                                4u64 => .OnHold,
+                                _ => .All,
+                            }
+                            AppMsg.LibrarySelectFilter { filter: f }
+                        },
+                    )
+                }
+                .Sort => {
+                    let s_ix: u64 = match s.sort {
+                        .TitleAsc => 0u64,
+                        .RecentlyRead => 1u64,
+                        .RecentlyAdded => 2u64,
+                        .UnreadFirst => 3u64,
+                        .TitleDesc => 4u64,
+                    }
+                    themed_select_sheet(
+                        mut v,
+                        "lib-sort",
+                        s.palette,
+                        "Sort Library",
+                        SORT_LABELS,
+                        .Some(s_ix),
+                        || AppMsg.LibraryToggleMenu { menu: .Sort },
+                        |ix| {
+                            let st: SeriesSort = match ix {
+                                1u64 => .RecentlyRead,
+                                2u64 => .RecentlyAdded,
+                                3u64 => .UnreadFirst,
+                                4u64 => .TitleDesc,
+                                _ => .TitleAsc,
+                            }
+                            AppMsg.LibrarySelectSort { sort: st }
+                        },
+                    )
+                }
+                .None => (),
+            }
+        } else if s.route is .Detail { .. } && s.detail_props.menu_open {
+            let p = s.palette
+            let sheet_title_st = v.style(text_style(p, FONT_SECTION_TITLE, ui.FACE_SEMIBOLD, FONT_SECTION_TITLE * 1.25, p.ink_primary))
+            let ghost_st = v.style(ghost_btn_style(p))
+            let rule_st = v.style(hairline_divider_style(p))
+            let (g_scrim, g_anchor, g_sheet) = open_bottom_sheet_shell(mut v, "overflow-sheet", p, || AppMsg.DetailToggleMenu)
+            v.label_styled("Series Actions", sheet_title_st)
+            detail_overflow_actions(
+                mut v,
+                p,
+                TOUCH_MIN,
+                AppMsg.DetailRequestConfirm { action: .MarkAllRead },
+                AppMsg.DetailRequestConfirm { action: .ResetProgress },
+                AppMsg.DetailRequestConfirm { action: .RemoveSeries },
+            )
+            v.rect("sep-cancel", ui.Box { w: .Fill, h: .Fixed { pt: 1.0 }, style: rule_st })
+            v.button_box("opt-cancel", "Cancel", .Fill, .Fixed { pt: TOUCH_MIN }, ghost_st, AppMsg.DetailToggleMenu)
+            v.end(move g_sheet)
+            v.end(move g_anchor)
+            v.end(move g_scrim)
+        } else if s.route is .Settings {
+            match s.open_menu {
+                .Theme => themed_select_sheet(
+                    mut v,
+                    "theme-pop",
+                    s.palette,
+                    "Theme",
+                    s.theme_labels,
+                    s.theme_sel_ix,
+                    || AppMsg.SettingsToggleMenu { menu: .Theme },
+                    |ix| {
+                        let k = if ix < s.theme_options.len() { s.theme_options[ix].id_key.clone() } else { "blood" }
+                        AppMsg.SettingsSelectTheme { key: k }
+                    },
+                ),
+                .DefaultLayout => {
+                    let mode_ix: u64 = match s.default_read_mode {
+                        .Single => 0u64,
+                        .Spread => 1u64,
+                        .Webtoon => 2u64,
+                    }
+                    themed_select_sheet(
+                        mut v,
+                        "mode-pop",
+                        s.palette,
+                        "Default Layout",
+                        MODE_LABELS,
+                        .Some(mode_ix),
+                        || AppMsg.SettingsToggleMenu { menu: .DefaultLayout },
+                        |ix| AppMsg.SettingsSelectReadMode { mode: if ix == 1u64 { .Spread } else if ix == 2u64 { .Webtoon } else { .Single } },
+                    )
+                }
+                .ImageScaling => {
+                    let fit_ix: u64 = match s.image_scaling {
+                        .FitScreen => 0u64,
+                        .FitWidth => 1u64,
+                        .FitHeight => 2u64,
+                        .Original => 3u64,
+                    }
+                    themed_select_sheet(
+                        mut v,
+                        "fit-pop",
+                        s.palette,
+                        "Image Scaling",
+                        FIT_LABELS,
+                        .Some(fit_ix),
+                        || AppMsg.SettingsToggleMenu { menu: .ImageScaling },
+                        |ix| AppMsg.SettingsSelectFit { fit: if ix == 1u64 { .FitWidth } else if ix == 2u64 { .FitHeight } else if ix == 3u64 { .Original } else { .FitScreen } },
+                    )
+                }
+                .Prefetch => {
+                    let pf_ix: u64 = if s.prefetch_ahead <= 1u64 { 0u64 } else if s.prefetch_ahead <= 3u64 { 1u64 } else { 2u64 }
+                    themed_select_sheet(
+                        mut v,
+                        "prefetch-pop",
+                        s.palette,
+                        "Page Turn & Prefetch",
+                        PREFETCH_LABELS,
+                        .Some(pf_ix),
+                        || AppMsg.SettingsToggleMenu { menu: .Prefetch },
+                        |ix| AppMsg.SettingsSelectPrefetch { ahead: if ix == 0u64 { 1u64 } else if ix == 2u64 { 5u64 } else { 3u64 } },
+                    )
+                }
+                .None => (),
+            }
+        }
+    }
+
+    let (toast_msg, toast_tone) = current_toast(s)
+    if !toast_msg.is_empty() {
+        let tier = viewport_tier(s.viewport_w)
+        let has_modal = s.switcher_open || s.help_open
+        let has_top_chrome = show_search || (tier is .Tablet) || (tier is .Desktop && s.rail_collapsed)
+        let shell_toast_top: f32 = if has_modal { 14.0 } else if has_top_chrome { 70.0 } else { 20.0 }
+        toast_pill(mut v, "status-toast", s.palette, toast_msg, toast_tone, shell_toast_top, s.viewport_w, AppMsg.DismissToast)
+    }
+    v.end(move g_sk)
+}
+
+/// Handles an `AppMsg` against state, DB, and GPU window texture handles.
+pub fn handle_app_msg(
+    mut s: AppState,
+    mut ldb: LibraryDb,
+    mut sh: ui.Window,
+    move msg: AppMsg,
+) needs { std.sys.Clock, std.sys.Fs, ui.WindowHost } {
+    match move msg {
+        .Noop => (),
+        .Nav { dest } => {
+            s.nav = dest
+            s.drawer_open = false
+            match dest {
+                .Settings => s.route = .Settings,
+                .Continue => s.route = .Continue,
+                .Collections => s.route = .Collections,
+                .Library => {
+                    let filter_changed = !(s.filter is .All)
+                    s.filter = .All
+                    s.route = .Library
+                    if s.library_dirty {
+                        let _ = refresh_library_from_db(mut s, mut ldb) catch { _ => () }
+                    } else if filter_changed {
+                        let _ = refresh_grid_window(mut s, mut ldb) catch { _ => () }
+                    }
+                }
+            }
+        }
+        .ToggleRail => s.rail_collapsed = !s.rail_collapsed,
+        .ToggleDrawer => s.drawer_open = !s.drawer_open,
+        .OpenSearch => {
+            if !s.custom_themes_loaded {
+                reload_custom_themes(mut s)
+            }
+            s.switcher_open = true
+            s.switcher_results_dirty = true
+        }
+        .SearchQuery { query } => {
+            s.search_query = query
+            if s.route is .Continue || s.route is .Collections {
+                s.nav = .Library
+                s.route = .Library
+            }
+            let _ = refresh_library_from_db(mut s, mut ldb) catch { _ => () }
+        }
+        .FilterBy { filter } => {
+            s.filter = filter
+            s.search_query = ""
+            s.nav = .Library
+            s.route = .Library
+            let _ = refresh_library_from_db(mut s, mut ldb) catch { _ => () }
+        }
+        .OpenSeries { id } => {
+            let _ = open_series_detail(mut s, mut ldb, id) catch { _ => () }
+        }
+        .ResumeSeries { id } => {
+            let _ = open_series_detail(mut s, mut ldb, id) catch {
+                _ => { set_toast(mut s, .Error, "Could not open series"); return }
+            }
+            if pick_resume_chapter_id(s.detail_chapters) is .Some(target_id) {
+                open_chapter_reader(mut s, mut sh, target_id)
+                ensure_reader_visible_textures(mut s, mut sh)
+            }
+        }
+        .Back => {
+            s.route = .Library
+            s.detail_props.menu_open = false
+            s.detail_props.confirm_dialog_open = false
+            if s.library_dirty {
+                let _ = refresh_library_from_db(mut s, mut ldb) catch { _ => () }
+            }
+        }
+        .CycleFilter => {
+            s.filter = next_filter(s.filter)
+            let _ = refresh_library_from_db(mut s, mut ldb) catch { _ => () }
+        }
+        .CycleSort => {
+            s.sort = next_sort(s.sort)
+            let _ = refresh_library_from_db(mut s, mut ldb) catch { _ => () }
+        }
+        .LibraryToggleMenu { menu } => {
+            s.library_open_menu = if s.library_open_menu == menu { .None } else { menu }
+        }
+        .LibrarySelectFilter { filter } => {
+            s.library_open_menu = .None
+            s.filter = filter
+            let _ = refresh_library_from_db(mut s, mut ldb) catch { _ => () }
+        }
+        .LibrarySelectSort { sort } => {
+            s.library_open_menu = .None
+            s.sort = sort
+            let _ = refresh_library_from_db(mut s, mut ldb) catch { _ => () }
+        }
+        .LibraryClearFilters => {
+            s.library_open_menu = .None
+            s.filter = .All
+            s.search_query = ""
+            let _ = refresh_library_from_db(mut s, mut ldb) catch { _ => () }
+        }
+        .Rescan => {
+            s.scan_warnings.clear()
+            let opts = ScanOptions { group_folders: s.group_folders, import_comic_info: s.import_comic_info }
+            for fr in s.folder_paths {
+                let report = scan_folder_with_options(mut ldb, fr.id, fr.path, 0i64, opts) catch {
+                    _ => {
+                        s.scan_warnings.push("Could not scan a library folder")
+                        set_toast(mut s, .Error, "Could not scan a library folder")
+                        continue
+                    }
+                }
+                for w in report.warnings {
+                    s.scan_warnings.push(format_archive_warning(w.path, w.message))
+                }
+            }
+            let _ = refresh_library_from_db(mut s, mut ldb) catch { _ => () }
+        }
+        .OpenFolderPicker => {
+            set_toast(mut s, .Warning, "Folder picking uses the system dialog")
+        }
+        .OpenSwitcher => {
+            if !s.custom_themes_loaded {
+                reload_custom_themes(mut s)
+            }
+            s.switcher_open = true
+            s.switcher_query = ""
+            s.switcher_index = 0u64
+            s.switcher_results_dirty = true
+        }
+        .CloseSwitcher => s.switcher_open = false,
+        .SwitcherUp => {
+            if s.switcher_index > 0u64 {
+                s.switcher_index -= 1u64
+            }
+        }
+        .SwitcherDown => s.switcher_index += 1u64,
+        .SwitcherQuery { query } => {
+            s.switcher_query = query
+            s.switcher_index = 0u64
+            s.switcher_results_dirty = true
+        }
+        .SwitcherSelect { id } => {
+            s.switcher_open = false
+            if id == -4i64 {
+                s.nav = .Library
+                s.route = .Library
+                let _ = refresh_library_from_db(mut s, mut ldb) catch { _ => () }
+            } else if id == -1i64 {
+                s.nav = .Continue
+                s.route = .Continue
+            } else if id == -2i64 {
+                s.nav = .Collections
+                s.route = .Collections
+            } else if id == -3i64 {
+                s.nav = .Settings
+                s.route = .Settings
+            } else if id <= -101i64 && id >= -104i64 {
+                let (tkey, tname) = if id == -102i64 { ("gruvbox", "Gruvbox") }
+                    else if id == -103i64 { ("tokyo-night", "Tokyo Night") }
+                    else if id == -104i64 { ("pink-bliss", "Pink Bliss") }
+                    else { ("blood", "Blood") }
+                s.palette = resolve_palette(tkey, s.custom_themes)
+                let _ = sh.set_theme(s.palette.ui_theme())
+                let _ = ldb.set_setting("theme.key", tkey) catch {
+                    _ => set_toast(mut s, .Error, "Could not save theme preference")
+                }
+                s.theme_key = move tkey
+                set_toast(mut s, .Info, "Theme switched to $tname")
+            } else if id <= -200i64 {
+                let idx = (-200i64 - id).to_u64()
+                if idx < s.custom_themes.len() {
+                    let cname = s.custom_themes[idx].name.clone()
+                    let tkey = "custom:${s.custom_themes[idx].file}"
+                    s.palette = resolve_palette(tkey, s.custom_themes)
+                    let _ = sh.set_theme(s.palette.ui_theme())
+                    let _ = ldb.set_setting("theme.key", tkey) catch {
+                        _ => set_toast(mut s, .Error, "Could not save theme preference")
+                    }
+                    s.theme_key = move tkey
+                    set_toast(mut s, .Info, "Theme switched to $cname")
+                }
+            } else if id > 0i64 {
+                let _ = open_series_detail(mut s, mut ldb, id) catch {
+                    _ => set_toast(mut s, .Error, "Could not open series")
+                }
+            }
+        }
+        .DetailContinue => {
+            if pick_resume_chapter_id(s.detail_chapters) is .Some(target_id) {
+                open_chapter_reader(mut s, mut sh, target_id)
+                ensure_reader_visible_textures(mut s, mut sh)
+            }
+        }
+        .DetailToggleMenu => s.detail_props.menu_open = !s.detail_props.menu_open,
+        .DetailRequestConfirm { action } => {
+            s.detail_props.menu_open = false
+            s.detail_props.confirm_action = action
+            s.detail_props.confirm_dialog_open = true
+        }
+        .DetailCancelConfirm => s.detail_props.confirm_dialog_open = false,
+        .DetailConfirm => {
+            let act = s.detail_props.confirm_action
+            let sid = s.detail_props.series_id
+            s.detail_props.confirm_dialog_open = false
+            match act {
+                .MarkAllRead => {
+                    let _ = ldb.mark_series_read(sid, 0i64) catch {
+                        _ => set_toast(mut s, .Error, "Could not update reading progress")
+                    }
+                }
+                .ResetProgress => {
+                    let _ = ldb.reset_series_progress(sid) catch {
+                        _ => set_toast(mut s, .Error, "Could not reset reading progress")
+                    }
+                }
+                .RemoveSeries => {
+                    let _ = ldb.remove_series(sid) catch {
+                        _ => set_toast(mut s, .Error, "Could not remove series")
+                    }
+                    s.route = .Library
+                }
+                .None => (),
+            }
+            let _ = refresh_library_from_db(mut s, mut ldb) catch { _ => () }
+        }
+        .OpenChapter { chapter_id } => {
+            open_chapter_reader(mut s, mut sh, chapter_id)
+            ensure_reader_visible_textures(mut s, mut sh)
+        }
+        .ReaderToggleHud => {
+            s.reader_hud_visible = !s.reader_hud_visible
+            s.hud_hide_at_ms = if s.reader_hud_visible && s.auto_hide_hud { mono_now_ms() + HUD_AUTOHIDE_MS } else { 0u64 }
+        }
+        .ReaderToggleRtl => s.reader_rtl = !s.reader_rtl,
+        .ReaderToggleSpread => {
+            s.reader_mode = if s.reader_mode is .Spread { .Single } else { .Spread }
+            s.reader_last_paged_mode = s.reader_mode
+            s.reader_mode_rev += 1u64
+            s.reader_prefetch.mode = s.reader_mode
+            ensure_reader_visible_textures(mut s, mut sh)
+        }
+        .ReaderToggleWebtoon => {
+            if s.reader_mode is .Webtoon {
+                s.reader_mode = if s.reader_last_paged_mode is .Webtoon { .Single } else { s.reader_last_paged_mode }
+            } else {
+                s.reader_last_paged_mode = s.reader_mode
+                s.reader_mode = .Webtoon
+            }
+            s.reader_mode_rev += 1u64
+            s.reader_vp.scroll_y = 0.0
+            s.reader_prefetch.mode = s.reader_mode
+            ensure_reader_visible_textures(mut s, mut sh)
+        }
+        .ReaderToggleCoverOffset => {
+            s.cover_offset = !s.cover_offset
+            s.reader_slots = build_spread_layout(s.reader_page_sizes, s.cover_offset)
+            s.reader_mode_rev += 1u64
+            let _ = ldb.set_setting("reader.cover_offset", if s.cover_offset { "1" } else { "0" }) catch { _ => () }
+            set_toast(mut s, .Info, if s.cover_offset { "Cover offset on" } else { "Cover offset off" })
+        }
+        .ReaderFullscreen => {
+            let h = sh.host_handle()
+            if h != 0u64 {
+                let _ = ui.WindowHost.toggle_fullscreen(h)
+            }
+        }
+        .ReaderSeek { page_idx } => {
+            if s.reader_page_count > 0u64 {
+                let clamped = if page_idx >= s.reader_page_count { s.reader_page_count - 1u64 } else { page_idx }
+                if clamped != s.reader_page_idx {
+                    go_to_reader_page(mut s, mut ldb, mut sh, clamped)
+                }
+            }
+        }
+        .ReaderPrev => {
+            let np = prev_page(s.reader_slots, s.reader_page_idx, s.reader_mode)
+            if np != s.reader_page_idx {
+                go_to_reader_page(mut s, mut ldb, mut sh, np)
+            }
+        }
+        .ReaderNext => {
+            let np = next_page(s.reader_slots, s.reader_page_idx, s.reader_mode)
+            if np != s.reader_page_idx {
+                go_to_reader_page(mut s, mut ldb, mut sh, np)
+            }
+        }
+        .KeyInput { key, ctrl, shift } => {
+            let (scope, action, handled) = resolve_key_input(mut s, key, ctrl, shift)
+            if !handled {
+                apply_input_action(mut s, mut ldb, mut sh, scope, action)
+            }
+        }
+        .ReaderZoomIn => {
+            zoom_by(mut s.reader_vp, 1.25, s.viewport_w, s.viewport_h, s.viewport_w, s.viewport_h)
+        }
+        .ReaderZoomOut => {
+            zoom_by(mut s.reader_vp, 0.8, s.viewport_w, s.viewport_h, s.viewport_w, s.viewport_h)
+        }
+        .ReaderZoomReset => {
+            s.reader_vp = ReaderViewport.default()
+        }
+        .ReaderExit => {
+            persist_reader_progress(mut s, mut ldb)
+            s.tex_cache.clear_pages(mut sh)
+            s.pending_page_uploads.clear()
+            s.route = .Detail { series_id: s.reader_series_id }
+            if s.library_dirty {
+                let _ = refresh_library_from_db(mut s, mut ldb) catch { _ => () }
+            }
+        }
+        .SettingsSelectTab { tab } => {
+            s.settings_tab = tab
+            s.open_menu = .None
+        }
+        .SettingsToggleMenu { menu } => {
+            s.open_menu = if s.open_menu == menu { .None } else { menu }
+        }
+        .SettingsSelectTheme { key } => {
+            s.open_menu = .None
+            s.theme_key = key.clone()
+            s.palette = resolve_palette(s.theme_key, s.custom_themes)
+            rebuild_theme_cache(mut s)
+            let _ = sh.set_theme(s.palette.ui_theme())
+            let _ = ldb.set_setting("theme.key", key) catch { _ => () }
+        }
+        .SettingsReloadThemes => reload_custom_themes(mut s),
+        .SettingsOpenThemesFolder => (),
+        .SettingsToggleAdaptive => {
+            s.adaptive_backdrop_enabled = !s.adaptive_backdrop_enabled
+            let _ = ldb.set_setting("theme.adaptive_backdrop", if s.adaptive_backdrop_enabled { "1" } else { "0" }) catch { _ => () }
+        }
+        .SettingsCopyToml => {
+            let ok = ui.Window.clipboard_write(sh, TOML_SAMPLE_TEXT)
+            if ok { set_toast(mut s, .Success, "Copied sample theme file") } else { set_toast(mut s, .Error, "Could not access clipboard") }
+        }
+        .SettingsSelectReadMode { mode } => {
+            s.open_menu = .None
+            s.default_read_mode = mode
+            let _ = ldb.set_setting("reader.default_mode", read_mode_to_key(s.default_read_mode)) catch { _ => () }
+        }
+        .SettingsToggleDefaultRtl => {
+            s.default_rtl = !s.default_rtl
+            let _ = ldb.set_setting("reader.direction", if s.default_rtl { "rtl" } else { "ltr" }) catch { _ => () }
+        }
+        .SettingsToggleCoverOffset => {
+            s.cover_offset = !s.cover_offset
+            let _ = ldb.set_setting("reader.cover_offset", if s.cover_offset { "1" } else { "0" }) catch { _ => () }
+        }
+        .SettingsSelectFit { fit } => {
+            s.open_menu = .None
+            s.image_scaling = fit
+            s.reader_vp.fit = s.image_scaling
+            let _ = ldb.set_setting("reader.image_scaling", fit_mode_to_key(s.image_scaling)) catch { _ => () }
+        }
+        .SettingsSelectPrefetch { ahead } => {
+            s.open_menu = .None
+            s.prefetch_ahead = ahead
+            s.reader_prefetch.prefetch_ahead = s.prefetch_ahead
+            let _ = ldb.set_setting("reader.prefetch_ahead", "${s.prefetch_ahead}") catch {
+                _ => set_toast(mut s, .Error, "Could not save prefetch setting")
+            }
+        }
+        .SettingsToggleAutoHide => {
+            s.auto_hide_hud = !s.auto_hide_hud
+            s.hud_hide_at_ms = if s.auto_hide_hud && s.reader_hud_visible { mono_now_ms() + HUD_AUTOHIDE_MS } else { 0u64 }
+            let _ = ldb.set_setting("reader.auto_hide_hud", if s.auto_hide_hud { "1" } else { "0" }) catch {
+                _ => set_toast(mut s, .Error, "Could not save auto-hide setting")
+            }
+        }
+        .SettingsToggleAutoScan => {
+            s.auto_scan = !s.auto_scan
+            let _ = ldb.set_setting("library.auto_scan", if s.auto_scan { "1" } else { "0" }) catch { _ => () }
+        }
+        .SettingsToggleGroupFolders => {
+            s.group_folders = !s.group_folders
+            let _ = ldb.set_setting("library.group_folders", if s.group_folders { "1" } else { "0" }) catch { _ => () }
+        }
+        .SettingsToggleComicInfo => {
+            s.import_comic_info = !s.import_comic_info
+            let _ = ldb.set_setting("library.import_comic_info", if s.import_comic_info { "1" } else { "0" }) catch { _ => () }
+        }
+        .SettingsClearThumbs => {
+            let removed = prune_orphans(s.paths.thumb_dir, []) catch { _ => 0u64 }
+            s.tex_cache.clear_all(mut sh)
+            s.thumb_retries.clear()
+            s.thumb_inflight.clear()
+            s.thumbs_all_loaded = false
+            s.thumb_cache_label = format_thumb_cache_label(s.paths.thumb_dir)
+            if removed == 0u64 { set_toast(mut s, .Info, "Thumbnail cache is already clean") } else { set_toast(mut s, .Success, "Cleared $removed cached thumbnails") }
+        }
+        .SettingsToggleGuide => { let _ = s.guide_accordion.toggle(0u64) },
+        .SettingsRequestRemoveFolder { id } => {
+            s.settings_confirm_kind = .RemoveFolder { id }
+            s.settings_confirm_label = s.settings_confirm_kind.body()
+            s.settings_confirm_open = true
+        }
+        .SettingsRequestResetAll => {
+            s.settings_confirm_kind = .ResetAllProgress
+            s.settings_confirm_label = s.settings_confirm_kind.body()
+            s.settings_confirm_open = true
+        }
+        .SettingsRequestResetPrefs => {
+            s.settings_confirm_kind = .ResetPrefs
+            s.settings_confirm_label = s.settings_confirm_kind.body()
+            s.settings_confirm_open = true
+        }
+        .SettingsCancelConfirm => s.settings_confirm_open = false,
+        .SettingsConfirm => {
+            let kind = s.settings_confirm_kind
+            s.settings_confirm_open = false
+            match kind {
+                .RemoveFolder { id } => {
+                    let _ = ldb.remove_folder(id) catch {
+                        _ => set_toast(mut s, .Error, "Could not remove folder")
+                    }
+                }
+                .ResetAllProgress => {
+                    let _ = ldb.reset_all_progress() catch {
+                        _ => set_toast(mut s, .Error, "Could not reset reading progress")
+                    }
+                }
+                .ResetPrefs => {
+                    s.theme_key = "blood"
+                    s.palette = ThemePalette.blood()
+                    let _ = sh.set_theme(s.palette.ui_theme())
+                    s.adaptive_backdrop_enabled = true
+                    s.default_read_mode = .Single
+                    s.default_rtl = true
+                    s.cover_offset = true
+                    s.image_scaling = .FitScreen
+                    s.reader_vp.fit = .FitScreen
+                    s.prefetch_ahead = 3u64
+                    s.auto_hide_hud = true
+                    s.auto_scan = true
+                    s.group_folders = true
+                    s.import_comic_info = true
+                    let _ = ldb.set_setting("theme.key", "blood") catch { _ => () }
+                    let _ = ldb.set_setting("theme.adaptive_backdrop", "1") catch { _ => () }
+                    let _ = ldb.set_setting("reader.default_mode", "single") catch { _ => () }
+                    let _ = ldb.set_setting("reader.direction", "rtl") catch { _ => () }
+                    let _ = ldb.set_setting("reader.cover_offset", "1") catch { _ => () }
+                    let _ = ldb.set_setting("reader.image_scaling", "screen") catch { _ => () }
+                    let _ = ldb.set_setting("reader.prefetch_ahead", "3") catch { _ => () }
+                    let _ = ldb.set_setting("reader.auto_hide_hud", "1") catch { _ => () }
+                    let _ = ldb.set_setting("library.auto_scan", "1") catch { _ => () }
+                    let _ = ldb.set_setting("library.group_folders", "1") catch { _ => () }
+                    let _ = ldb.set_setting("library.import_comic_info", "1") catch { _ => () }
+                    set_toast(mut s, .Success, "Preferences reset to defaults")
+                }
+                .None => (),
+            }
+            let _ = refresh_library_from_db(mut s, mut ldb) catch { _ => () }
+        }
+        .ToggleHelp => s.help_open = !s.help_open,
+        .DismissToast => clear_toast(mut s),
+        .DismissScanWarnings => s.scan_warnings.clear(),
+        .DismissThemeWarnings => s.theme_warnings.clear(),
+    }
+}
+
+/// Returns the human-readable active filter label, resolving Collection/Folder names.
+pub fn active_filter_display_label(s: AppState) -> str {
+    match s.filter {
+        .Collection { id } => {
+            for col in s.collections {
+                if col.id == id { return col.name.clone() }
+            }
+            "Collection"
+        }
+        .Folder { id } => {
+            for fld in s.browse_folders {
+                if fld.id == id { return fld.name.clone() }
+            }
+            "Folder"
+        }
+        _ => filter_label(s.filter),
+    }
+}
+
+/// Shared page-navigation helper so every button click, scrubber drag, and keyboard turn
+/// advances generation, schedules visible textures, and persists progress consistently.
+pub fn go_to_reader_page(
+    mut s: AppState,
+    mut ldb: LibraryDb,
+    mut sh: ui.Window,
+    next_idx: u64,
+) needs { std.sys.Fs, ui.WindowHost } {
+    s.reader_page_idx = next_idx
+    let gen = s.tex_cache.advance_generation()
+    s.reader_prefetch.gen = gen
+    s.reader_prefetch.active_page = next_idx
+    s.page_inflight.clear()
+    ensure_reader_visible_textures(mut s, mut sh)
+    persist_reader_progress(mut s, mut ldb)
+}
+
+/// Executes a semantic `InputAction` resolved by `resolve_key` (canonical keymap).
+pub fn apply_input_action(
+    mut s: AppState,
+    mut ldb: LibraryDb,
+    mut sh: ui.Window,
+    scope: InputScope,
+    action: InputAction,
+) needs { std.sys.Clock, std.sys.Fs, ui.WindowHost } {
+    match action {
+        .None => (),
+        .ToggleRail => s.rail_collapsed = !s.rail_collapsed,
+        .FocusSearch | .OpenSwitcher => {
+            if !s.custom_themes_loaded {
+                reload_custom_themes(mut s)
+            }
+            s.switcher_open = true
+            s.switcher_query = ""
+            s.switcher_index = 0u64
+            s.switcher_results_dirty = true
+        }
+        .ToggleHelp => s.help_open = !s.help_open,
+        .Rescan => {
+            s.scan_warnings.clear()
+            let opts = ScanOptions { group_folders: s.group_folders, import_comic_info: s.import_comic_info }
+            for fr in s.folder_paths {
+                let report = scan_folder_with_options(mut ldb, fr.id, fr.path, 0i64, opts) catch {
+                    _ => {
+                        s.scan_warnings.push("Could not scan a library folder")
+                        set_toast(mut s, .Error, "Could not scan a library folder")
+                        continue
+                    }
+                }
+                for w in report.warnings {
+                    s.scan_warnings.push(format_archive_warning(w.path, w.message))
+                }
+            }
+            s.thumb_retries.clear()
+            s.thumbs_all_loaded = false
+            let _ = refresh_library_from_db(mut s, mut ldb) catch { _ => () }
+        }
+        .Back => {
+            match scope {
+                .Modal => {
+                    s.switcher_open = false
+                    s.help_open = false
+                    s.settings_confirm_open = false
+                    s.detail_props.confirm_dialog_open = false
+                }
+                .Reader => {
+                    persist_reader_progress(mut s, mut ldb)
+                    s.tex_cache.clear_pages(mut sh)
+                    s.pending_page_uploads.clear()
+                    s.page_inflight.clear()
+                    s.route = .Detail { series_id: s.reader_series_id }
+                    if s.library_dirty {
+                        let _ = refresh_library_from_db(mut s, mut ldb) catch { _ => () }
+                    }
+                }
+                .Detail => {
+                    if s.detail_props.menu_open {
+                        s.detail_props.menu_open = false
+                        return
+                    }
+                    s.route = .Library
+                    s.detail_props.confirm_dialog_open = false
+                    if s.library_dirty {
+                        let _ = refresh_library_from_db(mut s, mut ldb) catch { _ => () }
+                    }
+                }
+                .Settings => {
+                    if !(s.open_menu is .None) {
+                        s.open_menu = .None
+                        return
+                    }
+                    s.route = .Library
+                    if s.library_dirty {
+                        let _ = refresh_library_from_db(mut s, mut ldb) catch { _ => () }
+                    }
+                }
+                .Library | .Continue | .Collections => {
+                    if !(s.library_open_menu is .None) {
+                        s.library_open_menu = .None
+                        return
+                    }
+                    s.route = .Library
+                    s.detail_props.menu_open = false
+                    s.detail_props.confirm_dialog_open = false
+                    if s.library_dirty {
+                        let _ = refresh_library_from_db(mut s, mut ldb) catch { _ => () }
+                    }
+                }
+            }
+        }
+        .MoveLeft => {
+            if scope is .Library && !s.library_items.is_empty() {
+                s.show_library_selection = true
+                if s.selected_library_idx > 0u64 {
+                    s.selected_library_idx -= 1u64
+                }
+            }
+        }
+        .MoveRight => {
+            if scope is .Library && !s.library_items.is_empty() {
+                s.show_library_selection = true
+                if s.selected_library_idx + 1u64 < s.library_items.len() {
+                    s.selected_library_idx += 1u64
+                }
+            }
+        }
+        .MoveUp => {
+            if scope is .Library && !s.library_items.is_empty() {
+                s.show_library_selection = true
+                let tier = viewport_tier(s.viewport_w)
+                let cols = grid_columns(shell_content_width(s.viewport_w, s.rail_collapsed), tier)
+                if s.selected_library_idx >= cols {
+                    s.selected_library_idx -= cols
+                } else {
+                    s.selected_library_idx = 0u64
+                }
+            } else if scope is .Detail && s.selected_detail_idx > 0u64 {
+                s.show_detail_selection = true
+                s.selected_detail_idx -= 1u64
+            } else if scope is .Detail && !s.detail_chapters.is_empty() {
+                s.show_detail_selection = true
+            } else if scope is .Modal && s.switcher_open && s.switcher_index > 0u64 {
+                s.switcher_index -= 1u64
+            }
+        }
+        .MoveDown => {
+            if scope is .Library && !s.library_items.is_empty() {
+                s.show_library_selection = true
+                let tier = viewport_tier(s.viewport_w)
+                let cols = grid_columns(shell_content_width(s.viewport_w, s.rail_collapsed), tier)
+                let max_ix = s.library_items.len() - 1u64
+                s.selected_library_idx = std.num.min<u64>(s.selected_library_idx + cols, max_ix)
+            } else if scope is .Detail && !s.detail_chapters.is_empty() {
+                s.show_detail_selection = true
+                let max_ix = s.detail_chapters.len() - 1u64
+                s.selected_detail_idx = std.num.min<u64>(s.selected_detail_idx + 1u64, max_ix)
+            } else if scope is .Modal && s.switcher_open {
+                s.switcher_index += 1u64
+            }
+        }
+        .JumpTop => {
+            match scope {
+                .Library => {
+                    s.show_library_selection = true
+                    s.selected_library_idx = 0u64
+                }
+                .Detail => {
+                    s.show_detail_selection = true
+                    s.selected_detail_idx = 0u64
+                }
+                .Reader => {
+                    go_to_reader_page(mut s, mut ldb, mut sh, 0u64)
+                }
+                .Modal | .Continue | .Collections | .Settings => (),
+            }
+        }
+        .JumpBottom => {
+            match scope {
+                .Library => {
+                    if !s.library_items.is_empty() {
+                        s.show_library_selection = true
+                        s.selected_library_idx = s.library_items.len() - 1u64
+                    }
+                }
+                .Detail => {
+                    if !s.detail_chapters.is_empty() {
+                        s.show_detail_selection = true
+                        s.selected_detail_idx = s.detail_chapters.len() - 1u64
+                    }
+                }
+                .Reader => {
+                    if s.reader_page_count > 0u64 {
+                        let last = s.reader_page_count - 1u64
+                        go_to_reader_page(mut s, mut ldb, mut sh, last)
+                    }
+                }
+                .Modal | .Continue | .Collections | .Settings => (),
+            }
+        }
+        .OpenSelected => {
+            if scope is .Library && s.selected_library_idx < s.library_items.len() {
+                let sid = s.library_items[s.selected_library_idx].id
+                let _ = open_series_detail(mut s, mut ldb, sid) catch { _ => () }
+            } else if scope is .Detail && s.selected_detail_idx < s.detail_chapters.len() {
+                let cid = s.detail_chapters[s.selected_detail_idx].id
+                open_chapter_reader(mut s, mut sh, cid)
+                ensure_reader_visible_textures(mut s, mut sh)
+            } else if scope is .Modal && s.switcher_open && !s.switcher_results.is_empty() {
+                let idx = if s.switcher_index < s.switcher_results.len() { s.switcher_index } else { s.switcher_results.len() - 1u64 }
+                let item_ix = s.switcher_results[idx].item_index
+                if item_ix < s.switcher_all.len() {
+                    let id = s.switcher_all[item_ix].id
+                    handle_app_msg(mut s, mut ldb, mut sh, .SwitcherSelect { id })
+                }
+            }
+        }
+        .PrevPage => {
+            let np = prev_page(s.reader_slots, s.reader_page_idx, s.reader_mode)
+            if np != s.reader_page_idx {
+                go_to_reader_page(mut s, mut ldb, mut sh, np)
+            }
+        }
+        .NextPage => {
+            let np = next_page(s.reader_slots, s.reader_page_idx, s.reader_mode)
+            if np != s.reader_page_idx {
+                go_to_reader_page(mut s, mut ldb, mut sh, np)
+            }
+        }
+        .ToggleFullscreen => {
+            let h = sh.host_handle()
+            if h != 0u64 {
+                let _ = ui.WindowHost.toggle_fullscreen(h)
+            }
+        }
+        .ToggleDirection => s.reader_rtl = !s.reader_rtl,
+        .ToggleSpread => {
+            s.reader_mode = if s.reader_mode is .Spread { .Single } else { .Spread }
+            s.reader_last_paged_mode = s.reader_mode
+            s.reader_mode_rev += 1u64
+            s.reader_prefetch.mode = s.reader_mode
+            ensure_reader_visible_textures(mut s, mut sh)
+        }
+        .ToggleWebtoon => {
+            if s.reader_mode is .Webtoon {
+                s.reader_mode = if s.reader_last_paged_mode is .Webtoon { .Single } else { s.reader_last_paged_mode }
+            } else {
+                s.reader_last_paged_mode = s.reader_mode
+                s.reader_mode = .Webtoon
+            }
+            s.reader_mode_rev += 1u64
+            s.reader_vp.scroll_y = 0.0
+            s.reader_prefetch.mode = s.reader_mode
+            ensure_reader_visible_textures(mut s, mut sh)
+        }
+        .ToggleCoverOffset => {
+            s.cover_offset = !s.cover_offset
+            s.reader_slots = build_spread_layout(s.reader_page_sizes, s.cover_offset)
+            s.reader_mode_rev += 1u64
+            let _ = ldb.set_setting("reader.cover_offset", if s.cover_offset { "1" } else { "0" }) catch { _ => () }
+            set_toast(mut s, .Info, if s.cover_offset { "Cover offset on" } else { "Cover offset off" })
+        }
+        .ToggleHud => s.reader_hud_visible = !s.reader_hud_visible,
+        .ZoomIn => zoom_by(mut s.reader_vp, 1.25, s.viewport_w, s.viewport_h, s.viewport_w, s.viewport_h),
+        .ZoomOut => zoom_by(mut s.reader_vp, 0.8, s.viewport_w, s.viewport_h, s.viewport_w, s.viewport_h),
+        .ZoomReset => s.reader_vp = ReaderViewport.default(),
+    }
+}
+
+/// Async event-loop dispatcher routing disk/archive/scan/decode operations onto `WorkerPool`.
+pub fn handle_app_msg_async(
+    mut s: AppState,
+    mut ldb: LibraryDb,
+    mut sh: ui.Window,
+    pool: WorkerPool,
+    move msg: AppMsg,
+) needs { std.sys.Clock, std.sys.Fs, ui.WindowHost, ui.desktop.Host } {
+    match move msg {
+        .SearchQuery { query } => {
+            if query == s.search_query && s.route is .Library {
+                return
+            }
+            s.search_query = query
+            if s.route is .Continue || s.route is .Collections {
+                s.nav = .Library
+                s.route = .Library
+            }
+            let _ = refresh_grid_window(mut s, mut ldb) catch { _ => () }
+        }
+        .FilterBy { filter } => {
+            s.filter = filter
+            s.search_query = ""
+            s.nav = .Library
+            s.route = .Library
+            let _ = refresh_grid_window(mut s, mut ldb) catch { _ => () }
+        }
+        .CycleFilter => {
+            s.filter = next_filter(s.filter)
+            let _ = refresh_grid_window(mut s, mut ldb) catch { _ => () }
+        }
+        .CycleSort => {
+            s.sort = next_sort(s.sort)
+            let _ = refresh_grid_window(mut s, mut ldb) catch { _ => () }
+        }
+        .LibrarySelectFilter { filter } => {
+            s.library_open_menu = .None
+            s.filter = filter
+            let _ = refresh_grid_window(mut s, mut ldb) catch { _ => () }
+        }
+        .LibrarySelectSort { sort } => {
+            s.library_open_menu = .None
+            s.sort = sort
+            let _ = refresh_grid_window(mut s, mut ldb) catch { _ => () }
+        }
+        .LibraryClearFilters => {
+            s.library_open_menu = .None
+            s.filter = .All
+            s.search_query = ""
+            let _ = refresh_grid_window(mut s, mut ldb) catch { _ => () }
+        }
+        .SettingsOpenThemesFolder => {
+            let _ = std.sys.Fs.make_dir_all(s.paths.themes_dir) catch { _ => () }
+            let opened = try {
+                ui.desktop.reveal_file(s.paths.themes_dir)?
+                true
+            } catch {
+                _ => false
+            }
+            if !opened {
+                set_toast(mut s, .Warning, "Could not open themes folder — copy the sample above")
+            }
+        }
+        .Nav { dest } => {
+            flush_reader_progress_if_dirty(mut s, mut ldb)
+            handle_app_msg(mut s, mut ldb, mut sh, .Nav { dest })
+            if dest is .Settings {
+                if !s.custom_themes_loaded {
+                    reload_custom_themes(mut s)
+                }
+                dispatch_thumb_cache_size_job(mut s, pool)
+            }
+        }
+        .SettingsSelectTab { tab } => {
+            handle_app_msg(mut s, mut ldb, mut sh, .SettingsSelectTab { tab })
+            if tab is .Appearance && !s.custom_themes_loaded {
+                reload_custom_themes(mut s)
+            } else if tab is .Library {
+                dispatch_thumb_cache_size_job(mut s, pool)
+            }
+        }
+        .SettingsClearThumbs => {
+            if s.is_clearing_thumbs { return }
+            s.tex_cache.clear_all(mut sh)
+            s.thumb_retries.clear()
+            s.thumb_inflight.clear()
+            s.thumbs_all_loaded = false
+            s.thumb_cache_dirty = false
+            if pool.submit_io(.ClearThumbs { thumb_dir: s.paths.thumb_dir.clone() }) {
+                s.is_clearing_thumbs = true
+                set_toast(mut s, .Info, "Clearing thumbnail cache…")
+            } else {
+                s.is_clearing_thumbs = false
+                set_toast(mut s, .Error, "Could not clear thumbnail cache")
+            }
+        }
+        .Rescan => {
+            if s.is_scanning { return }
+            s.scan_warnings.clear()
+            dispatch_scan_job(mut s, pool)
+            if s.is_scanning {
+                set_toast(mut s, .Info, "Scanning library…")
+            }
+        }
+        .ReaderExit => {
+            flush_reader_progress_if_dirty(mut s, mut ldb)
+            handle_app_msg(mut s, mut ldb, mut sh, .ReaderExit)
+        }
+        .OpenFolderPicker => {
+            // Native OS dialog first: macOS Finder (NSOpenPanel) & Windows Explorer (IFileOpenDialog).
+            let opts = ui.desktop.OpenFileOptions {
+                title: .Some("Add Manga Folder"),
+                prompt: .Some("Add Folder"),
+                can_choose_files: false,
+                can_choose_directories: true,
+                allows_multiple: false,
+            }
+            match (try ui.desktop.open_files(opts)) {
+                .Ok(.Some(paths)) => {
+                    if !paths.is_empty() {
+                        add_chosen_folder_async(mut s, mut ldb, pool, paths[0u64])
+                    }
+                }
+                .Ok(.None) => (),
+                .Err(.Unsupported) => {
+                    // UT-1 (UPSTREAM_TODOS.md): Linux XDG portal fallback until pkg/ui/desktop lands it.
+                    if std.os.target_os() == 0u8 {
+                        dispatch_pick_folder_job(mut s, pool)
+                    } else {
+                        set_toast(mut s, .Warning, "Folder picking isn't supported on this platform yet")
+                    }
+                }
+                .Err(_) => {
+                    set_toast(mut s, .Error, "Could not open the system folder picker")
+                }
+            }
+        }
+        .ReaderPrev => {
+            let np = prev_page(s.reader_slots, s.reader_page_idx, s.reader_mode)
+            if np != s.reader_page_idx {
+                s.reader_page_idx = np
+                let gen = s.tex_cache.advance_generation()
+                s.reader_prefetch.gen = gen
+                s.reader_prefetch.active_page = np
+                s.page_inflight.clear()
+                dispatch_reader_page_jobs(mut s, pool)
+                s.progress_dirty = true
+                s.progress_flush_at_ms = mono_now_ms() + PROGRESS_FLUSH_MS
+            }
+        }
+        .ReaderNext => {
+            let np = next_page(s.reader_slots, s.reader_page_idx, s.reader_mode)
+            if np != s.reader_page_idx {
+                s.reader_page_idx = np
+                let gen = s.tex_cache.advance_generation()
+                s.reader_prefetch.gen = gen
+                s.reader_prefetch.active_page = np
+                s.page_inflight.clear()
+                dispatch_reader_page_jobs(mut s, pool)
+                s.progress_dirty = true
+                s.progress_flush_at_ms = mono_now_ms() + PROGRESS_FLUSH_MS
+            }
+        }
+        .ReaderSeek { page_idx } => {
+            if s.reader_page_count > 0u64 {
+                let clamped = if page_idx >= s.reader_page_count { s.reader_page_count - 1u64 } else { page_idx }
+                if clamped != s.reader_page_idx {
+                    s.reader_page_idx = clamped
+                    let gen = s.tex_cache.advance_generation()
+                    s.reader_prefetch.gen = gen
+                    s.reader_prefetch.active_page = clamped
+                    s.page_inflight.clear()
+                    dispatch_reader_page_jobs(mut s, pool)
+                    s.progress_dirty = true
+                    s.progress_flush_at_ms = mono_now_ms() + PROGRESS_FLUSH_MS
+                }
+            }
+        }
+        .ResumeSeries { id } => {
+            let _ = open_series_detail(mut s, mut ldb, id) catch {
+                _ => { set_toast(mut s, .Error, "Could not open series"); return }
+            }
+            if pick_resume_chapter_id(s.detail_chapters) is .Some(target_id) {
+                open_chapter_reader_async(mut s, mut sh, pool, target_id)
+            }
+        }
+        .DetailContinue => {
+            if pick_resume_chapter_id(s.detail_chapters) is .Some(target_id) {
+                open_chapter_reader_async(mut s, mut sh, pool, target_id)
+            }
+        }
+        .OpenChapter { chapter_id } => {
+            open_chapter_reader_async(mut s, mut sh, pool, chapter_id)
+        }
+        .KeyInput { key, ctrl, shift } => {
+            let (scope, action, handled) = resolve_key_input(mut s, key, ctrl, shift)
+            if handled {
+                return
+            }
+            if action is .Rescan {
+                if s.is_scanning { return }
+                s.scan_warnings.clear()
+                dispatch_scan_job(mut s, pool)
+                if s.is_scanning {
+                    set_toast(mut s, .Info, "Scanning library…")
+                }
+                return
+            }
+            let was_reader = s.route is .Reader { .. }
+            apply_input_action(mut s, mut ldb, mut sh, scope, action)
+            if was_reader && !(s.route is .Reader { .. }) {
+                let _ = pool.submit_page(.CloseChapter)
+            }
+            if s.route is .Reader { .. } {
+                dispatch_reader_page_jobs(mut s, pool)
+            }
+        }
+        other => {
+            let was_reader = s.route is .Reader { .. }
+            handle_app_msg(mut s, mut ldb, mut sh, move other)
+            if was_reader && !(s.route is .Reader { .. }) {
+                let _ = pool.submit_page(.CloseChapter)
+            }
+            if s.route is .Reader { .. } {
+                dispatch_reader_page_jobs(mut s, pool)
+            }
+        }
+    }
+}
+
+/// Launches the native GPU window, opens local SQLite index (fast warm launch with `PRAGMA user_version`),
+/// spawns the 3-lane (4-thread) background worker pool with cooperative cancellation,
+/// starts async startup auto-scan when enabled, and runs shiro's adaptive non-blocking event loop.
+pub fn run_shiro() -> u8 needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.tasks.Tasks, ui.WindowHost, ui.desktop.Host } {
+    let paths = resolve_app_paths()
+    let _ = std.sys.Fs.make_dir_all(paths.data_dir) catch { _ => () }
+    let _ = std.sys.Fs.make_dir_all(paths.thumb_dir) catch { _ => () }
+
+    let ldb = LibraryDb.open(paths.db_path) catch { _ => return 3u8 }
+    let state = AppState.new(move paths)
+    let _ = load_settings_from_db(mut state, mut ldb) catch { _ => () }
+    // Only parse custom TOML themes synchronously before window open if a custom theme is active.
+    let active_is_builtin = state.theme_key == "blood" || state.theme_key == "gruvbox" || state.theme_key == "tokyo-night" || state.theme_key == "pink-bliss"
+    if !active_is_builtin {
+        reload_custom_themes(mut state)
+    }
+    if contrast_ratio(state.palette.ink_primary, state.palette.glass_fallback) < 4.5 {
+        state.theme_key = "blood"
+        state.palette = ThemePalette.blood()
+        set_toast(mut state, .Warning, "Saved theme had low contrast — switched back to Blood")
+    }
+
+    // Open the native GPU window immediately so frame 1 paints fast!
+    let sh = ui.Window.open(state.viewport_w, state.viewport_h, "shiro", state.palette.ui_theme(), ui.SurfaceMode.Standard {})
+    if !sh.is_open() {
+        ldb.close()
+        return 2u8
+    }
+
+    // Load only the initial Library window before entering the event loop; custom themes load lazily on Settings/Switcher.
+    let _ = refresh_library_from_db(mut state, mut ldb) catch { _ => () }
+
+    let (pool, rx) = WorkerPool.channels()
+    let WorkerReceivers {
+        page_ch, page_res_tx,
+        thumb_ch_a, thumb_res_tx_a,
+        thumb_ch_b, thumb_res_tx_b,
+        io_ch, io_res_tx,
+        archive_slot,
+        cancel,
+    } = move rx
+    scope {
+        let w_page = fork { page_worker_loop(page_ch, page_res_tx, archive_slot.share(), cancel.share()) }
+        let w_thumb_a = fork { thumb_worker_loop(thumb_ch_a, thumb_res_tx_a, archive_slot.share(), cancel.share()) }
+        let w_thumb_b = fork { thumb_worker_loop(thumb_ch_b, thumb_res_tx_b, archive_slot.share(), cancel.share()) }
+        let w_io = fork { io_worker_loop(io_ch, io_res_tx, archive_slot.share(), cancel.share()) }
+        // Async startup auto-scan on the isolated I/O lane (never blocks covers or pages).
+        if state.auto_scan && !state.folder_paths.is_empty() {
+            dispatch_scan_job(mut state, pool)
+        }
+
+        let scene = ui.Scene.new<AppMsg>(state.viewport_w, state.viewport_h)
+        // Animations are locked to Full at all times (Motion setting removed from UI).
+        scene.prefer(.Full)
+        let (drv, pump) = ui.engine.RunDriver.begin(mut sh, mut scene, ACTIVE_POLL_MS)
+        let done = false
+        defer { if !done { drv.abort(mut scene) } }
+        loop {
+            match move pump {
+                .Done => break
+                .Draw => {
+                    state.viewport_w = scene.draft.width()
+                    state.viewport_h = scene.draft.height()
+                    let now_ms = mono_now_ms()
+                    if state.route is .Reader { .. } {
+                        if state.reader_mode is .Webtoon {
+                            let wt_id = webtoon_scroll_node_id(mut scene.draft)
+                            state.reader_vp.scroll_y = scene.scroll_of(wt_id)
+                        }
+                        if state.auto_hide_hud && state.reader_hud_visible && state.hud_hide_at_ms > 0u64 && now_ms >= state.hud_hide_at_ms {
+                            state.reader_hud_visible = false
+                            state.hud_hide_at_ms = 0u64
+                        }
+                    } else if state.route is .Library {
+                        let lib_scroll_id = library_scroll_node_id(mut scene.draft)
+                        state.library_scroll_y = scene.scroll_of(lib_scroll_id)
+                        if !(state.library_open_menu is .None) {
+                            let root_id = library_root_id(mut scene.draft)
+                            let trig_id = library_menu_trigger_id(mut scene.draft, state.library_open_menu)
+                            match (scene.rect_of(root_id), scene.rect_of(trig_id)) {
+                                (.Some(rr), .Some(tr)) => {
+                                    state.library_menu_anchor_top = ui.nonneg_f32(tr.y + tr.h + 4.0 - rr.y)
+                                    state.library_menu_anchor_left = ui.nonneg_f32(tr.x - rr.x)
+                                    state.library_menu_anchor_w = tr.w
+                                }
+                                _ => {
+                                    state.library_menu_anchor_top = -1.0
+                                    state.library_menu_anchor_left = -1.0
+                                    state.library_menu_anchor_w = 0.0
+                                }
+                            }
+                        }
+                        maybe_load_more_series(mut state, mut ldb)
+                    } else if state.route is .Detail { .. } {
+                        let root_id = detail_root_id(mut scene.draft)
+                        let more_id = detail_more_button_id(mut scene.draft, state.viewport_w < BP_COMPACT_STACK)
+                        match (scene.rect_of(root_id), scene.rect_of(more_id)) {
+                            (.Some(rr), .Some(mr)) => {
+                                state.detail_props.menu_anchor_top = ui.nonneg_f32(mr.y + mr.h + 6.0 - rr.y)
+                                state.detail_props.menu_anchor_left = ui.nonneg_f32(mr.x - rr.x)
+                            }
+                            _ => {
+                                state.detail_props.menu_anchor_top = -1.0
+                                state.detail_props.menu_anchor_left = -1.0
+                            }
+                        }
+                    } else if state.route is .Settings {
+                        if !(state.open_menu is .None) {
+                            let root_id = settings_root_id(mut scene.draft)
+                            let trig_id = settings_menu_trigger_id(mut scene.draft, state.open_menu)
+                            match (scene.rect_of(root_id), scene.rect_of(trig_id)) {
+                                (.Some(rr), .Some(tr)) => {
+                                    state.settings_menu_anchor_top = ui.nonneg_f32(tr.y + tr.h + 4.0 - rr.y)
+                                    state.settings_menu_anchor_left = ui.nonneg_f32(tr.x - rr.x)
+                                    state.settings_menu_anchor_w = tr.w
+                                }
+                                _ => {
+                                    state.settings_menu_anchor_top = -1.0
+                                    state.settings_menu_anchor_left = -1.0
+                                    state.settings_menu_anchor_w = 0.0
+                                }
+                            }
+                        }
+                    }
+                    // Debounced progress write via monotonic deadline (no 60fps tick storm while reading).
+                    if state.progress_dirty && state.progress_flush_at_ms > 0u64 && now_ms >= state.progress_flush_at_ms {
+                        persist_reader_progress(mut state, mut ldb)
+                    }
+                    let _ = tick_toasts(mut state, now_ms)
+                    state.detail_props.viewport_w = state.viewport_w
+                    state.detail_props.viewport_h = state.viewport_h
+                    state.detail_props.rail_collapsed = state.rail_collapsed
+                    drain_worker_results(mut state, mut ldb, mut sh, pool)
+                    if state.thumb_inflight.is_empty() && !state.pending_accents.is_empty() {
+                        flush_pending_accents(mut state, mut ldb)
+                    }
+                    if state.route is .Reader { .. } {
+                        dispatch_reader_page_jobs(mut state, pool)
+                    } else if state.route is .Library || state.route is .Continue || state.route is .Detail { .. } {
+                        dispatch_cover_jobs(mut state, pool)
+                    }
+                    draw_app(mut state, mut scene.draft)
+                    // Adaptive poll wait: 16ms when workers are active, else sleep until nearest monotonic deadline (max 200ms).
+                    let busy = state.is_scanning
+                        || state.is_clearing_thumbs
+                        || !state.thumb_inflight.is_empty()
+                        || !state.page_inflight.is_empty()
+                        || !state.pending_thumb_uploads.is_empty()
+                        || !state.pending_page_uploads.is_empty()
+                        || state.picker_busy
+                        || state.chapter_opening
+                        || !state.pending_accents.is_empty()
+                    let hud_dl = if state.route is .Reader { .. } && state.auto_hide_hud && state.reader_hud_visible {
+                        state.hud_hide_at_ms
+                    } else {
+                        0u64
+                    }
+                    let prog_dl = if state.progress_dirty { state.progress_flush_at_ms } else { 0u64 }
+                    let toast_dl = toast_deadline_ms(state, now_ms)
+                    let base_wait = next_loop_wait_ms(now_ms, busy, hud_dl, prog_dl, ACTIVE_POLL_MS, IDLE_POLL_MS)
+                    let next_wait = if toast_dl > 0u64 {
+                        let rem = deadline_remaining_ms(now_ms, toast_dl)
+                        if rem < base_wait { rem } else { base_wait }
+                    } else {
+                        base_wait
+                    }
+                    let (next_d, next_p) = ui.engine.RunDriver.after_draw(move drv, mut sh, mut scene, next_wait)
+                    drv = move next_d
+                    pump = move next_p
+                }
+                .On { msg } => {
+                    let sink = ui.dispatch_prepare(mut scene)
+                    handle_app_msg_async(mut state, mut ldb, mut sh, pool, move msg)
+                    ui.dispatch_commit(mut scene, move sink)
+                    pump = .Draw
+                }
+            }
+        }
+        done = true
+        // Instant cooperative shutdown: signal cancel & close all channel sinks FIRST so workers exit immediately.
+        pool.signal_shutdown()
+        flush_reader_progress_if_dirty(mut state, mut ldb)
+        flush_pending_accents(mut state, mut ldb)
+        w_page.join_ok()
+        w_thumb_a.join_ok()
+        w_thumb_b.join_ok()
+        w_io.join_ok()
+        pool.close()
+        page_ch.release()
+        page_res_tx.release()
+        thumb_ch_a.release()
+        thumb_res_tx_a.release()
+        thumb_ch_b.release()
+        thumb_res_tx_b.release()
+        io_ch.release()
+        io_res_tx.release()
+        std.sync.Shared.release_mutex(move archive_slot)
+        std.sync.Shared.release_atomic(move cancel)
+        state.tex_cache.clear_all(mut sh)
+        scene.close()
+    }
+    sh.close()
+    ldb.close()
+    0u8
+}

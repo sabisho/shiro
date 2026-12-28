@@ -1,0 +1,100 @@
+namespace shiro
+
+// Dedicated Continue Reading view (responsive multi-column strip, calm empty state,
+// borderless continue_card rows with shared-element cover morph).
+
+/// Dedicated view listing all in-progress series for instant resume.
+pub fn continue_view<Msg>(
+    mut v: ui.View<Msg>,
+    p: ThemePalette,
+    items: [ContinueCardItem],
+    viewport_w: f32,
+    rail_collapsed: bool,
+    on_resume_series: |i64| -> Msg,
+    move on_browse_library: Msg,
+) {
+    let tier = viewport_tier(viewport_w)
+    let is_phone = tier is .Phone
+    let avail_w = shell_content_width(viewport_w, rail_collapsed)
+    let cols: u64 = match tier {
+        .Desktop => 3u64,
+        .Tablet => 2u64,
+        .Phone => 1u64,
+    }
+    let gap: f32 = if is_phone { 10.0 } else { GRID_GAP }
+    let card_w = card_width_for_grid(avail_w, cols, gap)
+
+    let page_title_st = v.style(text_style(p, FONT_PAGE_TITLE, ui.FACE_BOLD, FONT_PAGE_TITLE * 1.15, p.ink_primary))
+    let count_st = v.style(tabular_text_style(p, FONT_META, ui.FACE_MEDIUM, FONT_META * 1.25, p.ink_muted))
+    let body_st = v.style(text_style(p, FONT_BODY, ui.FACE_REGULAR, FONT_BODY * 1.45, p.ink_secondary))
+    let scroll_st = v.style(scroll_stretch_style())
+
+    let g_scroll = v.open_scroll("continue-scroll", ui.Box {
+        w: .Fill,
+        h: .Fill,
+        style: scroll_st,
+        gap: 20.0,
+        align: .Start,
+    })
+
+    let g_hdr = v.open_row("continue-hdr", ui.Box { w: .Fill, h: .Hug, gap: 10.0, align: .Baseline })
+    v.label_styled("Continue Reading", page_title_st)
+    v.label_styled("${items.len()} in progress", count_st)
+    v.end(move g_hdr)
+
+    if items.is_empty() {
+        empty_state(
+            mut v,
+            p,
+            EmptyStateSpec {
+                key: "continue-empty",
+                title: "Nothing in progress right now",
+                body: "Open any series from your library to pick up where you left off.",
+                cta_key: "browse-lib-cta",
+                cta_label: "Browse Library",
+                min_h: 220.0,
+                gap: 12.0,
+                show_brand_mark: false,
+                is_phone,
+            },
+            move on_browse_library,
+        )
+    } else {
+        let n = items.len()
+        let rows = (n + cols - 1u64) / cols
+        let g_grid = v.open_col("continue-grid", ui.Box { w: .Fill, h: .Hug, gap })
+        loop (r: u64 = 0u64) {
+            if r >= rows { break }
+            let start = r * cols
+            let end = std.num.min<u64>(start + cols, n)
+            let g_row = if is_phone {
+                v.open_col("crow-$r", ui.Box { w: .Fill, h: .Hug, gap })
+            } else {
+                v.open_row("crow-$r", ui.Box { w: .Fill, h: .Hug, gap, align: .Start })
+            }
+            loop (i: u64 = start) {
+                if i >= end { break }
+                let ci = items[i]
+                continue_card_borrowed(
+                    mut v,
+                    "citem-${ci.id}",
+                    p,
+                    ci.id,
+                    ci.title,
+                    ci.meta_label,
+                    ci.progress,
+                    ci.cover_image,
+                    card_w,
+                    true,
+                    on_resume_series(ci.id),
+                )
+                continue(i + 1u64)
+            }
+            v.end(move g_row)
+            continue(r + 1u64)
+        }
+        v.end(move g_grid)
+    }
+
+    v.end(move g_scroll)
+}

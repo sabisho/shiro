@@ -16,14 +16,25 @@ pub fn surface_pill(p: ThemePalette) -> ui.Style {
     p.glass_pill()
 }
 
+/// Derived hover fill for already-selected items so hovering them stays visibly accented & distinct.
+@budget(max_heap_allocs: 0)
+pub fn selected_hover_bg(p: ThemePalette) -> ui.Color {
+    let sum = p.surface_active.a + p.surface_hover.a
+    let a = if sum > 0.36 { 0.36 } else { sum }
+    ui.Color.with_alpha(p.surface_active, a)
+}
+
 /// Active selection plate inside a rail, drawer, dock, or Settings pill bar.
 /// Intentionally NOT frosted glass so glass never nests inside glass.
 @budget(max_heap_allocs: 0)
 pub fn active_pill_style(p: ThemePalette) -> ui.Style {
     ui.Style {
         bg: .Some(p.surface_active),
-        hover_bg: .Some(p.surface_active),
+        hover_bg: .Some(selected_hover_bg(p)),
+        pressed_bg: .Some(selected_hover_bg(p)),
         border: .Some(p.active_rim),
+        hover_border: .Some(p.focus_ring),
+        pressed_border: .Some(p.focus_ring),
         border_w: 1.0,
         radius: RADIUS_PILL,
         corners: .Capsule,
@@ -67,6 +78,10 @@ pub fn primary_cta_style(p: ThemePalette) -> ui.Style {
         bg: .Some(p.accent_a),
         hover_bg: .Some(p.accent_b),
         pressed_bg: .Some(p.accent_a),
+        border: .Some(ui.Color.clear()),
+        hover_border: .Some(p.active_rim),
+        pressed_border: .Some(p.focus_ring),
+        border_w: 1.5,
         gradient: .Some(ui.Gradient {
             from: p.accent_a,
             to: p.accent_b,
@@ -90,12 +105,52 @@ pub fn primary_cta_style(p: ThemePalette) -> ui.Style {
     }
 }
 
-/// Borderless ghost button style at rest with quiet hover/pressed tint.
+/// Shared faded, glassy interaction finish matching the sidebar unhide (`expand-rail`) button.
+/// Uses `glass: .Pill` + `p.glass_rim_spec()` with `frost: 0.0` and `overlay: false` (unless the
+/// caller's `base` is already an overlay), so it adds ZERO blur layers on any platform.
+/// Preserves the caller's size, shape, `pad`, `font`, `color`, and rest `bg`.
+@budget(max_heap_allocs: 0)
+pub fn glassy_button_style(
+    base: ui.Style,
+    p: ThemePalette,
+    hover_tint: ui.Color,
+    pressed_tint: ui.Color,
+    hover_rim: ui.Color,
+    pressed_rim: ui.Color,
+) -> ui.Style {
+    let base_bg = base.bg ?? ui.Color.clear()
+    let hov_bg = if base_bg.a >= 0.90 {
+        ui.Color.over_srgb(base_bg, hover_tint, hover_tint.a)
+    } else {
+        hover_tint
+    }
+    let prs_bg = if base_bg.a >= 0.90 {
+        ui.Color.over_srgb(base_bg, pressed_tint, pressed_tint.a)
+    } else {
+        pressed_tint
+    }
+    let rest_border: Option<ui.Color> = match base.border {
+        .Some(c) => .Some(c),
+        .None => .Some(p.glass_rim),
+    }
+    ui.Style {
+        hover_bg: .Some(hov_bg),
+        pressed_bg: .Some(prs_bg),
+        border: rest_border,
+        hover_border: .Some(hover_rim),
+        pressed_border: .Some(pressed_rim),
+        border_w: 1.0,
+        glass: .Pill,
+        glass_rim: .Some(p.glass_rim_spec()),
+        ..base
+    }
+}
+
+/// Borderless ghost button style at rest with shared glassy accent hover/pressed/focus states.
 @budget(max_heap_allocs: 0)
 pub fn ghost_btn_style(p: ThemePalette) -> ui.Style {
-    ui.Style {
-        hover_bg: .Some(p.hairline),
-        pressed_bg: .Some(p.surface_active),
+    let base = ui.Style {
+        border: .Some(ui.Color.clear()),
         color: .Some(p.ink_secondary),
         hover_color: .Some(p.ink_primary),
         text_align: .Some(.Center),
@@ -109,18 +164,46 @@ pub fn ghost_btn_style(p: ThemePalette) -> ui.Style {
         },
         pad: ui.Insets.xy(12.0, 8.0),
     }
+    glassy_button_style(base, p, p.surface_hover, p.surface_active, p.active_rim, p.focus_ring)
 }
 
-/// Destructive / danger action button style (always paired with a confirmation dialog).
+/// Destructive / danger action button style using shared glassy interaction finish with red tokens
+/// (always paired with a confirmation dialog).
 @budget(max_heap_allocs: 0)
 pub fn danger_btn_style(p: ThemePalette) -> ui.Style {
-    ui.Style {
+    let base = ui.Style {
         bg: .Some(p.danger_bg),
-        hover_bg: .Some(ui.Color.scale_alpha(p.danger_ink, 0.22)),
-        pressed_bg: .Some(ui.Color.scale_alpha(p.danger_ink, 0.28)),
         border: .Some(p.danger_border),
-        border_w: 1.0,
         color: .Some(p.danger_ink),
+        text_align: .Some(.Center),
+        radius: RADIUS_PILL,
+        corners: .Capsule,
+        font: ui.Font {
+            size_pt: FONT_BODY,
+            face: ui.FACE_SEMIBOLD,
+            explicit_face: true,
+            ..ui.Font.body()
+        },
+        pad: ui.Insets.xy(16.0, 9.0),
+    }
+    glassy_button_style(
+        base,
+        p,
+        ui.Color.scale_alpha(p.danger_ink, 0.22),
+        ui.Color.scale_alpha(p.danger_ink, 0.28),
+        p.danger_ink,
+        p.danger_ink,
+    )
+}
+
+/// Non-interactive muted capsule style for busy/disabled buttons (zero hover/pressed state).
+@budget(max_heap_allocs: 0)
+pub fn disabled_btn_style(p: ThemePalette) -> ui.Style {
+    ui.Style {
+        bg: .Some(ui.Color.clear()),
+        border: .Some(p.hairline),
+        border_w: 1.0,
+        color: .Some(p.ink_muted),
         text_align: .Some(.Center),
         radius: RADIUS_PILL,
         corners: .Capsule,
@@ -310,26 +393,276 @@ pub fn brand_mark_style(p: ThemePalette) -> ui.Style {
     }
 }
 
-/// Applies a fade+slide view entrance using official `motion.GLIDE.enter` (zero custom springs).
+/// Shared stretch-overscroll style for vertical/horizontal scroll containers.
 @budget(max_heap_allocs: 0)
-pub fn view_enter_style(base: ui.Style) -> ui.Style {
+pub fn scroll_stretch_style() -> ui.Style {
+    ui.Style { overscroll: .Stretch }
+}
+
+/// Shared child-clipping wrapper style (sliding rails, drawers, split-truncation labels).
+@budget(max_heap_allocs: 0)
+pub fn clip_children_style() -> ui.Style {
+    ui.Style { clip_children: true }
+}
+
+/// Empty plain style for unstyled interactive stage containers.
+@budget(max_heap_allocs: 0)
+pub fn plain_container_style() -> ui.Style {
+    ui.Style {}
+}
+
+/// Non-overlay circular glassy icon button style matching `expand-rail` (zero blur layers).
+/// Used by sidebar hide, drawer close, and all Reader HUD icon buttons.
+@budget(max_heap_allocs: 0)
+pub fn glassy_icon_btn_style(p: ThemePalette) -> ui.Style {
+    let base = ui.Style {
+        bg: .Some(p.glass_fallback),
+        border: .Some(p.glass_rim),
+        color: .Some(p.ink_primary),
+        radius: RADIUS_PILL,
+        corners: .Circle,
+    }
+    glassy_button_style(base, p, p.surface_hover, p.surface_active, p.active_rim, p.focus_ring)
+}
+
+/// Shared flat hover/press/focus row style used in rail navigation and action items.
+@budget(max_heap_allocs: 0)
+pub fn flat_ghost_row_style(p: ThemePalette) -> ui.Style {
     ui.Style {
-        fade_enter: true,
-        fade_exit: true,
-        enter_dy: 8.0,
-        transition: .Curve(motion.GLIDE.enter),
-        ..base
+        hover_bg: .Some(p.surface_hover),
+        pressed_bg: .Some(p.surface_active),
+        border: .Some(ui.Color.clear()),
+        pressed_border: .Some(p.focus_ring),
+        border_w: 1.0,
+        radius: RADIUS_CARD,
+        corners: .Squircle,
     }
 }
 
-/// Applies an auto-hiding HUD fade using official `motion.SWIFT.enter`.
+/// Shared idle capsule item style inside `open_sliding_pill_bar` (Phone dock & Settings tabs).
 @budget(max_heap_allocs: 0)
-pub fn hud_fade_style(base: ui.Style, enter_dy: f32) -> ui.Style {
+pub fn idle_pill_tab_style(p: ThemePalette) -> ui.Style {
     ui.Style {
-        fade_enter: true,
-        fade_exit: true,
-        enter_dy,
-        transition: .Curve(motion.SWIFT.enter),
-        ..base
+        hover_bg: .Some(p.surface_hover),
+        pressed_bg: .Some(p.surface_active),
+        border: .Some(ui.Color.clear()),
+        pressed_border: .Some(p.focus_ring),
+        border_w: 1.0,
+        radius: RADIUS_PILL,
+        corners: .Capsule,
+        color: .Some(p.ink_secondary),
+        hover_color: .Some(p.ink_primary),
+    }
+}
+
+/// Shared blocking overlay menu surface style wired from `p.menu_surface_style()`.
+@budget(max_heap_allocs: 0)
+pub fn menu_overlay_style(p: ThemePalette) -> ui.Style {
+    ui.Style {
+        overlay: true,
+        blocks_input: true,
+        ..p.menu_surface_style()
+    }
+}
+
+/// Applies explicit text alignment onto a tokenized typography style.
+@budget(max_heap_allocs: 0)
+pub fn align_style(base: ui.Style, align: Option<ui.TextAlign>) -> ui.Style {
+    ui.Style { text_align: align, ..base }
+}
+
+/// Wraps a backdrop style with child clipping for Series Detail.
+@budget(max_heap_allocs: 0)
+pub fn clipped_backdrop_style(base: ui.Style) -> ui.Style {
+    ui.Style { clip_children: true, ..base }
+}
+
+/// Hollow circular dot indicator for unread/new volume rows.
+@budget(max_heap_allocs: 0)
+pub fn dot_new_style(p: ThemePalette) -> ui.Style {
+    ui.Style {
+        border: .Some(p.accent_highlight),
+        border_w: 1.5,
+        radius: RADIUS_PILL,
+        corners: .Circle,
+    }
+}
+
+/// Compact circular color swatch dot for Settings theme previews.
+@budget(max_heap_allocs: 0)
+pub fn swatch_dot_style(fill: ui.Color, border: ui.Color) -> ui.Style {
+    ui.Style {
+        bg: .Some(fill),
+        border: .Some(border),
+        border_w: 1.0,
+        radius: RADIUS_PILL,
+        corners: .Circle,
+    }
+}
+
+/// Monospace code block style for Settings → Appearance custom theme guide.
+@budget(max_heap_allocs: 0)
+pub fn code_block_style(p: ThemePalette) -> ui.Style {
+    ui.Style {
+        bg: .Some(p.hairline),
+        radius: RADIUS_CARD,
+        corners: .Squircle,
+        pad: ui.Insets.all(14.0),
+        font: ui.Font {
+            size_pt: FONT_META,
+            face: ui.FACE_MONO,
+            explicit_face: true,
+            line_height: FONT_META * 1.5,
+            ..ui.Font.body()
+        },
+        color: .Some(p.ink_secondary),
+    }
+}
+
+/// Solid flat backdrop style for Reader images, placeholders, and matte canvas.
+@budget(max_heap_allocs: 0)
+pub fn solid_bg_style(bg: ui.Color) -> ui.Style {
+    ui.Style { bg: .Some(bg) }
+}
+
+/// Pure matte clipped Reader canvas backdrop.
+@budget(max_heap_allocs: 0)
+pub fn reader_canvas_style(p: ThemePalette) -> ui.Style {
+    ui.Style {
+        bg: .Some(p.reader_backdrop),
+        color: .Some(p.ink_primary),
+        clip_children: true,
+    }
+}
+
+/// Calm danger-tinted Reader page error card style.
+@budget(max_heap_allocs: 0)
+pub fn reader_error_card_style(p: ThemePalette) -> ui.Style {
+    ui.Style {
+        bg: .Some(p.danger_bg),
+        border: .Some(p.danger_border),
+        border_w: 1.0,
+        radius: RADIUS_CARD,
+        corners: .Squircle,
+        pad: ui.Insets.all(16.0),
+    }
+}
+
+/// Active mode chip style inside Reader top HUD pill (glassy finish, visibly selected on hover).
+@budget(max_heap_allocs: 0)
+pub fn reader_chip_active_style(p: ThemePalette, is_phone: bool) -> ui.Style {
+    let sel_hov = selected_hover_bg(p)
+    let base = ui.Style {
+        bg: .Some(p.surface_active),
+        border: .Some(p.active_rim),
+        color: .Some(p.ink_primary),
+        radius: RADIUS_PILL,
+        corners: .Capsule,
+        pad: ui.Insets.xy(if is_phone { 10.0 } else { 12.0 }, 0.0),
+    }
+    glassy_button_style(base, p, sel_hov, sel_hov, p.focus_ring, p.focus_ring)
+}
+
+/// Reader bottom warning pill style above scrubber.
+@budget(max_heap_allocs: 0)
+pub fn reader_warning_pill_style(p: ThemePalette) -> ui.Style {
+    ui.Style {
+        bg: .Some(p.glass_fallback),
+        border: .Some(p.glass_rim),
+        border_w: 1.0,
+        radius: RADIUS_PILL,
+        corners: .Capsule,
+        pad: ui.Insets.xy(14.0, 6.0),
+    }
+}
+
+/// Interactive scrubber track hit-zone style (visible hover, drag/press, and keyboard focus).
+@budget(max_heap_allocs: 0)
+pub fn scrubber_hit_style(p: ThemePalette) -> ui.Style {
+    ui.Style {
+        hover_bg: .Some(p.surface_hover),
+        pressed_bg: .Some(p.surface_active),
+        border: .Some(ui.Color.clear()),
+        hover_border: .Some(p.active_rim),
+        pressed_border: .Some(p.focus_ring),
+        border_w: 1.5,
+        radius: RADIUS_PILL,
+        corners: .Capsule,
+    }
+}
+
+/// Interactive toast pill wrapper adding unified glassy hover/press/focus feedback over `surface_pill`.
+@budget(max_heap_allocs: 0)
+pub fn interactive_toast_pill_style(p: ThemePalette) -> ui.Style {
+    let base = surface_pill(p)
+    glassy_button_style(base, p, p.surface_hover, p.surface_active, p.active_rim, p.focus_ring)
+}
+
+/// Reader scrubber draggable thumb style.
+@budget(max_heap_allocs: 0)
+pub fn reader_scrubber_thumb_style(p: ThemePalette) -> ui.Style {
+    ui.Style {
+        bg: .Some(p.scrub_thumb),
+        border: .Some(p.accent_glow_a),
+        border_w: 1.5,
+        radius: RADIUS_PILL,
+        corners: .Circle,
+        shadow_blur: 6.0,
+        shadow_dy: 2.0,
+        shadow_alpha: 0.35,
+    }
+}
+
+/// Interactive search capsule wrapper style with hover/focus rims.
+@budget(max_heap_allocs: 0)
+pub fn search_capsule_style(p: ThemePalette) -> ui.Style {
+    ui.Style {
+        hover_border: .Some(p.active_rim),
+        pressed_border: .Some(p.focus_ring),
+        ..surface_pill(p)
+    }
+}
+
+/// Borderless inline search text-field style inside the shell search capsule.
+@budget(max_heap_allocs: 0)
+pub fn search_field_style(p: ThemePalette) -> ui.Style {
+    ui.Style {
+        bg: .Some(ui.Color.clear()),
+        hover_bg: .Some(ui.Color.clear()),
+        pressed_bg: .Some(ui.Color.clear()),
+        border: .None,
+        color: .Some(p.ink_primary),
+        caret_ink: .Some(p.focus_ring),
+        font: ui.Font {
+            size_pt: FONT_BODY,
+            face: ui.FACE_REGULAR,
+            explicit_face: true,
+            line_height: FONT_BODY * 1.2,
+            ..ui.Font.body()
+        },
+        pad: ui.Insets.xy(0.0, 8.0),
+    }
+}
+
+/// Command Palette search input field style.
+@budget(max_heap_allocs: 0)
+pub fn palette_field_style(p: ThemePalette) -> ui.Style {
+    ui.Style {
+        bg: .Some(p.hairline),
+        border: .Some(p.glass_rim),
+        hover_border: .Some(p.active_rim),
+        pressed_border: .Some(p.focus_ring),
+        border_w: 1.0,
+        radius: RADIUS_PILL,
+        corners: .Capsule,
+        color: .Some(p.ink_primary),
+        caret_ink: .Some(p.focus_ring),
+        pad: ui.Insets.xy(14.0, 8.0),
+        font: ui.Font {
+            size_pt: FONT_BODY,
+            face: ui.FACE_REGULAR,
+            explicit_face: true,
+            ..ui.Font.body()
+        },
     }
 }

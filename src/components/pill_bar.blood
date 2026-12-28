@@ -1,0 +1,117 @@
+namespace shiro
+
+// Shared full-width `.glass-pill` navigation/tab bar with `LEAD`/`TRAIL` sliding selection plate.
+// Used by the Phone bottom dock (`shell/frame.blood`) and Settings tab bar (`screens/settings.blood`).
+
+/// Computes the 3 fractional `ui.GridTrack` widths for a horizontal `LEAD`/`TRAIL` sliding plate.
+@budget(max_heap_allocs: 0)
+pub fn sliding_plate_tracks(lead: f32, trail: f32, count: u64) -> [ui.GridTrack; 3] {
+    let max_ix = if count <= 1u64 { 0.0 } else { (count - 1u64).to_f32() }
+    let raw_left = if lead < trail { lead } else { trail }
+    let raw_right = if lead > trail { lead } else { trail }
+    let left_f = if raw_left < 0.0 { 0.0 } else if raw_left > max_ix { max_ix } else { raw_left }
+    let right_f = if raw_right < left_f { left_f } else if raw_right > max_ix { max_ix } else { raw_right }
+    [
+        ui.GridTrack.fr(left_f),
+        ui.GridTrack.fr(right_f - left_f + 1.0),
+        ui.GridTrack.fr(max_ix - right_f),
+    ]
+}
+
+/// Configuration for `open_sliding_pill_bar` preserving caller-owned node IDs.
+pub struct PillBarSpec {
+    pub key: str
+    pub plate_prefix: str
+    pub grid_key: str
+    pub spring_prefix: str
+    pub count: u64
+    pub active_ix: u64
+    pub height_pt: f32
+    pub bar_pad: f32
+    pub cell_pad_x: f32
+}
+
+/// Opens a `.glass-pill` horizontal bar with a shared `LEAD`/`TRAIL` sliding selection plate
+/// beneath equal-width `fr(1.0)` item slots. Returns `(bar_group, grid_group)`;
+/// wrap each item in `open_pill_slot` / `v.end` and close with `close_sliding_pill_bar`.
+pub fn open_sliding_pill_bar<Msg>(
+    mut v: ui.View<Msg>,
+    p: ThemePalette,
+    spec: PillBarSpec,
+) -> (ui.Group, ui.Group) {
+    let target = spec.active_ix.to_f32()
+    let lead = v.spring("${spec.spring_prefix}-lead", target, motion.LEAD)
+    let trail = v.spring("${spec.spring_prefix}-trail", target, motion.TRAIL)
+    let plate_tracks = sliding_plate_tracks(lead, trail, spec.count)
+    let item_tracks: Vec<ui.GridTrack> = Vec.with_capacity(spec.count)
+    loop (i: u64 = 0u64) {
+        if i >= spec.count { break }
+        item_tracks.push(ui.GridTrack.fr(1.0))
+        continue(i + 1u64)
+    }
+
+    let bar_st = v.style(surface_pill(p))
+    let plate_st = v.style(sliding_plate_style(p, RADIUS_PILL, .Capsule))
+    let pp = spec.plate_prefix
+    let g_bar = v.open_stack(spec.key, ui.Box {
+        w: .Fill,
+        h: .Fixed { pt: spec.height_pt },
+        style: bar_st,
+        pad: ui.Insets.xy(ui.nonneg_f32(spec.bar_pad - spec.cell_pad_x), spec.bar_pad),
+        align: .Center,
+        justify: .Start,
+    })
+    let g_prail = v.open_grid("${pp}-plate-rail", ui.Box {
+        w: .Fill,
+        h: .Fill,
+        gap: 0.0,
+        align: .Center,
+    }, plate_tracks)
+    v.decorative()
+    v.spacer("${pp}-plate-lead", .Fill, .Fill)
+    let g_pcell = v.open_row("${pp}-plate-cell", ui.Box {
+        w: .Fill,
+        h: .Fill,
+        pad: ui.Insets.xy(spec.cell_pad_x, 0.0),
+        align: .Center,
+        justify: .Center,
+    })
+    v.rect("${pp}-active-plate", ui.Box { w: .Fill, h: .Fill, style: plate_st })
+    v.end(move g_pcell)
+    v.spacer("${pp}-plate-trail", .Fill, .Fill)
+    v.end(move g_prail)
+
+    let g_items = v.open_grid(spec.grid_key, ui.Box {
+        w: .Fill,
+        h: .Fill,
+        gap: 0.0,
+        align: .Center,
+    }, item_tracks.view_of())
+    (move g_bar, move g_items)
+}
+
+/// Opens one padded equal-width slot inside `open_sliding_pill_bar`.
+pub fn open_pill_slot<Msg>(
+    mut v: ui.View<Msg>,
+    plate_prefix: str,
+    ix: u64,
+    cell_pad_x: f32,
+) -> ui.Group {
+    v.open_row("${plate_prefix}-slot-$ix", ui.Box {
+        w: .Fill,
+        h: .Fill,
+        pad: ui.Insets.xy(cell_pad_x, 0.0),
+        align: .Center,
+        justify: .Center,
+    })
+}
+
+/// Closes a bar opened by `open_sliding_pill_bar`.
+pub fn close_sliding_pill_bar<Msg>(
+    mut v: ui.View<Msg>,
+    move g_bar: ui.Group,
+    move g_items: ui.Group,
+) {
+    v.end(move g_items)
+    v.end(move g_bar)
+}

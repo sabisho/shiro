@@ -1,0 +1,224 @@
+namespace shiro
+
+test "shortcuts_registry is non-empty and covers Navigation and Reader with zero jargon" {
+    let reg = shortcuts_registry()
+    assert reg.len() >= 14u64
+    let has_nav = false
+    let has_reader = false
+    for s in reg {
+        assert !s.keys.is_empty()
+        assert !s.action_label.is_empty()
+        assert !s.action_label.contains("SQLite")
+        assert !s.action_label.contains("pkg/")
+        if s.group == "Navigation" { has_nav = true }
+        if s.group == "Reader" { has_reader = true }
+    }
+    assert has_nav
+    assert has_reader
+}
+
+test "resolve_key handles Library navigation, chords, and global shortcuts" {
+    let ks = KeyState {}
+    assert resolve_key(mut ks, .Library, "h", false, false, false) == .MoveLeft
+    assert resolve_key(mut ks, .Library, "l", false, false, false) == .MoveRight
+    assert resolve_key(mut ks, .Library, "k", false, false, false) == .MoveUp
+    assert resolve_key(mut ks, .Library, "j", false, false, false) == .MoveDown
+    assert resolve_key(mut ks, .Library, "[", false, false, false) == .ToggleRail
+    assert resolve_key(mut ks, .Library, "/", false, false, false) == .FocusSearch
+    assert resolve_key(mut ks, .Library, "?", false, false, false) == .ToggleHelp
+    assert resolve_key(mut ks, .Library, "k", true, false, false) == .OpenSwitcher
+    assert resolve_key(mut ks, .Library, "r", true, false, false) == .Rescan
+    assert resolve_key(mut ks, .Library, "Enter", false, false, false) == .OpenSelected
+    assert resolve_key(mut ks, .Library, "Escape", false, false, false) == .Back
+
+    // Vim `gg` chord & reset on interrupting key
+    assert resolve_key(mut ks, .Library, "g", false, false, false) == .None
+    assert ks.pending_g
+    assert resolve_key(mut ks, .Library, "g", false, false, false) == .JumpTop
+    assert !ks.pending_g
+
+    // Interrupted `g` clears pending state cleanly
+    assert resolve_key(mut ks, .Library, "g", false, false, false) == .None
+    assert resolve_key(mut ks, .Library, "j", false, false, false) == .MoveDown
+    assert !ks.pending_g
+    assert resolve_key(mut ks, .Library, "g", false, false, false) == .None
+    assert ks.pending_g
+
+    // `G` and Shift+g both jump to bottom
+    assert resolve_key(mut ks, .Library, "G", false, false, false) == .JumpBottom
+    assert !ks.pending_g
+    assert resolve_key(mut ks, .Library, "g", false, true, false) == .JumpBottom
+}
+
+test "resolve_key isolates Modal scope and handles Detail scope" {
+    let ks = KeyState {}
+    assert resolve_key(mut ks, .Modal, "Escape", false, false, false) == .Back
+    assert resolve_key(mut ks, .Modal, "ArrowDown", false, false, false) == .MoveDown
+    assert resolve_key(mut ks, .Modal, "Enter", false, false, false) == .OpenSelected
+    assert resolve_key(mut ks, .Modal, "r", true, false, false) == .None
+    assert resolve_key(mut ks, .Modal, "s", false, false, false) == .None
+    assert resolve_key(mut ks, .Modal, "/", false, false, false) == .None
+
+    assert resolve_key(mut ks, .Detail, "Backspace", false, false, false) == .Back
+    assert resolve_key(mut ks, .Detail, "j", false, false, false) == .MoveDown
+    assert resolve_key(mut ks, .Detail, "k", false, false, false) == .MoveUp
+    assert resolve_key(mut ks, .Detail, "Enter", false, false, false) == .OpenSelected
+    assert resolve_key(mut ks, .Detail, "s", false, false, false) == .None
+
+    assert resolve_key(mut ks, .Settings, "Enter", false, false, false) == .None
+    assert resolve_key(mut ks, .Settings, "j", false, false, false) == .None
+    assert resolve_key(mut ks, .Settings, "Escape", false, false, false) == .Back
+    assert resolve_key(mut ks, .Continue, "Enter", false, false, false) == .None
+    assert resolve_key(mut ks, .Collections, "j", false, false, false) == .None
+}
+
+test "resolve_key mirrors Reader horizontal keys for RTL vs LTR" {
+    let ks = KeyState {}
+    // LTR: right/l = Next, left/h = Prev
+    assert resolve_key(mut ks, .Reader, "ArrowRight", false, false, false) == .NextPage
+    assert resolve_key(mut ks, .Reader, "l", false, false, false) == .NextPage
+    assert resolve_key(mut ks, .Reader, "ArrowLeft", false, false, false) == .PrevPage
+    assert resolve_key(mut ks, .Reader, "h", false, false, false) == .PrevPage
+
+    // RTL: left/h = Next, right/l = Prev
+    assert resolve_key(mut ks, .Reader, "ArrowLeft", false, false, true) == .NextPage
+    assert resolve_key(mut ks, .Reader, "h", false, false, true) == .NextPage
+    assert resolve_key(mut ks, .Reader, "ArrowRight", false, false, true) == .PrevPage
+    assert resolve_key(mut ks, .Reader, "l", false, false, true) == .PrevPage
+
+    // Reader controls & zoom (standardized on shiro-preview.html bindings)
+    assert resolve_key(mut ks, .Reader, "Space", false, false, true) == .NextPage
+    assert resolve_key(mut ks, .Reader, "Space", false, true, true) == .PrevPage
+    assert resolve_key(mut ks, .Reader, "PageDown", false, false, false) == .NextPage
+    assert resolve_key(mut ks, .Reader, "PageUp", false, false, false) == .PrevPage
+    assert resolve_key(mut ks, .Reader, "Backspace", false, false, false) == .Back
+    assert resolve_key(mut ks, .Reader, "f", false, false, false) == .ToggleFullscreen
+    assert resolve_key(mut ks, .Reader, "F", false, true, false) == .ToggleFullscreen
+    assert resolve_key(mut ks, .Reader, "d", false, false, false) == .ToggleSpread
+    assert resolve_key(mut ks, .Reader, "D", false, true, false) == .ToggleSpread
+    assert resolve_key(mut ks, .Reader, "w", false, false, false) == .ToggleWebtoon
+    assert resolve_key(mut ks, .Reader, "W", false, true, false) == .ToggleWebtoon
+    assert resolve_key(mut ks, .Reader, "r", false, false, false) == .ToggleDirection
+    assert resolve_key(mut ks, .Reader, "R", false, true, false) == .ToggleDirection
+    assert resolve_key(mut ks, .Reader, "o", false, false, false) == .ToggleCoverOffset
+    assert resolve_key(mut ks, .Reader, "O", false, true, false) == .ToggleCoverOffset
+    assert resolve_key(mut ks, .Reader, "m", false, false, false) == .ToggleHud
+    assert resolve_key(mut ks, .Reader, "M", false, true, false) == .ToggleHud
+    assert resolve_key(mut ks, .Reader, "+", false, false, false) == .ZoomIn
+    assert resolve_key(mut ks, .Reader, "-", false, false, false) == .ZoomOut
+    assert resolve_key(mut ks, .Reader, "_", false, true, false) == .ZoomOut
+    assert resolve_key(mut ks, .Reader, "0", false, false, false) == .ZoomReset
+    assert resolve_key(mut ks, .Reader, "g", false, false, false) == .None
+    assert resolve_key(mut ks, .Reader, "g", false, false, false) == .JumpTop
+    assert resolve_key(mut ks, .Reader, "G", false, false, false) == .JumpBottom
+    // Reader ignores unused j/k selection keys.
+    assert resolve_key(mut ks, .Reader, "j", false, false, false) == .None
+    assert resolve_key(mut ks, .Reader, "k", false, false, false) == .None
+}
+
+@derive(Copy, Eq)
+priv struct TestKeyMsg {
+    pub code: u64
+}
+
+priv fn mk_test_key(_k: str, _ctrl: bool, _shift: bool) -> TestKeyMsg {
+    TestKeyMsg { code: 1u64 }
+}
+
+test "shortcut_table drives shortcuts_registry and every listed shortcut resolves in its scope" {
+    let table = shortcut_table()
+    let reg = shortcuts_registry()
+    let shown_count: u64 = 0u64
+    for row in table {
+        if !row.display_keys.is_empty() {
+            shown_count += 1u64
+        }
+        let ks = KeyState {}
+        let target_scope: InputScope = match row.bind_scope {
+            .Modal => .Modal,
+            .Global => .Library,
+            .Shell => .Library,
+            .Reader => .Reader,
+        }
+        let eff_ctrl = row.ctrl || row.cmd
+        if row.key_name == "g" {
+            // `gg` chord takes two presses.
+            assert resolve_key(mut ks, target_scope, "g", false, false, false) == .None
+            assert resolve_key(mut ks, target_scope, "g", false, false, false) == row.action
+        } else if row.key_name == "Backspace" && target_scope is .Library {
+            // Shell Backspace applies on Detail, Settings, and Reader.
+            assert resolve_key(mut ks, .Detail, "Backspace", false, false, false) == row.action
+            assert resolve_key(mut ks, .Settings, "Backspace", false, false, false) == row.action
+            assert resolve_key(mut ks, .Reader, "Backspace", false, false, false) == row.action
+        } else {
+            let got = resolve_key(mut ks, target_scope, row.key_name, eff_ctrl, row.shift, false)
+            assert got == row.action
+        }
+        // Global bindings must also resolve inside Reader.
+        if row.bind_scope is .Global {
+            let got_r = resolve_key(mut ks, .Reader, row.key_name, eff_ctrl, row.shift, false)
+            assert got_r == row.action
+        }
+    }
+    assert reg.len() == shown_count
+}
+
+test "bind_scope_keys excludes background shortcuts when a modal dialog is open" {
+    // Modal scope without help_open binds only the 6 modal-safe keys (Esc, Up, Down, j, k, Enter).
+    let sc_m = ui.Scene.new<TestKeyMsg>(800.0, 600.0)
+    bind_scope_keys(mut sc_m.draft, .Modal, true, false, mk_test_key)
+    assert sc_m.draft.decl.keys.len() == 6u64
+    for kb in sc_m.draft.decl.keys {
+        assert !kb.mods.ctrl && !kb.mods.cmd
+        let ok = match kb.key {
+            .Escape | .Up | .Down | .Enter => true,
+            .Char { ch } => ch == 'j' || ch == 'k',
+            _ => false,
+        }
+        assert ok
+    }
+
+    // Modal scope with help_open adds only `?` to toggle Help closed.
+    let sc_h = ui.Scene.new<TestKeyMsg>(800.0, 600.0)
+    bind_scope_keys(mut sc_h.draft, .Modal, false, true, mk_test_key)
+    assert sc_h.draft.decl.keys.len() == 7u64
+
+    // Reader scope binds Global + Reader keys including PageUp, PageDown, Ctrl+K, Ctrl+R.
+    let sc_r = ui.Scene.new<TestKeyMsg>(800.0, 600.0)
+    bind_scope_keys(mut sc_r.draft, .Reader, true, false, mk_test_key)
+    let has_pgup = false
+    let has_pgdn = false
+    let has_ctrl_k = false
+    let has_ctrl_r = false
+    let has_help = false
+    for kb in sc_r.draft.decl.keys {
+        if kb.key is .PageUp { has_pgup = true }
+        if kb.key is .PageDown { has_pgdn = true }
+        if kb.mods.ctrl && (kb.key is .Char { ch: 'k' }) { has_ctrl_k = true }
+        if kb.mods.ctrl && (kb.key is .Char { ch: 'r' }) { has_ctrl_r = true }
+        if !kb.mods.ctrl && (kb.key is .Char { ch: '?' }) { has_help = true }
+    }
+    assert has_pgup
+    assert has_pgdn
+    assert has_ctrl_k
+    assert has_ctrl_r
+    assert has_help
+
+    // Defense in depth: resolve_key(.Modal, ...) rejects every background shortcut.
+    let ks = KeyState {}
+    assert resolve_key(mut ks, .Modal, "k", true, false, false) == .None
+    assert resolve_key(mut ks, .Modal, "r", true, false, false) == .None
+    assert resolve_key(mut ks, .Modal, "?", false, false, false) == .None
+    assert resolve_key(mut ks, .Modal, "[", false, false, false) == .None
+    assert resolve_key(mut ks, .Modal, "/", false, false, false) == .None
+    assert resolve_key(mut ks, .Modal, "d", false, false, false) == .None
+    assert resolve_key(mut ks, .Modal, "w", false, false, false) == .None
+    assert resolve_key(mut ks, .Modal, "r", false, false, false) == .None
+    assert resolve_key(mut ks, .Modal, "o", false, false, false) == .None
+    assert resolve_key(mut ks, .Modal, "m", false, false, false) == .None
+    assert resolve_key(mut ks, .Modal, "f", false, false, false) == .None
+    assert resolve_key(mut ks, .Modal, "PageDown", false, false, false) == .None
+    assert resolve_key(mut ks, .Modal, "PageUp", false, false, false) == .None
+    assert resolve_key(mut ks, .Modal, "Space", false, false, false) == .None
+    assert resolve_key(mut ks, .Modal, "Backspace", false, false, false) == .None
+}

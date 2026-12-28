@@ -1,0 +1,806 @@
+namespace shiro
+
+// 3-tier adaptive shell strictly following DESIGN.md & shiro-preview.html:
+// - Desktop (>= 1180pt): collapsible inset floating smoked-glass rail (RAIL_W = 224pt, COLLAPSED_RAIL_W = 0pt)
+//   collapsing smoothly off-edge via `v.spring(..., motion.REFLOW)` with a floating circular top-bar
+//   expand pill (`POP`) visible on ALL routes (including Detail/Settings) when collapsed.
+// - Tablet (640-1179pt): circular glossy Menu button + search capsule; horizontally sliding drawer (`v.spring` GLIDE).
+// - Phone (< 640pt): floating glossy Bottom Dock with `LEAD`/`TRAIL` sliding pill plate, crisp vector icons,
+//   `Browse` label, and >= 44x44pt touch targets.
+// All non-modal frosted surfaces set `overlay: true, blocks_input: false`. Never nest glass inside glass.
+
+pub const COLLAPSED_RAIL_W: f32 = 0.0
+pub const DOCK_INSET: f32 = 12.0
+pub const NAV_DEST_COUNT: u64 = 4u64
+priv const RAIL_MAIN_COUNT: u64 = 3u64
+
+/// Primary navigation destinations (capped at 4 to keep Phone bottom dock clean).
+@derive(Copy, Eq, Hash, Show)
+pub enum NavDest {
+    Library
+    Continue
+    Collections
+    Settings
+}
+
+/// Human-friendly label for a navigation destination (zero jargon).
+@budget(max_heap_allocs: 0)
+pub fn NavDest.label(d: NavDest) -> str {
+    match d {
+        .Library => "Library",
+        .Continue => "Continue",
+        .Collections => "Collections",
+        .Settings => "Settings",
+    }
+}
+
+/// Compact label used on the Phone bottom dock (`Browse` matches DESIGN.md & preview).
+@budget(max_heap_allocs: 0)
+pub fn NavDest.dock_label(d: NavDest) -> str {
+    match d {
+        .Library => "Library",
+        .Continue => "Continue",
+        .Collections => "Browse",
+        .Settings => "Settings",
+    }
+}
+
+/// Indexed accessor for the 4 canonical navigation destinations.
+@budget(max_heap_allocs: 0)
+pub fn nav_dest_at(ix: u64) -> NavDest {
+    match ix {
+        0u64 => .Library,
+        1u64 => .Continue,
+        2u64 => .Collections,
+        _ => .Settings,
+    }
+}
+
+/// Numeric index of `d` for sliding selection-plate springs.
+@budget(max_heap_allocs: 0)
+pub fn nav_dest_index(d: NavDest) -> u64 {
+    match d {
+        .Library => 0u64,
+        .Continue => 1u64,
+        .Collections => 2u64,
+        .Settings => 3u64,
+    }
+}
+
+/// Props controlling the 3-tier adaptive shell chrome.
+pub struct ShellProps {
+    pub active: NavDest
+    pub viewport_w: f32
+    pub viewport_h: f32
+    pub rail_collapsed: bool = false
+    pub drawer_open: bool = false
+    /// True on browse views (Library, Continue, Collections); false on Detail/Settings.
+    pub show_search_bar: bool = true
+    pub search_query: str = ""
+    /// True when a modal dialog / Quick Switcher / Folder Picker is mounted.
+    pub has_modal: bool = false
+    /// True when a status toast pill is mounted.
+    pub has_toast: bool = false
+    /// Optional single-source dynamic count badges (empty omits badge).
+    pub library_count_label: str = ""
+    pub continue_count_label: str = ""
+    pub collections_count_label: str = ""
+    pub unread_count_label: str = ""
+    pub completed_count_label: str = ""
+    /// Active Library status filter for sidebar highlight (`F11`).
+    pub active_filter: SeriesFilter = .All
+}
+
+/// Returns the dynamic count label for `dest`, if provided.
+pub fn shell_count_label(props: ShellProps, dest: NavDest) -> str {
+    match dest {
+        .Library => props.library_count_label.clone(),
+        .Continue => props.continue_count_label.clone(),
+        .Collections => props.collections_count_label.clone(),
+        .Settings => "",
+    }
+}
+
+/// Explicitly counts simultaneous frosted overlays so the shell never exceeds `MAX_FROSTED` (8).
+@budget(max_heap_allocs: 0)
+pub fn shell_frosted_overlay_count(props: ShellProps) -> u64 {
+    let tier = viewport_tier(props.viewport_w)
+    let count: u64 = 0u64
+    match tier {
+        .Desktop => {
+            if !props.rail_collapsed { count += 1u64 }
+            else { count += 1u64 }
+            if props.show_search_bar { count += 1u64 }
+        }
+        .Tablet => {
+            count += 1u64
+            if props.show_search_bar { count += 1u64 }
+            if props.drawer_open { count += 1u64 }
+        }
+        .Phone => {
+            count += 1u64
+            if props.show_search_bar { count += 1u64 }
+        }
+    }
+    if props.has_modal { count += 1u64 }
+    if props.has_toast { count += 1u64 }
+    count
+}
+
+/// Returns the `ui.Id` of `content-slot` so callers can convert root `scene.rect_of`
+/// trigger rectangles into content-local overlay coordinates.
+pub fn shell_content_slot_id<Msg>(mut v: ui.View<Msg>) -> ui.Id {
+    v.scope_id().child("shell-keys").child("shell-root").child("content-slot")
+}
+
+/// Returns the logical width available to page content inside the shell.
+@budget(max_heap_allocs: 0)
+pub fn shell_content_width(viewport_w: f32, rail_collapsed: bool) -> f32 {
+    let tier = viewport_tier(viewport_w)
+    match tier {
+        .Desktop => {
+            let rw = if rail_collapsed { COLLAPSED_RAIL_W } else { RAIL_W }
+            let inset_total = if rail_collapsed { 0.0 } else { RAIL_INSET }
+            ui.nonneg_f32(viewport_w - rw - inset_total - PAGE_PAD * 2.0)
+        }
+        .Tablet => ui.nonneg_f32(viewport_w - PAGE_PAD * 2.0),
+        .Phone => ui.nonneg_f32(viewport_w - PAGE_PAD_MOBILE * 2.0),
+    }
+}
+
+/// Computes the top content inset reserved for the floating search bar / expand button.
+@budget(max_heap_allocs: 0)
+pub fn shell_content_top_inset(viewport_w: f32, show_search_bar: bool) -> f32 {
+    let tier = viewport_tier(viewport_w)
+    match tier {
+        .Desktop => if show_search_bar { TOPBAR_H + RAIL_INSET * 2.0 } else { PAGE_PAD },
+        .Tablet => if show_search_bar { TOPBAR_H + DRAWER_INSET * 2.0 } else { TOPBAR_H + DRAWER_INSET * 2.0 },
+        .Phone => if show_search_bar { TOPBAR_H + DOCK_INSET * 2.0 } else { PAGE_PAD_MOBILE },
+    }
+}
+
+/// Computes the bottom content inset reserved for the floating Phone bottom dock.
+@budget(max_heap_allocs: 0)
+pub fn shell_content_bottom_inset(viewport_w: f32) -> f32 {
+    match viewport_tier(viewport_w) {
+        .Phone => BOTTOM_NAV_H + DOCK_INSET * 2.0,
+        _ => PAGE_PAD,
+    }
+}
+
+/// Renders one flat navigation row inside the Desktop rail or Tablet slide-over drawer.
+/// When `use_shared_plate` is true, background selection is painted by the shared `LEAD`/`TRAIL` plate underneath.
+priv fn shell_nav_row<Msg>(
+    mut v: ui.View<Msg>,
+    key: str,
+    p: ThemePalette,
+    dest: NavDest,
+    active: bool,
+    use_shared_plate: bool,
+    count_label: str,
+    min_h: f32,
+    move on_press: Msg,
+) {
+    let active_st = v.style(sliding_plate_style(p, RADIUS_CARD, .Squircle))
+    let idle_st = v.style(flat_ghost_row_style(p))
+    let row_st = if active && !use_shared_plate { active_st } else { idle_st }
+    let ink = if active { p.ink_primary } else { p.ink_secondary }
+    let ico_ink = if active { p.accent_highlight } else { p.ink_muted }
+    let label_st = v.style(text_style(p, FONT_BODY, ui.FACE_SEMIBOLD, FONT_BODY * 1.25, ink))
+    let count_st = v.style(tabular_text_style(p, FONT_META, ui.FACE_SEMIBOLD, FONT_META * 1.2, if active { p.accent_highlight } else { p.ink_muted }))
+
+    let g = v.open_row(key, ui.Box {
+        w: .Fill,
+        h: .Fixed { pt: min_h },
+        style: row_st,
+        pad: ui.Insets.xy(12.0, 0.0),
+        gap: 10.0,
+        align: .Center,
+        justify: .SpaceBetween,
+    })
+    v.describe(if active { ui.SELECTABLE | ui.SELECTED } else { ui.SELECTABLE }, "")
+    v.on_click(move on_press)
+    let g_left = v.open_row("left", ui.Box { w: .Hug, h: .Hug, gap: 10.0, align: .Center })
+    nav_dest_icon(mut v, "ico", dest, 16.0, ico_ink)
+    v.label_styled(dest.label(), label_st)
+    v.end(move g_left)
+    if !count_label.is_empty() {
+        v.label_styled(count_label, count_st)
+    }
+    v.end(move g)
+}
+
+/// Shared main nav list (`Library · Continue · Collections`) with a single vertical `LEAD`/`TRAIL` sliding plate.
+priv fn shell_main_nav_list<Msg>(
+    mut v: ui.View<Msg>,
+    key: str,
+    p: ThemePalette,
+    props: ShellProps,
+    row_h: f32,
+    on_nav: |NavDest| -> Msg from {},
+) {
+    let gap: f32 = 4.0
+    let step = row_h + gap
+    let total_h = row_h * RAIL_MAIN_COUNT.to_f32() + gap * (RAIL_MAIN_COUNT - 1u64).to_f32()
+    let main_active = !(props.active is .Settings)
+    let target = if main_active { nav_dest_index(props.active).to_f32() } else { 0.0 }
+    let lead = v.spring("${key}-lead", target, motion.LEAD)
+    let trail = v.spring("${key}-trail", target, motion.TRAIL)
+    let top_ix = if lead < trail { lead } else { trail }
+    let bot_ix = if lead > trail { lead } else { trail }
+    let top_pad = ui.nonneg_f32(top_ix * step)
+    let plate_h = ui.nonneg_f32((bot_ix - top_ix + 1.0) * step - gap)
+    let plate_st = v.style(sliding_plate_style(p, RADIUS_CARD, .Squircle))
+
+    let g_stack = v.open_stack(key, ui.Box {
+        w: .Fill,
+        h: .Fixed { pt: total_h },
+        align: .Start,
+        justify: .Start,
+    })
+    if main_active {
+        let g_rail = v.open_col("plate-rail", ui.Box {
+            w: .Fill,
+            h: .Fixed { pt: total_h },
+            align: .Start,
+            justify: .Start,
+        })
+        v.decorative()
+        v.spacer("plate-top", .Fill, .Fixed { pt: top_pad })
+        v.rect("active-plate", ui.Box { w: .Fill, h: .Fixed { pt: plate_h }, style: plate_st })
+        v.end(move g_rail)
+    }
+    let g_items = v.open_col("items", ui.Box { w: .Fill, h: .Hug, gap })
+    loop (i: u64 = 0u64) {
+        if i >= RAIL_MAIN_COUNT { break }
+        let dest = nav_dest_at(i)
+        let active = props.active == dest
+        let count_lbl = match dest {
+            .Library => props.library_count_label,
+            .Continue => props.continue_count_label,
+            .Collections => props.collections_count_label,
+            .Settings => "",
+        }
+        shell_nav_row(mut v, "nav-$i", p, dest, active, true, count_lbl, row_h, on_nav(dest))
+        continue(i + 1u64)
+    }
+    v.end(move g_items)
+    v.end(move g_stack)
+}
+
+/// Shared inner rail content (identical node tree in Desktop rail & Tablet drawer — zero snap mid-collapse).
+priv fn shell_rail_contents<Msg>(
+    mut v: ui.View<Msg>,
+    key_prefix: str,
+    p: ThemePalette,
+    props: ShellProps,
+    top_collections: [CollectionRow],
+    top_folders: [BrowseFolderRow],
+    row_h: f32,
+    header_btn_label: str,
+    on_header_action: || -> Msg from {},
+    header_is_close: bool,
+    on_nav: |NavDest| -> Msg from {},
+    on_filter_status: |SeriesFilter| -> Msg from {},
+    on_open_switcher: || -> Msg from {},
+    show_switcher_hint: bool,
+) {
+    let brand_st = v.style(text_style(p, FONT_SECTION_TITLE, ui.FACE_BOLD, FONT_SECTION_TITLE * 1.2, p.ink_primary))
+    let hd_st = v.style(text_style(p, FONT_META, ui.FACE_SEMIBOLD, FONT_META * 1.2, p.ink_muted))
+    let muted_st = v.style(text_style(p, FONT_META, ui.FACE_MEDIUM, FONT_META * 1.2, p.ink_muted))
+    let rule_st = v.style(hairline_divider_style(p))
+    let icon_btn_st = v.style(glassy_icon_btn_style(p))
+    let flat_ghost_st = v.style(flat_ghost_row_style(p))
+
+    let g_top = v.open_col("${key_prefix}-top", ui.Box { w: .Fill, h: .Hug, gap: 12.0 })
+    // Brand lockup + collapse/close icon button
+    let g_br = v.open_row("brand-row", ui.Box { w: .Fill, h: .Hug, pad: ui.Insets.xy(4.0, 2.0), align: .Center, justify: .SpaceBetween })
+    let g_bl = v.open_row("brand-left", ui.Box { w: .Hug, h: .Hug, gap: 10.0, align: .Center })
+    brand_mark(mut v, "mark", p, 28.0)
+    v.label_styled("shiro", brand_st)
+    v.end(move g_bl)
+    let btn_sz: f32 = if header_is_close { TOUCH_MIN } else { 34.0 }
+    let g_hb = v.open_row("hdr-btn", ui.Box {
+        w: .Fixed { pt: btn_sz },
+        h: .Fixed { pt: btn_sz },
+        style: icon_btn_st,
+        align: .Center,
+        justify: .Center,
+    })
+    v.describe_click_label(header_btn_label)
+    v.on_click(on_header_action())
+    if header_is_close {
+        icon_close(mut v, "ico", 16.0, p.ink_secondary)
+    } else {
+        icon_sidebar(mut v, "ico", 17.0, p.ink_secondary)
+    }
+    v.end(move g_hb)
+    v.end(move g_br)
+
+    v.rect("rail-rule", ui.Box { w: .Fill, h: .Fixed { pt: 1.0 }, style: rule_st })
+    let nav_sc_st = v.style(scroll_stretch_style())
+    let g_nav_sc = v.open_scroll("${key_prefix}-scroll", ui.Box { w: .Fill, h: .Fill, style: nav_sc_st, gap: 10.0 })
+    let g_hd = v.open_row("nav-hd", ui.Box { w: .Fill, h: .Hug, pad: ui.Insets.xy(12.0, 0.0) })
+    v.label_styled("Library", hd_st)
+    v.end(move g_hd)
+
+    shell_main_nav_list(mut v, "${key_prefix}-main-nav", p, props, row_h, on_nav)
+
+    v.rect("grp-rule-1", ui.Box { w: .Fill, h: .Fixed { pt: 1.0 }, style: rule_st })
+    let g_shd = v.open_row("status-hd", ui.Box { w: .Fill, h: .Hug, pad: ui.Insets.xy(12.0, 0.0) })
+    v.label_styled("Status", hd_st)
+    v.end(move g_shd)
+    let status_active_st = v.style(sliding_plate_style(p, RADIUS_CARD, .Squircle))
+    let active_meta_st = v.style(text_style(p, FONT_META, ui.FACE_SEMIBOLD, FONT_META * 1.2, p.ink_primary))
+    let active_count_st = v.style(tabular_text_style(p, FONT_META, ui.FACE_SEMIBOLD, FONT_META * 1.2, p.accent_highlight))
+    let unread_active = props.active is .Library && props.active_filter is .Unread
+    let done_active = props.active is .Library && props.active_filter is .Completed
+    let g_urow = v.open_row("status-unread", ui.Box {
+        w: .Fill,
+        h: .Fixed { pt: row_h - 4.0 },
+        style: if unread_active { status_active_st } else { flat_ghost_st },
+        pad: ui.Insets.xy(12.0, 0.0),
+        align: .Center,
+        justify: .SpaceBetween,
+    })
+    v.describe(if unread_active { ui.SELECTABLE | ui.SELECTED } else { ui.SELECTABLE }, "")
+    v.describe_click_label("Filter Unread series")
+    v.on_click(on_filter_status(.Unread))
+    v.label_styled("Unread", if unread_active { active_meta_st } else { muted_st })
+    if !props.unread_count_label.is_empty() {
+        v.label_styled(props.unread_count_label, if unread_active { active_count_st } else { muted_st })
+    }
+    v.end(move g_urow)
+
+    let g_drow = v.open_row("status-completed", ui.Box {
+        w: .Fill,
+        h: .Fixed { pt: row_h - 4.0 },
+        style: if done_active { status_active_st } else { flat_ghost_st },
+        pad: ui.Insets.xy(12.0, 0.0),
+        align: .Center,
+        justify: .SpaceBetween,
+    })
+    v.describe(if done_active { ui.SELECTABLE | ui.SELECTED } else { ui.SELECTABLE }, "")
+    v.describe_click_label("Filter Completed series")
+    v.on_click(on_filter_status(.Completed))
+    v.label_styled("Completed", if done_active { active_meta_st } else { muted_st })
+    if !props.completed_count_label.is_empty() {
+        v.label_styled(props.completed_count_label, if done_active { active_count_st } else { muted_st })
+    }
+    v.end(move g_drow)
+
+    v.rect("grp-rule-2", ui.Box { w: .Fill, h: .Fixed { pt: 1.0 }, style: rule_st })
+    let g_chd = v.open_row("collections-hd", ui.Box { w: .Fill, h: .Hug, pad: ui.Insets.xy(12.0, 0.0) })
+    v.label_styled("Collections & Folders", hd_st)
+    v.end(move g_chd)
+    let shown_cols = std.num.min<u64>(top_collections.len(), 2u64)
+    loop (ci: u64 = 0u64) {
+        if ci >= shown_cols { break }
+        let col = top_collections[ci]
+        let cid = col.id
+        let is_col_active = match props.active_filter {
+            .Collection { id } => props.active is .Library && id == cid,
+            _ => false,
+        }
+        let g_cr = v.open_row("top-col-$cid", ui.Box {
+            w: .Fill,
+            h: .Fixed { pt: row_h - 4.0 },
+            style: if is_col_active { status_active_st } else { flat_ghost_st },
+            pad: ui.Insets.xy(12.0, 0.0),
+            align: .Center,
+            justify: .SpaceBetween,
+        })
+        v.describe_click_label(col.name)
+        v.on_click(on_filter_status(.Collection { id: cid }))
+        v.text("lbl", col.name, if is_col_active { active_meta_st } else { muted_st })
+        if col.series_count > 0i64 {
+            v.label_styled("${col.series_count}", muted_st)
+        }
+        v.end(move g_cr)
+        continue(ci + 1u64)
+    }
+    let shown_flds = std.num.min<u64>(top_folders.len(), 2u64)
+    loop (fi: u64 = 0u64) {
+        if fi >= shown_flds { break }
+        let fld = top_folders[fi]
+        let fid = fld.id
+        let is_fld_active = match props.active_filter {
+            .Folder { id } => props.active is .Library && id == fid,
+            _ => false,
+        }
+        let g_fr = v.open_row("top-fld-$fid", ui.Box {
+            w: .Fill,
+            h: .Fixed { pt: row_h - 4.0 },
+            style: if is_fld_active { status_active_st } else { flat_ghost_st },
+            pad: ui.Insets.xy(12.0, 0.0),
+            align: .Center,
+            justify: .SpaceBetween,
+        })
+        v.describe_click_label(fld.name)
+        v.on_click(on_filter_status(.Folder { id: fid }))
+        v.text("lbl", fld.name, if is_fld_active { active_meta_st } else { muted_st })
+        if fld.series_count > 0u64 {
+            v.label_styled("${fld.series_count}", muted_st)
+        }
+        v.end(move g_fr)
+        continue(fi + 1u64)
+    }
+    let g_crow = v.open_row("col-summary", ui.Box {
+        w: .Fill,
+        h: .Fixed { pt: row_h - 4.0 },
+        style: flat_ghost_st,
+        pad: ui.Insets.xy(12.0, 0.0),
+        align: .Center,
+        justify: .SpaceBetween,
+    })
+    v.describe_click_label("Open Collections and Folders")
+    v.on_click(on_nav(.Collections))
+    v.label_styled("Browse all", muted_st)
+    if !props.collections_count_label.is_empty() {
+        v.label_styled(props.collections_count_label, muted_st)
+    }
+    v.end(move g_crow)
+    v.end(move g_nav_sc)
+    v.end(move g_top)
+
+    // Pinned footer: hairline rule + optional Quick Switch hint + Settings
+    let g_foot = v.open_col("${key_prefix}-foot", ui.Box { w: .Fill, h: .Hug, gap: 6.0 })
+    v.rect("foot-rule", ui.Box { w: .Fill, h: .Fixed { pt: 1.0 }, style: rule_st })
+    if show_switcher_hint {
+        let g_sw = v.open_row("switcher-trigger", ui.Box {
+            w: .Fill,
+            h: .Fixed { pt: 36.0 },
+            style: flat_ghost_st,
+            pad: ui.Insets.xy(12.0, 0.0),
+            align: .Center,
+            justify: .SpaceBetween,
+        })
+        v.describe_click_label("Open Command Palette")
+        v.on_click(on_open_switcher())
+        v.label_styled("Command Palette", muted_st)
+        keycap_chip(mut v, "ctrl-k", switcher_shortcut_label(), p)
+        v.end(move g_sw)
+    }
+    let set_active = props.active is .Settings
+    shell_nav_row(mut v, "nav-settings", p, .Settings, set_active, false, "", row_h, on_nav(.Settings))
+    v.end(move g_foot)
+}
+
+/// Renders the pure full-width inline editable search capsule (`TOPBAR_H = 48pt`, `blocks_input: false`).
+priv fn shell_search_capsule<Msg>(
+    mut v: ui.View<Msg>,
+    key: str,
+    p: ThemePalette,
+    query: str,
+    tier: ViewportTier,
+    on_search_change: |move str| -> Msg,
+    on_open_switcher: || -> Msg from {},
+) {
+    let icon_ink = p.ink_secondary
+    let pill_st = v.style(search_capsule_style(p))
+    let field_st = v.style(search_field_style(p))
+
+    let g = v.open_row(key, ui.Box {
+        w: .Fill,
+        h: .Fixed { pt: TOPBAR_H },
+        style: pill_st,
+        pad: ui.Insets.xy(16.0, 0.0),
+        gap: 10.0,
+        align: .Center,
+        justify: .SpaceBetween,
+    })
+    v.describe_click_label("Search library")
+    let g_left = v.open_row("left", ui.Box { w: .Fill, h: .Hug, gap: 10.0, align: .Center })
+    v.canvas_static("search-icon", ui.Size { w: 16.0, h: 16.0 }) { mut c =>
+        let stroke = ui.canvas.StrokeStyle { width: 1.6, ink: icon_ink }
+        c.arc(ui.canvas.Pt { x: 6.8, y: 6.8 }, 4.8, 0.0, 6.2831853, stroke)
+        c.line(ui.canvas.Pt { x: 10.4, y: 10.4 }, ui.canvas.Pt { x: 14.2, y: 14.2 }, stroke)
+    }
+    let spec = ui.FieldSpec {
+        w: .Fill,
+        h: .Fixed { pt: TOPBAR_H - 8.0 },
+        style: field_st,
+    }
+    v.field("search-input", "Search series, authors…", query, spec, on_search_change)
+    v.end(move g_left)
+    v.end(move g)
+}
+
+/// Renders the circular glossy Menu trigger button for Tablet.
+priv fn shell_menu_button<Msg>(
+    mut v: ui.View<Msg>,
+    key: str,
+    p: ThemePalette,
+    move on_toggle_drawer: Msg,
+) {
+    let base = surface_pill(p)
+    let g = open_glass_circle(mut v, key, p, TOPBAR_H, "Open menu", base, move on_toggle_drawer)
+    icon_menu(mut v, "menu-ico", 18.0, p.ink_primary)
+    v.end(move g)
+}
+
+/// Renders the floating circular Expand Sidebar `.glass-pill` button shown on Desktop when collapsed.
+priv fn shell_expand_rail_button<Msg>(
+    mut v: ui.View<Msg>,
+    key: str,
+    p: ThemePalette,
+    move on_toggle_rail: Msg,
+) {
+    let g = open_glass_circle(mut v, key, p, TOPBAR_H, "Show sidebar", surface_pill(p), move on_toggle_rail)
+    icon_sidebar(mut v, "sidebar-ico", 18.0, p.ink_primary)
+    v.end(move g)
+}
+
+/// Renders the 3-tier adaptive `shiro` shell wrapping `body` content.
+/// Non-modal floating glass layers always pass `blocks_input: false`.
+pub fn shell_frame<Msg>(
+    mut v: ui.View<Msg>,
+    p: ThemePalette,
+    props: ShellProps,
+    top_collections: [CollectionRow],
+    top_folders: [BrowseFolderRow],
+    on_nav: |NavDest| -> Msg from {},
+    on_filter_status: |SeriesFilter| -> Msg from {},
+    on_toggle_rail: || -> Msg from {},
+    on_toggle_drawer: || -> Msg from {},
+    on_search_change: |move str| -> Msg,
+    on_open_switcher: || -> Msg from {},
+    body: |mut ui.View<Msg>| -> (),
+) {
+    let tier = viewport_tier(props.viewport_w)
+    let backdrop_st = v.style(p.backdrop_style())
+    let rail_open: f32 = match tier {
+        .Desktop => v.spring("rail-open", if props.rail_collapsed { 0.0 } else { 1.0 }, motion.REFLOW),
+        _ => 0.0,
+    }
+    let rail_slot_w = ui.nonneg_f32(RAIL_W * rail_open)
+    let pad_left: f32 = match tier {
+        .Desktop => rail_slot_w + RAIL_INSET * rail_open + PAGE_PAD,
+        .Tablet => PAGE_PAD,
+        .Phone => PAGE_PAD_MOBILE,
+    }
+    let pad_right: f32 = match tier {
+        .Desktop => PAGE_PAD,
+        .Tablet => PAGE_PAD,
+        .Phone => PAGE_PAD_MOBILE,
+    }
+    let pad_top: f32 = match tier {
+        .Desktop => {
+            if props.show_search_bar {
+                TOPBAR_H + RAIL_INSET * 2.0
+            } else if props.rail_collapsed {
+                TOPBAR_H + RAIL_INSET * 2.0
+            } else {
+                PAGE_PAD
+            }
+        }
+        _ => shell_content_top_inset(props.viewport_w, props.show_search_bar),
+    }
+    let pad_bottom = shell_content_bottom_inset(props.viewport_w)
+
+    let g_root = v.open_stack("shell-root", ui.Box {
+        w: .Fill,
+        h: .Fill,
+        style: backdrop_st,
+        align: .Start,
+        justify: .Start,
+    })
+
+    // Layer 0: main page content
+    v.col("content-slot", ui.Box {
+        w: .Fill,
+        h: .Fill,
+        pad: ui.Insets {
+            left: pad_left,
+            top: pad_top,
+            right: pad_right,
+            bottom: pad_bottom,
+        },
+        align: .Start,
+        justify: .Start,
+    }, body)
+
+    // Layer 1: adaptive floating glass navigation chrome
+    match tier {
+        .Desktop => {
+            // Completely collapsible floating smoked-glass rail (slides off left edge to 0pt via `REFLOW`, zero text alpha fade).
+            if rail_open > 0.005 {
+                let rail_h = ui.nonneg_f32(props.viewport_h - RAIL_INSET * 2.0)
+                let rail_st = v.style(surface_slab(p, RADIUS_SLAB))
+                let clip_st = v.style(clip_children_style())
+                let clip_w = ui.nonneg_f32(rail_slot_w + RAIL_INSET * rail_open)
+
+                let g_clip = v.open_row("rail-clip", ui.Box {
+                    w: .Fixed { pt: clip_w },
+                    h: .Fill,
+                    style: clip_st,
+                    pad: ui.Insets { left: 0.0, top: RAIL_INSET, right: 0.0, bottom: RAIL_INSET },
+                    align: .Start,
+                    justify: .End,
+                })
+                let g_rail = v.open_col("rail", ui.Box {
+                    w: .Fixed { pt: RAIL_W },
+                    h: .Fixed { pt: rail_h },
+                    style: rail_st,
+                    pad: ui.Insets.all(14.0),
+                    gap: 10.0,
+                    align: .Start,
+                    justify: .SpaceBetween,
+                })
+                shell_rail_contents(
+                    mut v,
+                    "desk",
+                    p,
+                    props,
+                    top_collections,
+                    top_folders,
+                    40.0,
+                    "Hide sidebar",
+                    on_toggle_rail,
+                    false,
+                    on_nav,
+                    on_filter_status,
+                    on_open_switcher,
+                    true,
+                )
+                v.end(move g_rail)
+                v.end(move g_clip)
+            }
+
+            // Top row: mount when search bar is visible OR rail is collapsed so Expand button is NEVER stranded!
+            if props.show_search_bar || props.rail_collapsed {
+                let top_left = rail_slot_w + RAIL_INSET * rail_open + PAGE_PAD
+                let g_tb = v.open_row("topbar-anchor", ui.Box {
+                    w: .Fill,
+                    h: .Hug,
+                    pad: ui.Insets { left: top_left, top: RAIL_INSET, right: PAGE_PAD, bottom: 0.0 },
+                    gap: 10.0,
+                    align: .Center,
+                })
+                if props.rail_collapsed {
+                    shell_expand_rail_button(mut v, "expand-rail", p, on_toggle_rail())
+                }
+                if props.show_search_bar {
+                    shell_search_capsule(mut v, "search-capsule", p, props.search_query, tier, on_search_change, on_open_switcher)
+                }
+                v.end(move g_tb)
+            }
+        }
+        .Tablet => {
+            let g_tb = v.open_row("topbar-anchor", ui.Box {
+                w: .Fill,
+                h: .Hug,
+                pad: ui.Insets { left: DRAWER_INSET, top: DRAWER_INSET, right: PAGE_PAD, bottom: 0.0 },
+                gap: 12.0,
+                align: .Center,
+            })
+            shell_menu_button(mut v, "menu-btn", p, on_toggle_drawer())
+            if props.show_search_bar {
+                shell_search_capsule(mut v, "search-capsule", p, props.search_query, tier, on_search_change, on_open_switcher)
+            }
+            v.end(move g_tb)
+
+            // Horizontally sliding drawer driven by `v.spring("drawer-open", ..., motion.GLIDE)`
+            let dr_open = v.spring("drawer-open", if props.drawer_open { 1.0 } else { 0.0 }, motion.GLIDE)
+            if props.drawer_open || dr_open > 0.005 {
+                // Deeper scrim separation (Linux WGSL has no intra-window backdrop blur pass — see UT-3).
+                let scrim_alpha = (if p.is_light { 0.36 } else { 0.58 }) * ui.clamp01(dr_open)
+                let clip_st = v.style(clip_children_style())
+                let drawer_st = v.style(surface_slab(p, RADIUS_SLAB))
+                let drawer_h = ui.nonneg_f32(props.viewport_h - DRAWER_INSET * 2.0)
+                let slide_w = ui.nonneg_f32((RAIL_W + DRAWER_INSET) * ui.clamp01(dr_open))
+
+                let g_dl = v.open_stack("drawer-layer", ui.Box {
+                    w: .Fill,
+                    h: .Fill,
+                    align: .Start,
+                    justify: .Start,
+                })
+                // Clicking scrim dismisses drawer cleanly
+                blocking_scrim(mut v, "drawer-scrim", scrim_alpha, on_toggle_drawer())
+                v.key(.Escape, ui.Mods {}, on_toggle_drawer())
+
+                let g_dclip = v.open_row("drawer-clip", ui.Box {
+                    w: .Fixed { pt: slide_w },
+                    h: .Fill,
+                    style: clip_st,
+                    pad: ui.Insets { left: 0.0, top: DRAWER_INSET, right: 0.0, bottom: DRAWER_INSET },
+                    align: .Start,
+                    justify: .End,
+                })
+                let g_dr = v.open_col("drawer", ui.Box {
+                    w: .Fixed { pt: RAIL_W },
+                    h: .Fixed { pt: drawer_h },
+                    style: drawer_st,
+                    pad: ui.Insets.all(14.0),
+                    gap: 10.0,
+                    align: .Start,
+                    justify: .SpaceBetween,
+                })
+                shell_rail_contents(
+                    mut v,
+                    "tab",
+                    p,
+                    props,
+                    top_collections,
+                    top_folders,
+                    TOUCH_MIN,
+                    "Close menu",
+                    on_toggle_drawer,
+                    true,
+                    on_nav,
+                    on_filter_status,
+                    on_open_switcher,
+                    false,
+                )
+                v.end(move g_dr)
+                v.end(move g_dclip)
+                v.end(move g_dl)
+            }
+        }
+        .Phone => {
+            if props.show_search_bar {
+                let g_tb = v.open_row("topbar-anchor", ui.Box {
+                    w: .Fill,
+                    h: .Hug,
+                    pad: ui.Insets { left: DOCK_INSET, top: DOCK_INSET, right: DOCK_INSET, bottom: 0.0 },
+                    align: .Center,
+                })
+                shell_search_capsule(mut v, "search-capsule", p, props.search_query, tier, on_search_change, on_open_switcher)
+                v.end(move g_tb)
+            }
+
+            // Floating Phone Bottom Dock via shared `sliding_pill_bar` (`LEAD`/`TRAIL` sliding plate).
+            let dock_idle_st = v.style(idle_pill_tab_style(p))
+            let g_da = v.open_col("dock-anchor", ui.Box {
+                w: .Fill,
+                h: .Fill,
+                pad: ui.Insets.all(DOCK_INSET),
+                align: .Center,
+                justify: .End,
+            })
+            let dock_spec = PillBarSpec {
+                key: "bottom-dock",
+                plate_prefix: "dock",
+                grid_key: "dock-items",
+                spring_prefix: "dock",
+                count: NAV_DEST_COUNT,
+                active_ix: nav_dest_index(props.active),
+                height_pt: BOTTOM_NAV_H,
+                bar_pad: 6.0,
+                cell_pad_x: 2.0,
+            }
+            let (g_dock, g_ditems) = open_sliding_pill_bar(mut v, p, dock_spec)
+            loop (i: u64 = 0u64) {
+                if i >= NAV_DEST_COUNT { break }
+                let dest = nav_dest_at(i)
+                let active = props.active == dest
+                let ink = if active { p.ink_primary } else { p.ink_muted }
+                let ico_ink = if active { p.accent_highlight } else { p.ink_muted }
+                let lbl_st = v.style(text_style(p, FONT_META, ui.FACE_SEMIBOLD, FONT_META * 1.1, ink))
+                let g_slot = open_pill_slot(mut v, "dock", i, 2.0)
+                let g_item = v.open_col("dock-$i", ui.Box {
+                    w: .Fill,
+                    h: .Fill,
+                    min_w: TOUCH_MIN,
+                    min_h: TOUCH_MIN,
+                    style: dock_idle_st,
+                    gap: 3.0,
+                    align: .Center,
+                    justify: .Center,
+                })
+                v.describe(if active { ui.SELECTABLE | ui.SELECTED } else { ui.SELECTABLE }, "")
+                v.on_click(on_nav(dest))
+                nav_dest_icon(mut v, "ico", dest, 17.0, ico_ink)
+                v.label_styled(dest.dock_label(), lbl_st)
+                v.end(move g_item)
+                v.end(move g_slot)
+                continue(i + 1u64)
+            }
+            close_sliding_pill_bar(mut v, move g_dock, move g_ditems)
+            v.end(move g_da)
+        }
+    }
+
+    v.end(move g_root)
+}

@@ -1,0 +1,529 @@
+namespace shiro
+
+/// No `Copy`: exceeds 64 bytes and owns heap strings.
+pub struct SeriesSummary {
+    pub id: i64,
+    pub folder_id: i64,
+    pub path: str,
+    pub title: str,
+    pub sort_title: str,
+    pub author: Option<str>,
+    pub summary: Option<str>,
+    pub status: str,
+    pub read_mode: Option<str>,
+    pub cover_source: Option<str>,
+    pub cover_entry: Option<str>,
+    pub accent_top: Option<str>,
+    pub accent_bottom: Option<str>,
+    pub chapter_count: i64,
+    pub read_count: i64,
+    pub unread_count: i64,
+    pub last_read_at: Option<i64>,
+}
+
+/// No `Copy`: owns heap strings.
+pub struct ChapterRow {
+    pub id: i64,
+    pub series_id: i64,
+    pub path: str,
+    pub title: str,
+    pub chapter_num: Option<f64>,
+    pub volume_num: Option<f64>,
+    pub kind: str,
+    pub page_count: i64,
+    pub mtime: i64,
+    pub size_bytes: i64,
+    pub last_page: i64,
+    pub completed: bool,
+    pub new_flag: bool,
+    pub last_read_at: Option<i64>,
+}
+
+/// No `Copy`: owns heap strings.
+pub struct ContinueItem {
+    pub series_id: i64,
+    pub series_title: str,
+    pub chapter_id: i64,
+    pub chapter_title: str,
+    pub chapter_num: Option<f64>,
+    pub volume_num: Option<f64>,
+    pub last_page: i64,
+    pub page_count: i64,
+    pub cover_source: Option<str>,
+    pub cover_entry: Option<str>,
+    pub last_read_at: i64,
+}
+
+@derive(Copy, Eq, Show)
+pub enum SeriesFilter {
+    All,
+    Unread,
+    Reading,
+    Completed,
+    OnHold,
+    Collection { id: i64 },
+    Folder { id: i64 },
+}
+
+@derive(Copy, Eq, Show)
+pub enum SeriesSort {
+    TitleAsc,
+    TitleDesc,
+    RecentlyRead,
+    RecentlyAdded,
+    UnreadFirst,
+}
+
+fn filter_clause(filter: SeriesFilter) -> (str, Vec<bsqlite.OwnedVal>) {
+    match filter {
+        .All => ("", []),
+        .Unread => (" WHERE status = 'unread'", []),
+        .Reading => (" WHERE status = 'reading'", []),
+        .Completed => (" WHERE status = 'completed'", []),
+        .OnHold => (" WHERE status = 'on_hold'", []),
+        .Collection { id } => (
+            " WHERE id IN (SELECT series_id FROM series_collections WHERE collection_id = ?1)",
+            [.Int(id)],
+        ),
+        .Folder { id } => (" WHERE folder_id = ?1", [.Int(id)]),
+    }
+}
+
+fn order_clause(sort: SeriesSort) -> str {
+    match sort {
+        .TitleAsc => " ORDER BY sort_title ASC, id ASC",
+        .TitleDesc => " ORDER BY sort_title DESC, id DESC",
+        .RecentlyRead => " ORDER BY last_read_at DESC, sort_title ASC",
+        .RecentlyAdded => " ORDER BY added_at DESC, id DESC",
+        .UnreadFirst => " ORDER BY CASE WHEN unread_count > 0 THEN 0 ELSE 1 END ASC, sort_title ASC",
+    }
+}
+
+fn decode_series_row(rows: bsqlite.RowSet, r: u64) -> Option<SeriesSummary> {
+    let .Some(id_v) = rows.cell(r, 0) else { return .None }
+    let .Some(fid_v) = rows.cell(r, 1) else { return .None }
+    let .Some(path_v) = rows.cell(r, 2) else { return .None }
+    let .Some(title_v) = rows.cell(r, 3) else { return .None }
+    let .Some(sort_v) = rows.cell(r, 4) else { return .None }
+    let .Some(status_v) = rows.cell(r, 7) else { return .None }
+    let author: Option<str> = match rows.cell(r, 5) { .Some(v) => val_as_opt_str(v), .None => .None }
+    let summary: Option<str> = match rows.cell(r, 6) { .Some(v) => val_as_opt_str(v), .None => .None }
+    let read_mode: Option<str> = match rows.cell(r, 8) { .Some(v) => val_as_opt_str(v), .None => .None }
+    let cover_source: Option<str> = match rows.cell(r, 9) { .Some(v) => val_as_opt_str(v), .None => .None }
+    let cover_entry: Option<str> = match rows.cell(r, 10) { .Some(v) => val_as_opt_str(v), .None => .None }
+    let accent_top: Option<str> = match rows.cell(r, 11) { .Some(v) => val_as_opt_str(v), .None => .None }
+    let accent_bottom: Option<str> = match rows.cell(r, 12) { .Some(v) => val_as_opt_str(v), .None => .None }
+    let chapter_count: i64 = match rows.cell(r, 13) { .Some(v) => val_as_i64(v), .None => 0 }
+    let read_count: i64 = match rows.cell(r, 14) { .Some(v) => val_as_i64(v), .None => 0 }
+    let unread_count: i64 = match rows.cell(r, 15) { .Some(v) => val_as_i64(v), .None => 0 }
+    let last_read_at: Option<i64> = match rows.cell(r, 16) { .Some(v) => val_as_opt_i64(v), .None => .None }
+    .Some(SeriesSummary {
+        id: val_as_i64(id_v),
+        folder_id: val_as_i64(fid_v),
+        path: val_as_str(path_v),
+        title: val_as_str(title_v),
+        sort_title: val_as_str(sort_v),
+        author,
+        summary,
+        status: val_as_str(status_v),
+        read_mode,
+        cover_source,
+        cover_entry,
+        accent_top,
+        accent_bottom,
+        chapter_count,
+        read_count,
+        unread_count,
+        last_read_at,
+    })
+}
+
+const SERIES_SELECT_COLS: str = "SELECT id, folder_id, path, title, sort_title, author, summary, status, read_mode, cover_source, cover_entry, accent_top, accent_bottom, chapter_count, read_count, unread_count, last_read_at FROM series"
+const SERIES_GRID_SELECT_COLS: str = "SELECT id, folder_id, path, title, sort_title, author, NULL, status, read_mode, cover_source, cover_entry, accent_top, accent_bottom, chapter_count, read_count, unread_count, last_read_at FROM series"
+
+/// Returns `(total, unread, completed)` series counts in one cached SQL pass.
+pub fn LibraryDb.count_status_summary(mut ldb: LibraryDb) -> (u64, u64, u64) needs { std.sys.Fs } fails { bsqlite.Error } {
+    let tot: i64 = 0i64
+    let unr: i64 = 0i64
+    let cmp: i64 = 0i64
+    ldb.stmt_count_status_summary.clear_bindings()?
+    {
+        errdefer { reset_stmt_clean(mut ldb.stmt_count_status_summary, mut ldb.db) }
+        if ldb.stmt_count_status_summary.step(mut ldb.db)? is .Row {
+            let c0 = ldb.stmt_count_status_summary.column(0u32)?
+            let c1 = ldb.stmt_count_status_summary.column(1u32)?
+            let c2 = ldb.stmt_count_status_summary.column(2u32)?
+            tot = val_as_i64(c0)
+            unr = val_as_i64(c1)
+            cmp = val_as_i64(c2)
+        }
+        reset_stmt_clean(mut ldb.stmt_count_status_summary, mut ldb.db)
+    }
+    (
+        if tot > 0i64 { tot.to_u64() } else { 0u64 },
+        if unr > 0i64 { unr.to_u64() } else { 0u64 },
+        if cmp > 0i64 { cmp.to_u64() } else { 0u64 },
+    )
+}
+
+/// Projects lightweight `(id, title)` index using a cached statement with pre-sized buffers.
+pub fn LibraryDb.list_series_titles_with_cap(mut ldb: LibraryDb, cap: u64) -> (Vec<i64>, Vec<str>) needs { std.sys.Fs } fails { bsqlite.Error } {
+    let ids: Vec<i64> = Vec.with_capacity(cap)
+    let titles: Vec<str> = Vec.with_capacity(cap)
+    ldb.stmt_list_series_titles.clear_bindings()?
+    {
+        errdefer { reset_stmt_clean(mut ldb.stmt_list_series_titles, mut ldb.db) }
+        loop {
+            if !(ldb.stmt_list_series_titles.step(mut ldb.db)? is .Row) { break }
+            let id_v = ldb.stmt_list_series_titles.column(0u32)?
+            let t_v = ldb.stmt_list_series_titles.column(1u32)?
+            ids.push(val_as_i64(id_v))
+            titles.push(val_as_str(t_v))
+        }
+        reset_stmt_clean(mut ldb.stmt_list_series_titles, mut ldb.db)
+    }
+    (ids, titles)
+}
+
+/// Projects lightweight `(id, title)` index using a cached statement for instant in-memory fuzzy search.
+pub fn LibraryDb.list_series_titles(mut ldb: LibraryDb) -> (Vec<i64>, Vec<str>) needs { std.sys.Fs } fails { bsqlite.Error } {
+    ldb.list_series_titles_with_cap(0u64)?
+}
+
+fn read_series_summary_from_stmt(st: bsqlite.Statement) -> SeriesSummary fails { bsqlite.Error } {
+    let id_v = st.column(0u32)?
+    let fid_v = st.column(1u32)?
+    let path_v = st.column(2u32)?
+    let title_v = st.column(3u32)?
+    let sort_v = st.column(4u32)?
+    let author_v = st.column(5u32)?
+    let summary_v = st.column(6u32)?
+    let status_v = st.column(7u32)?
+    let rm_v = st.column(8u32)?
+    let csrc_v = st.column(9u32)?
+    let cent_v = st.column(10u32)?
+    let at_v = st.column(11u32)?
+    let ab_v = st.column(12u32)?
+    let cc_v = st.column(13u32)?
+    let rc_v = st.column(14u32)?
+    let uc_v = st.column(15u32)?
+    let lr_v = st.column(16u32)?
+    SeriesSummary {
+        id: val_as_i64(id_v),
+        folder_id: val_as_i64(fid_v),
+        path: val_as_str(path_v),
+        title: val_as_str(title_v),
+        sort_title: val_as_str(sort_v),
+        author: val_as_opt_str(author_v),
+        summary: val_as_opt_str(summary_v),
+        status: val_as_str(status_v),
+        read_mode: val_as_opt_str(rm_v),
+        cover_source: val_as_opt_str(csrc_v),
+        cover_entry: val_as_opt_str(cent_v),
+        accent_top: val_as_opt_str(at_v),
+        accent_bottom: val_as_opt_str(ab_v),
+        chapter_count: val_as_i64(cc_v),
+        read_count: val_as_i64(rc_v),
+        unread_count: val_as_i64(uc_v),
+        last_read_at: val_as_opt_i64(lr_v),
+    }
+}
+
+fn query_series_grid_stmt(
+    mut st: bsqlite.Statement,
+    mut db: bsqlite.Database,
+    offset: i64,
+    limit: i64,
+) -> Vec<SeriesSummary> needs { std.sys.Fs } fails { bsqlite.Error } {
+    let cap = if limit > 0i64 { limit.to_u64() } else { 0u64 }
+    let out: Vec<SeriesSummary> = Vec.with_capacity(cap)
+    st.clear_bindings()?
+    st.bind(1u32, .Int(limit))?
+    st.bind(2u32, .Int(offset))?
+    {
+        errdefer { reset_stmt_clean(mut st, mut db) }
+        loop {
+            if !(st.step(mut db)? is .Row) { break }
+            out.push(read_series_summary_from_stmt(st)?)
+        }
+        reset_stmt_clean(mut st, mut db)
+    }
+    out
+}
+
+/// Fetches slim grid rows (omitting `summary` TEXT blobs) for an exact ordered list of series IDs.
+pub fn LibraryDb.query_series_grid_by_ids(
+    mut ldb: LibraryDb,
+    ordered_ids: [i64],
+) -> Vec<SeriesSummary> needs { std.sys.Fs } fails { bsqlite.Error } {
+    if ordered_ids.is_empty() {
+        return []
+    }
+    let sql = std.text.with_capacity(SERIES_GRID_SELECT_COLS.len() + 16u64 + ordered_ids.len() * 6u64)
+    sql.push(SERIES_GRID_SELECT_COLS)
+    sql.push(" WHERE id IN (")
+    let params: Vec<bsqlite.OwnedVal> = Vec.with_capacity(ordered_ids.len())
+    let r: u64 = 0u64
+    while r < ordered_ids.len() {
+        if r > 0u64 { sql.push(", ") }
+        sql.push_byte('?')
+        std.text.push_u64(mut sql, r + 1u64)
+        params.push(.Int(ordered_ids[r]))
+        r += 1u64
+    }
+    sql.push_byte(')')
+    let full_rows = ldb.db.query_params(sql, params.view_of())?
+    let by_id: Map<i64, SeriesSummary> = Map.new()
+    let f: u64 = 0u64
+    while f < full_rows.len() {
+        if decode_series_row(full_rows, f) is .Some(item) {
+            let sid = item.id
+            by_id.insert(sid, move item)
+        }
+        f += 1u64
+    }
+    let out: Vec<SeriesSummary> = Vec.with_capacity(ordered_ids.len())
+    for sid in ordered_ids {
+        if by_id.remove(sid) is .Some(item) {
+            out.push(move item)
+        }
+    }
+    out
+}
+
+/// Queries a paginated window of slim Library grid rows (omits unused `summary` TEXT blobs).
+pub fn LibraryDb.query_series_grid_window(
+    mut ldb: LibraryDb,
+    filter: SeriesFilter,
+    sort: SeriesSort,
+    offset: i64,
+    limit: i64,
+) -> Vec<SeriesSummary> needs { std.sys.Fs } fails { bsqlite.Error } {
+    // Fast path: stream directly from cached prepared statement (zero SQL compile, zero RowSet copy).
+    if filter is .All {
+        return match sort {
+            .TitleAsc => query_series_grid_stmt(mut ldb.stmt_grid_all_title_asc, mut ldb.db, offset, limit)?,
+            .TitleDesc => query_series_grid_stmt(mut ldb.stmt_grid_all_title_desc, mut ldb.db, offset, limit)?,
+            .RecentlyRead => query_series_grid_stmt(mut ldb.stmt_grid_all_recent, mut ldb.db, offset, limit)?,
+            .RecentlyAdded => query_series_grid_stmt(mut ldb.stmt_grid_all_added, mut ldb.db, offset, limit)?,
+            .UnreadFirst => query_series_grid_stmt(mut ldb.stmt_grid_all_unread, mut ldb.db, offset, limit)?,
+        }
+    }
+    let (where_sql, params) = filter_clause(filter)
+    let ord_sql = order_clause(sort)
+    let p1 = params.len() + 1u64
+    let p2 = params.len() + 2u64
+    let sql = std.text.with_capacity(SERIES_GRID_SELECT_COLS.len() + where_sql.len() + ord_sql.len() + 24u64)
+    sql.push(SERIES_GRID_SELECT_COLS)
+    sql.push(where_sql)
+    sql.push(ord_sql)
+    sql.push(" LIMIT ?")
+    std.text.push_u64(mut sql, p1)
+    sql.push(" OFFSET ?")
+    std.text.push_u64(mut sql, p2)
+    params.push(.Int(limit))
+    params.push(.Int(offset))
+    let rows = ldb.db.query_params(sql, params.view_of())?
+    let out: Vec<SeriesSummary> = Vec.with_capacity(rows.len())
+    let i: u64 = 0u64
+    while i < rows.len() {
+        if decode_series_row(rows, i) is .Some(item) {
+            out.push(move item)
+        }
+        i += 1u64
+    }
+    out
+}
+
+/// Counts total series matching `filter` for virtualized grid sizing.
+pub fn LibraryDb.count_series(mut ldb: LibraryDb, filter: SeriesFilter) -> i64 needs { std.sys.Fs } fails { bsqlite.Error } {
+    let (where_sql, params) = filter_clause(filter)
+    let sql = "SELECT COUNT(*) FROM series"
+    sql.push(where_sql)
+    let rows = ldb.db.query_params(sql, params.view_of())?
+    match rows.cell(0, 0) {
+        .Some(v) => val_as_i64(v),
+        .None => 0,
+    }
+}
+
+/// Queries a paginated/virtualized window of series matching `filter` and `sort`.
+pub fn LibraryDb.query_series_by_id(
+    mut ldb: LibraryDb,
+    series_id: i64,
+) -> Option<SeriesSummary> needs { std.sys.Fs } fails { bsqlite.Error } {
+    let out: Option<SeriesSummary> = .None
+    ldb.stmt_series_by_id.clear_bindings()?
+    ldb.stmt_series_by_id.bind(1u32, .Int(series_id))?
+    {
+        errdefer { reset_stmt_clean(mut ldb.stmt_series_by_id, mut ldb.db) }
+        if ldb.stmt_series_by_id.step(mut ldb.db)? is .Row {
+            out = .Some(read_series_summary_from_stmt(ldb.stmt_series_by_id)?)
+        }
+        reset_stmt_clean(mut ldb.stmt_series_by_id, mut ldb.db)
+    }
+    out
+}
+
+pub fn LibraryDb.query_series_window(
+    mut ldb: LibraryDb,
+    filter: SeriesFilter,
+    sort: SeriesSort,
+    offset: i64,
+    limit: i64,
+) -> Vec<SeriesSummary> needs { std.sys.Fs } fails { bsqlite.Error } {
+    let (where_sql, params) = filter_clause(filter)
+    let p1 = params.len() + 1
+    let p2 = params.len() + 2
+    let sql = SERIES_SELECT_COLS.clone()
+    sql.push(where_sql)
+    sql.push(order_clause(sort))
+    sql.push(" LIMIT ?$p1 OFFSET ?$p2")
+    params.push(.Int(limit))
+    params.push(.Int(offset))
+
+    let rows = ldb.db.query_params(sql, params.view_of())?
+    let out: Vec<SeriesSummary> = Vec.with_capacity(rows.len())
+    let i: u64 = 0
+    while i < rows.len() {
+        if decode_series_row(rows, i) is .Some(item) {
+            out.push(move item)
+        }
+        i += 1
+    }
+    out
+}
+
+/// Queries the Continue Reading strip using a cached statement ordered by most recently read chapters.
+pub fn LibraryDb.query_continue_reading(mut ldb: LibraryDb, limit: i64) -> Vec<ContinueItem> needs { std.sys.Fs } fails { bsqlite.Error } {
+    let cap = if limit > 0i64 { limit.to_u64() } else { 0u64 }
+    let out: Vec<ContinueItem> = Vec.with_capacity(cap)
+    ldb.stmt_continue_reading.clear_bindings()?
+    ldb.stmt_continue_reading.bind(1u32, .Int(limit))?
+    {
+        errdefer { reset_stmt_clean(mut ldb.stmt_continue_reading, mut ldb.db) }
+        loop {
+            if !(ldb.stmt_continue_reading.step(mut ldb.db)? is .Row) { break }
+            let sid = ldb.stmt_continue_reading.column(0u32)?
+            let stitle = ldb.stmt_continue_reading.column(1u32)?
+            let cid = ldb.stmt_continue_reading.column(2u32)?
+            let ctitle = ldb.stmt_continue_reading.column(3u32)?
+            let cnum = ldb.stmt_continue_reading.column(4u32)?
+            let vnum = ldb.stmt_continue_reading.column(5u32)?
+            let lpage = ldb.stmt_continue_reading.column(6u32)?
+            let pcount = ldb.stmt_continue_reading.column(7u32)?
+            let csrc = ldb.stmt_continue_reading.column(8u32)?
+            let cent = ldb.stmt_continue_reading.column(9u32)?
+            let lts = ldb.stmt_continue_reading.column(10u32)?
+            out.push(ContinueItem {
+                series_id: val_as_i64(sid),
+                series_title: val_as_str(stitle),
+                chapter_id: val_as_i64(cid),
+                chapter_title: val_as_str(ctitle),
+                chapter_num: val_as_opt_f64(cnum),
+                volume_num: val_as_opt_f64(vnum),
+                last_page: val_as_i64(lpage),
+                page_count: val_as_i64(pcount),
+                cover_source: val_as_opt_str(csrc),
+                cover_entry: val_as_opt_str(cent),
+                last_read_at: val_as_i64(lts),
+            })
+        }
+        reset_stmt_clean(mut ldb.stmt_continue_reading, mut ldb.db)
+    }
+    out
+}
+
+/// Queries all chapters for a series using a cached prepared statement ordered by volume and chapter number.
+pub fn LibraryDb.query_chapters_for_series(mut ldb: LibraryDb, series_id: i64) -> Vec<ChapterRow> needs { std.sys.Fs } fails { bsqlite.Error } {
+    let out: Vec<ChapterRow> = []
+    ldb.stmt_chapters_for_series.clear_bindings()?
+    ldb.stmt_chapters_for_series.bind(1u32, .Int(series_id))?
+    {
+        errdefer { reset_stmt_clean(mut ldb.stmt_chapters_for_series, mut ldb.db) }
+        loop {
+            if !(ldb.stmt_chapters_for_series.step(mut ldb.db)? is .Row) { break }
+            let id_v = ldb.stmt_chapters_for_series.column(0u32)?
+            let sid_v = ldb.stmt_chapters_for_series.column(1u32)?
+            let path_v = ldb.stmt_chapters_for_series.column(2u32)?
+            let title_v = ldb.stmt_chapters_for_series.column(3u32)?
+            let cnum_v = ldb.stmt_chapters_for_series.column(4u32)?
+            let vnum_v = ldb.stmt_chapters_for_series.column(5u32)?
+            let kind_v = ldb.stmt_chapters_for_series.column(6u32)?
+            let pcount_v = ldb.stmt_chapters_for_series.column(7u32)?
+            let mtime_v = ldb.stmt_chapters_for_series.column(8u32)?
+            let size_v = ldb.stmt_chapters_for_series.column(9u32)?
+            let lpage_v = ldb.stmt_chapters_for_series.column(10u32)?
+            let comp_v = ldb.stmt_chapters_for_series.column(11u32)?
+            let new_v = ldb.stmt_chapters_for_series.column(12u32)?
+            let lread_v = ldb.stmt_chapters_for_series.column(13u32)?
+            out.push(ChapterRow {
+                id: val_as_i64(id_v),
+                series_id: val_as_i64(sid_v),
+                path: val_as_str(path_v),
+                title: val_as_str(title_v),
+                chapter_num: val_as_opt_f64(cnum_v),
+                volume_num: val_as_opt_f64(vnum_v),
+                kind: val_as_str(kind_v),
+                page_count: val_as_i64(pcount_v),
+                mtime: val_as_i64(mtime_v),
+                size_bytes: val_as_i64(size_v),
+                last_page: val_as_i64(lpage_v),
+                completed: val_as_i64(comp_v) != 0,
+                new_flag: val_as_i64(new_v) != 0,
+                last_read_at: val_as_opt_i64(lread_v),
+            })
+        }
+        reset_stmt_clean(mut ldb.stmt_chapters_for_series, mut ldb.db)
+    }
+    out
+}
+
+/// Fuzzy-searches series titles using `pkg/fuzzy`'s `Matcher.rank_lines` and cached `stmt_list_series_titles`.
+/// Projects only `(id, title)` during ranking and fetches full `SeriesSummary` rows
+/// only for the top matched IDs to avoid scanning large `summary` TEXT columns.
+pub fn LibraryDb.search_series_fuzzy(mut ldb: LibraryDb, query: str, limit: u64) -> Vec<SeriesSummary> needs { std.sys.Fs } fails { bsqlite.Error } {
+    if query.trim().is_empty() {
+        return ldb.query_series_window(.All, .RecentlyRead, 0, limit.to_i64())?
+    }
+    let (ids, titles) = ldb.list_series_titles()?
+    let matcher = fuzzy.Matcher.new(.Smart)
+    let ranked = matcher.rank_lines(query, titles.view_of(), limit, .Fuzzy)
+    if ranked.is_empty() {
+        return []
+    }
+
+    let sql = std.text.with_capacity(SERIES_SELECT_COLS.len() + 16u64 + ranked.len() * 6u64)
+    sql.push(SERIES_SELECT_COLS)
+    sql.push(" WHERE id IN (")
+    let params: Vec<bsqlite.OwnedVal> = Vec.with_capacity(ranked.len())
+    let r: u64 = 0
+    while r < ranked.len() {
+        if r > 0 { sql.push(", ") }
+        sql.push_byte('?')
+        std.text.push_u64(mut sql, r + 1u64)
+        params.push(.Int(ids[ranked[r].index]))
+        r += 1
+    }
+    sql.push_byte(')')
+
+    let full_rows = ldb.db.query_params(sql, params.view_of())?
+    let by_id: Map<i64, SeriesSummary> = Map.new()
+    let f: u64 = 0
+    while f < full_rows.len() {
+        if decode_series_row(full_rows, f) is .Some(item) {
+            let sid = item.id
+            by_id.insert(sid, move item)
+        }
+        f += 1
+    }
+
+    let out: Vec<SeriesSummary> = Vec.with_capacity(ranked.len())
+    for hit in ranked {
+        let sid = ids[hit.index]
+        if by_id.remove(sid) is .Some(item) {
+            out.push(move item)
+        }
+    }
+    out
+}
