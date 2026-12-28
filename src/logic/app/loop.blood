@@ -1480,6 +1480,68 @@ pub fn flush_reader_progress_if_dirty(mut s: AppState, mut ldb: LibraryDb) needs
     }
 }
 
+priv fn app_key_msg(key: str, ctrl: bool, shift: bool) -> AppMsg {
+    AppMsg.KeyInput { key: key.clone(), ctrl, shift }
+}
+
+priv fn render_global_modals(mut v: ui.View<AppMsg>, mut s: AppState) {
+    if s.switcher_open {
+        if s.switcher_results_dirty {
+            s.switcher_results = rank_switcher_titles(s.switcher_titles.view_of(), s.switcher_query, SWITCHER_MAX_RESULTS)
+            s.switcher_results_dirty = false
+        }
+        let sw_props = SwitcherProps {
+            open: true,
+            query: s.switcher_query.clone(),
+            selected_index: s.switcher_index,
+            viewport_w: s.viewport_w,
+            viewport_h: s.viewport_h,
+        }
+        switcher_modal_ranked(
+            mut v,
+            "quick-switcher",
+            s.palette,
+            sw_props,
+            s.switcher_all,
+            s.switcher_results,
+            || AppMsg.CloseSwitcher,
+            AppMsg.SwitcherUp,
+            AppMsg.SwitcherDown,
+            |move query| AppMsg.SwitcherQuery { query },
+            |id| AppMsg.SwitcherSelect { id },
+        )
+    }
+
+    if s.help_open {
+        help_modal(mut v, "help-modal", s.palette, s.shortcuts, s.viewport_w, || AppMsg.ToggleHelp)
+    }
+}
+
+priv fn current_input_scope(s: AppState) -> InputScope {
+    if s.switcher_open || s.help_open || s.settings_confirm_open || s.detail_props.confirm_dialog_open {
+        .Modal
+    } else {
+        match s.route {
+            .Library => .Library,
+            .Continue => .Continue,
+            .Collections => .Collections,
+            .Detail { .. } => .Detail,
+            .Reader { .. } => .Reader,
+            .Settings => .Settings,
+        }
+    }
+}
+
+priv fn resolve_key_input(mut s: AppState, key: str, ctrl: bool, shift: bool) -> (InputScope, InputAction, bool) {
+    if s.help_open && key == "?" && !ctrl {
+        s.help_open = false
+        return (.Modal, .None, true)
+    }
+    let scope = current_input_scope(s)
+    let action = resolve_key(mut s.key_state, scope, key, ctrl, shift, s.reader_rtl)
+    (scope, action, false)
+}
+
 /// Draws the current `AppState` route into `v`.
 pub fn draw_app(mut s: AppState, mut v: ui.View<AppMsg>) {
     if s.route is .Reader { .. } {
@@ -1597,32 +1659,9 @@ pub fn draw_app(mut s: AppState, mut v: ui.View<AppMsg>) {
             mode_rev: s.reader_mode_rev,
         }
         let g_rk = v.open_stack("reader-keys", ui.Box { w: .Fill, h: .Fill })
-        v.key(.Escape, ui.Mods {}, AppMsg.KeyInput { key: "Escape", ctrl: false, shift: false })
-        v.key(.Backspace, ui.Mods {}, AppMsg.KeyInput { key: "Backspace", ctrl: false, shift: false })
-        v.key(.Space, ui.Mods {}, AppMsg.KeyInput { key: "Space", ctrl: false, shift: false })
-        v.key(.Space, ui.Mods { shift: true }, AppMsg.KeyInput { key: "Space", ctrl: false, shift: true })
-        v.key(.Enter, ui.Mods {}, AppMsg.KeyInput { key: "Enter", ctrl: false, shift: false })
-        v.key(.Left, ui.Mods {}, AppMsg.KeyInput { key: "Left", ctrl: false, shift: false })
-        v.key(.Right, ui.Mods {}, AppMsg.KeyInput { key: "Right", ctrl: false, shift: false })
-        v.key(.Up, ui.Mods {}, AppMsg.KeyInput { key: "Up", ctrl: false, shift: false })
-        v.key(.Down, ui.Mods {}, AppMsg.KeyInput { key: "Down", ctrl: false, shift: false })
-        v.key(.Char { ch: 'h' }, ui.Mods {}, AppMsg.KeyInput { key: "h", ctrl: false, shift: false })
-        v.key(.Char { ch: 'l' }, ui.Mods {}, AppMsg.KeyInput { key: "l", ctrl: false, shift: false })
-        v.key(.Char { ch: 'j' }, ui.Mods {}, AppMsg.KeyInput { key: "j", ctrl: false, shift: false })
-        v.key(.Char { ch: 'k' }, ui.Mods {}, AppMsg.KeyInput { key: "k", ctrl: false, shift: false })
-        v.key(.Char { ch: 'g' }, ui.Mods {}, AppMsg.KeyInput { key: "g", ctrl: false, shift: false })
-        v.key(.Char { ch: 'G' }, ui.Mods { shift: true }, AppMsg.KeyInput { key: "G", ctrl: false, shift: true })
-        v.key(.Char { ch: 'd' }, ui.Mods {}, AppMsg.KeyInput { key: "d", ctrl: false, shift: false })
-        v.key(.Char { ch: 'w' }, ui.Mods {}, AppMsg.KeyInput { key: "w", ctrl: false, shift: false })
-        v.key(.Char { ch: 'r' }, ui.Mods {}, AppMsg.KeyInput { key: "r", ctrl: false, shift: false })
-        v.key(.Char { ch: 'o' }, ui.Mods {}, AppMsg.KeyInput { key: "o", ctrl: false, shift: false })
-        v.key(.Char { ch: 'm' }, ui.Mods {}, AppMsg.KeyInput { key: "m", ctrl: false, shift: false })
-        v.key(.Char { ch: 'f' }, ui.Mods {}, AppMsg.KeyInput { key: "f", ctrl: false, shift: false })
-        v.key(.Char { ch: '?' }, ui.Mods {}, AppMsg.KeyInput { key: "?", ctrl: false, shift: false })
-        v.key(.Char { ch: '+' }, ui.Mods {}, AppMsg.KeyInput { key: "+", ctrl: false, shift: false })
-        v.key(.Char { ch: '=' }, ui.Mods {}, AppMsg.KeyInput { key: "=", ctrl: false, shift: false })
-        v.key(.Char { ch: '-' }, ui.Mods {}, AppMsg.KeyInput { key: "-", ctrl: false, shift: false })
-        v.key(.Char { ch: '0' }, ui.Mods {}, AppMsg.KeyInput { key: "0", ctrl: false, shift: false })
+        let reader_modal = s.switcher_open || s.help_open
+        let rk_scope: InputScope = if reader_modal { .Modal } else { .Reader }
+        bind_scope_keys(mut v, rk_scope, true, s.help_open, app_key_msg)
         reader_view(
             mut v,
             s.palette,
@@ -1642,6 +1681,7 @@ pub fn draw_app(mut s: AppState, mut v: ui.View<AppMsg>) {
             let reader_toast_top: f32 = if s.reader_hud_visible { 72.0 } else { 16.0 }
             toast_pill(mut v, "status-toast", s.palette, toast_msg, toast_tone, reader_toast_top, s.viewport_w, AppMsg.DismissToast)
         }
+        render_global_modals(mut v, mut s)
         v.end(move g_rk)
         return
     }
@@ -1680,30 +1720,9 @@ pub fn draw_app(mut s: AppState, mut v: ui.View<AppMsg>) {
         if is_phone { s.detail_props.menu_open = false }
     }
     let g_sk = v.open_stack("shell-keys", ui.Box { w: .Fill, h: .Fill })
-    v.key(.Char { ch: 'k' }, ui.Mods { ctrl: true }, AppMsg.KeyInput { key: "k", ctrl: true, shift: false })
-    v.key(.Char { ch: 'r' }, ui.Mods { ctrl: true }, AppMsg.KeyInput { key: "r", ctrl: true, shift: false })
-    v.key(.Char { ch: 'k' }, ui.Mods { cmd: true }, AppMsg.KeyInput { key: "k", ctrl: true, shift: false })
-    v.key(.Char { ch: 'r' }, ui.Mods { cmd: true }, AppMsg.KeyInput { key: "r", ctrl: true, shift: false })
-    v.key(.Char { ch: '[' }, ui.Mods {}, AppMsg.KeyInput { key: "[", ctrl: false, shift: false })
-    v.key(.Char { ch: '/' }, ui.Mods {}, AppMsg.KeyInput { key: "/", ctrl: false, shift: false })
-    v.key(.Char { ch: '?' }, ui.Mods {}, AppMsg.KeyInput { key: "?", ctrl: false, shift: false })
-    v.key(.Char { ch: 'h' }, ui.Mods {}, AppMsg.KeyInput { key: "h", ctrl: false, shift: false })
-    v.key(.Char { ch: 'j' }, ui.Mods {}, AppMsg.KeyInput { key: "j", ctrl: false, shift: false })
-    v.key(.Char { ch: 'k' }, ui.Mods {}, AppMsg.KeyInput { key: "k", ctrl: false, shift: false })
-    v.key(.Char { ch: 'l' }, ui.Mods {}, AppMsg.KeyInput { key: "l", ctrl: false, shift: false })
-    v.key(.Char { ch: 'g' }, ui.Mods {}, AppMsg.KeyInput { key: "g", ctrl: false, shift: false })
-    v.key(.Char { ch: 'G' }, ui.Mods { shift: true }, AppMsg.KeyInput { key: "G", ctrl: false, shift: true })
-    v.key(.Left, ui.Mods {}, AppMsg.KeyInput { key: "Left", ctrl: false, shift: false })
-    v.key(.Right, ui.Mods {}, AppMsg.KeyInput { key: "Right", ctrl: false, shift: false })
-    v.key(.Up, ui.Mods {}, AppMsg.KeyInput { key: "Up", ctrl: false, shift: false })
-    v.key(.Down, ui.Mods {}, AppMsg.KeyInput { key: "Down", ctrl: false, shift: false })
-    v.key(.Enter, ui.Mods {}, AppMsg.KeyInput { key: "Enter", ctrl: false, shift: false })
-    if s.route is .Detail { .. } || s.route is .Settings || (s.route is .Library && !(s.library_open_menu is .None)) {
-        v.key(.Escape, ui.Mods {}, AppMsg.KeyInput { key: "Escape", ctrl: false, shift: false })
-        if !s.detail_props.menu_open && (s.open_menu is .None) && (s.library_open_menu is .None) {
-            v.key(.Backspace, ui.Mods {}, AppMsg.KeyInput { key: "Backspace", ctrl: false, shift: false })
-        }
-    }
+    let sk_scope = current_input_scope(s)
+    let allow_bs = (s.route is .Detail { .. } || s.route is .Settings) && !s.detail_props.menu_open && (s.open_menu is .None) && (s.library_open_menu is .None)
+    bind_scope_keys(mut v, sk_scope, allow_bs, s.help_open, app_key_msg)
     shell_frame(
         mut v,
         s.palette,
@@ -1895,36 +1914,7 @@ pub fn draw_app(mut s: AppState, mut v: ui.View<AppMsg>) {
         },
     )
 
-    if s.switcher_open {
-        if s.switcher_results_dirty {
-            s.switcher_results = rank_switcher_titles(s.switcher_titles.view_of(), s.switcher_query, SWITCHER_MAX_RESULTS)
-            s.switcher_results_dirty = false
-        }
-        let sw_props = SwitcherProps {
-            open: true,
-            query: s.switcher_query.clone(),
-            selected_index: s.switcher_index,
-            viewport_w: s.viewport_w,
-            viewport_h: s.viewport_h,
-        }
-        switcher_modal_ranked(
-            mut v,
-            "quick-switcher",
-            s.palette,
-            sw_props,
-            s.switcher_all,
-            s.switcher_results,
-            || AppMsg.CloseSwitcher,
-            AppMsg.SwitcherUp,
-            AppMsg.SwitcherDown,
-            |move query| AppMsg.SwitcherQuery { query },
-            |id| AppMsg.SwitcherSelect { id },
-        )
-    }
-
-    if s.help_open {
-        help_modal(mut v, "help-modal", s.palette, s.shortcuts, s.viewport_w, || AppMsg.ToggleHelp)
-    }
+    render_global_modals(mut v, mut s)
 
     if s.route is .Detail { .. } {
         s.detail_props.confirm_dialog_open = saved_detail_confirm
@@ -2408,24 +2398,10 @@ pub fn handle_app_msg(
             }
         }
         .KeyInput { key, ctrl, shift } => {
-            if s.help_open && key == "?" && !ctrl {
-                s.help_open = false
-                return
+            let (scope, action, handled) = resolve_key_input(mut s, key, ctrl, shift)
+            if !handled {
+                apply_input_action(mut s, mut ldb, mut sh, scope, action)
             }
-            let scope: InputScope = if s.switcher_open || s.help_open || s.settings_confirm_open || s.detail_props.confirm_dialog_open {
-                .Modal
-            } else {
-                match s.route {
-                    .Library => .Library,
-                    .Continue => .Continue,
-                    .Collections => .Collections,
-                    .Detail { .. } => .Detail,
-                    .Reader { .. } => .Reader,
-                    .Settings => .Settings,
-                }
-            }
-            let action = resolve_key(mut s.key_state, scope, key, ctrl, shift, s.reader_rtl)
-            apply_input_action(mut s, mut ldb, mut sh, scope, action)
         }
         .ReaderZoomIn => {
             zoom_by(mut s.reader_vp, 1.25, s.viewport_w, s.viewport_h, s.viewport_w, s.viewport_h)
@@ -2821,6 +2797,13 @@ pub fn apply_input_action(
                 let cid = s.detail_chapters[s.selected_detail_idx].id
                 open_chapter_reader(mut s, mut sh, cid)
                 ensure_reader_visible_textures(mut s, mut sh)
+            } else if scope is .Modal && s.switcher_open && !s.switcher_results.is_empty() {
+                let idx = if s.switcher_index < s.switcher_results.len() { s.switcher_index } else { s.switcher_results.len() - 1u64 }
+                let item_ix = s.switcher_results[idx].item_index
+                if item_ix < s.switcher_all.len() {
+                    let id = s.switcher_all[item_ix].id
+                    handle_app_msg(mut s, mut ldb, mut sh, .SwitcherSelect { id })
+                }
             }
         }
         .PrevPage => {
@@ -3061,23 +3044,10 @@ pub fn handle_app_msg_async(
             open_chapter_reader_async(mut s, mut sh, pool, chapter_id)
         }
         .KeyInput { key, ctrl, shift } => {
-            if s.help_open && key == "?" && !ctrl {
-                s.help_open = false
+            let (scope, action, handled) = resolve_key_input(mut s, key, ctrl, shift)
+            if handled {
                 return
             }
-            let scope: InputScope = if s.switcher_open || s.help_open || s.settings_confirm_open || s.detail_props.confirm_dialog_open {
-                .Modal
-            } else {
-                match s.route {
-                    .Library => .Library,
-                    .Continue => .Continue,
-                    .Collections => .Collections,
-                    .Detail { .. } => .Detail,
-                    .Reader { .. } => .Reader,
-                    .Settings => .Settings,
-                }
-            }
-            let action = resolve_key(mut s.key_state, scope, key, ctrl, shift, s.reader_rtl)
             if action is .Rescan {
                 s.scan_warnings.clear()
                 dispatch_scan_job(mut s, pool)
