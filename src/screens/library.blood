@@ -257,7 +257,7 @@ pub fn library_view<Msg>(
                 title: "Quiet shelf, ready for your books",
                 body: "Add a folder of CBZ, ZIP, or image chapters to start reading.",
                 cta_key: "add-folder-cta",
-                cta_label: "Add Manga Folder",
+                cta_label: "Add Folder",
                 min_h: ui.nonneg_f32(props.viewport_h * 0.56),
                 gap: 14.0,
                 show_brand_mark: true,
@@ -384,7 +384,7 @@ pub fn library_view<Msg>(
         }
         v.label_styled(empty_msg, body_st)
         if props.has_active_filter || !props.search_query.is_empty() {
-            v.button_box("clear-filters-btn", "Clear filters", .Hug, .Fixed { pt: btn_h }, ghost_st, move on_clear_filters)
+            v.button_box("clear-filters-btn", "Clear Filters", .Hug, .Fixed { pt: btn_h }, ghost_st, move on_clear_filters)
         }
         v.end(move g_fe)
     } else {

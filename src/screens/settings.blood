@@ -554,7 +554,7 @@ pub fn settings_view<Msg>(
                 } else {
                     v.open_row("guide-hdr", ui.Box { w: .Fill, h: .Hug, align: .Center, justify: .SpaceBetween, gap: 10.0 })
                 }
-                v.text("guide-line-1", "Drop a custom theme file in your themes folder and tap Reload above.", body_st)
+                v.text("guide-line-1", "Drop a custom theme file in your themes folder and select Reload above.", body_st)
                 let g_gbtns = v.open_row("guide-acts", ui.Box { w: .Hug, h: .Hug, gap: 6.0, align: .Center })
                 v.button_box("open-themes-dir", "Open Themes Folder", .Hug, .Fixed { pt: btn_h }, ghost_st, move on_open_themes_folder)
                 v.button_box("copy-toml", "Copy", .Hug, .Fixed { pt: btn_h }, ghost_st, move on_copy_toml)
@@ -870,7 +870,7 @@ pub fn settings_view<Msg>(
             v.label_styled("Default Preferences", row_title_st)
             v.text("sub", "Restore default appearance, reader, and library settings.", meta_st)
             v.end(move g_rtxt)
-            v.button_box("reset-prefs-btn", "Reset Prefs", .Hug, .Fixed { pt: btn_h }, ghost_st, move on_request_reset_prefs)
+            v.button_box("reset-prefs-btn", "Reset Preferences", .Hug, .Fixed { pt: btn_h }, ghost_st, move on_request_reset_prefs)
             v.end(move g_rd)
         }
     }
