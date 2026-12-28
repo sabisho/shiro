@@ -578,14 +578,15 @@ pub fn reader_circle_active_style(p: ThemePalette) -> ui.Style {
 /// Active mode chip style inside Reader top HUD pill (glassy finish, visibly selected on hover).
 @budget(max_heap_allocs: 0)
 pub fn reader_chip_active_style(p: ThemePalette, is_phone: bool) -> ui.Style {
+    let _ = is_phone
     let sel_hov = selected_hover_bg(p)
     let base = ui.Style {
         bg: .Some(p.surface_active),
         border: .Some(p.active_rim),
         color: .Some(p.ink_primary),
         radius: RADIUS_PILL,
-        corners: .Capsule,
-        pad: ui.Insets.xy(if is_phone { 10.0 } else { 12.0 }, 0.0),
+        corners: .Circle,
+        pad: ui.Insets.zero(),
     }
     glassy_button_style(base, p, sel_hov, sel_hov, p.focus_ring, p.focus_ring)
 }

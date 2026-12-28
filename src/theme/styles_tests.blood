@@ -96,6 +96,11 @@ test "interactive styles use surface_hover, react when selected, and expose focu
         assert chip.glass == .Pill && chip.frost == 0.0 && !chip.overlay
         assert chip.hover_bg == .Some(sel_hov) && chip.hover_bg != chip.bg
         assert chip.hover_border == .Some(p.focus_ring) && chip.border_w == 1.0
+        assert chip.pad == ui.Insets.zero() && chip.corners == .Circle
+        let circ_act = reader_circle_active_style(p)
+        assert circ_act.overlay && !circ_act.blocks_input && circ_act.glass == .Pill
+        assert circ_act.frost >= FROST_MIN && circ_act.frost <= FROST_MAX
+        assert circ_act.pad.left == 0.0 && circ_act.pad.right == 0.0 && circ_act.pad.top == 0.0 && circ_act.pad.bottom == 0.0
 
         // Primary CTA, danger, inputs, and clickable toast expose focus rings.
         let cta = primary_cta_style(p)
