@@ -36,6 +36,7 @@ pub fn action_button<Msg>(
             align: .Center,
             justify: .Center,
         })
+        v.describe(ui.DISABLED, "")
         v.label_styled(label, txt_st)
         v.end(move g)
     } else {

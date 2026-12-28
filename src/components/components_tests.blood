@@ -117,3 +117,22 @@ test "glass_icon_button uses button_box with Button role, decorative icon, and T
     w.input_with(mut app, .Key { key: .Enter }, icon_btn_draw, icon_btn_on)
     assert app.clicks == 1u64
 }
+
+test "disabled action_button sets official ui.DISABLED description flag" {
+    let p = ThemePalette.blood()
+    let scene = ui.Scene.new<GlassTestMsg>(320.0, 120.0)
+    let ghost_st = scene.draft.style(ghost_btn_style(p))
+    scene.draft.row("root", ui.Box.hug()) { mut v =>
+        action_button(mut v, "rescan", "Rescan", p, 36.0, ghost_st, true, .Click)
+    }
+    let btn_id = ui.key("root").child("rescan")
+    let .Some(ix) = scene.draft.decl.find(btn_id) else { assert false; return }
+    assert scene.draft.decl.msg[ix.to_u64()].is_none()
+    let has_disabled = false
+    for mk in scene.draft.decl.marks {
+        if mk.node == ix && (mk.flags & ui.DISABLED) != 0u8 {
+            has_disabled = true
+        }
+    }
+    assert has_disabled
+}

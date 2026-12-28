@@ -113,17 +113,18 @@ This file tracks temporary workarounds where Blood `0.0.25`'s vendored `pkg/ui` 
 
 ---
 
-## UT-8: Native Disabled Button / `aria-disabled` API (`pkg/ui`)
+## UT-8: Native `disabled` Parameter on `View.button_box` / `View.button_styled` (`pkg/ui`)
 
 - **Why it exists today:**
-  - Blood `0.0.25`'s `pkg/ui` has no `disabled` parameter on `View.button_box` / `View.button_styled` and no `View.describe_disabled` accessibility hook.
+  - Blood `0.0.25`'s `pkg/ui` has **no** `disabled` parameter on `View.button_box` / `View.button_styled` (so disabled buttons cannot stay `Kind.Button` with message dispatch suppressed by the widget itself).
+  - Blood `0.0.25` **does** expose the official `ui.DISABLED` accessibility flag (used by `ui.kit.button` at `pkg/ui/kit/button.blood:116` on a non-interactive row).
 - **Current mitigation in `shiro`:**
-  - `action_button` (`src/components/button.blood`) renders busy/disabled buttons (`Rescan`, `Clear`) as a non-clickable `open_row` with `disabled_btn_style` (no `on_click`, no hover/pressed feedback). This blocks pointer activation and visual hover, but does not expose a native disabled button role/state to screen readers.
+  - `action_button` (`src/components/button.blood`) renders busy/disabled buttons (`Rescan`, `Clear`) as a non-clickable `open_row` with `disabled_btn_style` (no `on_click`, no hover/pressed feedback) and marks it with the official `v.describe(ui.DISABLED, "")` accessibility flag.
 - **Replacement trigger:**
-  - Upstream `pkg/ui` adds a `disabled` state and accessibility flag for buttons.
+  - Upstream `pkg/ui` adds a `disabled` parameter directly to `View.button_box` / `View.button_styled`.
 - **How to migrate:**
   1. Bump Blood / `pkg/ui`.
-  2. Switch `action_button` to the native disabled button API and keep `disabled_btn_style`.
+  2. Switch `action_button` to the native `disabled` parameter while keeping `disabled_btn_style`.
 
 ---
 
