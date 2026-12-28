@@ -289,7 +289,7 @@ priv fn shell_rail_contents<Msg>(
     let hd_st = v.style(text_style(p, FONT_META, ui.FACE_SEMIBOLD, FONT_META * 1.2, p.ink_muted))
     let muted_st = v.style(text_style(p, FONT_META, ui.FACE_MEDIUM, FONT_META * 1.2, p.ink_muted))
     let rule_st = v.style(hairline_divider_style(p))
-    let icon_btn_st = v.style(circle_icon_btn_style(p))
+    let icon_btn_st = v.style(glassy_icon_btn_style(p))
     let flat_ghost_st = v.style(flat_ghost_row_style(p))
 
     let g_top = v.open_col("${key_prefix}-top", ui.Box { w: .Fill, h: .Hug, gap: 12.0 })

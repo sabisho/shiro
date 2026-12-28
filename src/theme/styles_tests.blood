@@ -67,20 +67,22 @@ test "interactive styles use surface_hover, react when selected, and expose focu
     for id in ids {
         let p = ThemePalette.for_preset(id)
         let ghost = ghost_btn_style(p)
-        let circ = circle_icon_btn_style(p)
+        let circ = glassy_icon_btn_style(p)
         let row = flat_ghost_row_style(p)
         let tab = idle_pill_tab_style(p)
         let scrub = scrubber_hit_style(p)
         assert ghost.hover_bg == .Some(p.surface_hover)
-        assert circ.hover_bg == .Some(p.surface_hover)
-        assert row.hover_bg == .Some(p.surface_hover)
-        assert tab.hover_bg == .Some(p.surface_hover)
+        assert ghost.glass == .Pill && ghost.frost == 0.0 && !ghost.overlay
+        assert circ.glass == .Pill && circ.frost == 0.0 && !circ.overlay
+        assert circ.hover_bg == .Some(ui.Color.over_srgb(p.glass_fallback, p.surface_hover, p.surface_hover.a))
+        assert row.hover_bg == .Some(p.surface_hover) && row.glass == .Flat && row.border_w == 1.0
+        assert tab.hover_bg == .Some(p.surface_hover) && tab.glass == .Flat && tab.border_w == 1.0
         assert scrub.hover_bg == .Some(p.surface_hover)
 
-        assert ghost.pressed_border == .Some(p.focus_ring) && ghost.border_w > 0.0
-        assert circ.pressed_border == .Some(p.focus_ring) && circ.border_w > 0.0
-        assert row.pressed_border == .Some(p.focus_ring) && row.border_w > 0.0
-        assert tab.pressed_border == .Some(p.focus_ring) && tab.border_w > 0.0
+        assert ghost.pressed_border == .Some(p.focus_ring) && ghost.border_w == 1.0
+        assert circ.pressed_border == .Some(p.focus_ring) && circ.border_w == 1.0
+        assert row.pressed_border == .Some(p.focus_ring) && row.border_w == 1.0
+        assert tab.pressed_border == .Some(p.focus_ring) && tab.border_w == 1.0
         assert scrub.pressed_border == .Some(p.focus_ring) && scrub.border_w > 0.0
 
         // Selected items still react to hover while staying visibly selected.
@@ -91,8 +93,9 @@ test "interactive styles use surface_hover, react when selected, and expose focu
         assert act.hover_bg == .Some(sel_hov) && act.hover_bg != act.bg
         assert act.hover_border == .Some(p.focus_ring) && act.border_w > 0.0
         assert chip.bg == .Some(p.surface_active)
+        assert chip.glass == .Pill && chip.frost == 0.0 && !chip.overlay
         assert chip.hover_bg == .Some(sel_hov) && chip.hover_bg != chip.bg
-        assert chip.hover_border == .Some(p.focus_ring) && chip.border_w > 0.0
+        assert chip.hover_border == .Some(p.focus_ring) && chip.border_w == 1.0
 
         // Primary CTA, danger, inputs, and clickable toast expose focus rings.
         let cta = primary_cta_style(p)
@@ -101,7 +104,8 @@ test "interactive styles use surface_hover, react when selected, and expose focu
         let sbox = search_capsule_style(p)
         let toast = interactive_toast_pill_style(p)
         assert cta.pressed_border == .Some(p.focus_ring) && cta.border_w > 0.0
-        assert danger.pressed_border == .Some(p.danger_ink) && danger.border_w > 0.0
+        assert danger.glass == .Pill && danger.frost == 0.0 && !danger.overlay
+        assert danger.pressed_border == .Some(p.danger_ink) && danger.border_w == 1.0
         assert pfield.hover_border == .Some(p.active_rim) && pfield.pressed_border == .Some(p.focus_ring)
         assert pfield.caret_ink == .Some(p.focus_ring)
         assert sbox.hover_border == .Some(p.active_rim) && sbox.pressed_border == .Some(p.focus_ring)

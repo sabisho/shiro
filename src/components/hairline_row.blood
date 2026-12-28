@@ -34,7 +34,7 @@ pub fn intern_hairline_row_styles<Msg>(mut v: ui.View<Msg>, p: ThemePalette) -> 
             pressed_bg: .Some(p.surface_active),
             border: .Some(ui.Color.clear()),
             pressed_border: .Some(p.focus_ring),
-            border_w: 1.5,
+            border_w: 1.0,
             radius: RADIUS_CARD,
             corners: .Squircle,
         }),

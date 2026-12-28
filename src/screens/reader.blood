@@ -403,7 +403,7 @@ pub fn reader_view<Msg>(
     if props.hud_visible {
         let top_pill_st = v.style(surface_pill(p))
         let bot_pill_st = v.style(surface_pill(p))
-        let icon_btn_st = v.style(circle_icon_btn_style(p))
+        let icon_btn_st = v.style(glassy_icon_btn_style(p))
         let chip_active_st = v.style(reader_chip_active_style(p, is_phone))
         let series_st = v.style(text_style(p, FONT_BODY, ui.FACE_SEMIBOLD, FONT_BODY * 1.2, p.ink_primary))
         let vol_st = v.style(tabular_text_style(p, FONT_BODY, ui.FACE_MEDIUM, FONT_BODY * 1.2, p.ink_muted))
