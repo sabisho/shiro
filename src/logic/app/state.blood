@@ -23,6 +23,39 @@ pub enum SettingsConfirmKind {
     ResetPrefs
 }
 
+/// Human-friendly confirmation dialog title for Settings destructive actions.
+@budget(max_heap_allocs: 0)
+pub fn SettingsConfirmKind.title(k: SettingsConfirmKind) -> str {
+    match k {
+        .RemoveFolder { .. } => "Remove library folder?",
+        .ResetAllProgress => "Reset all reading progress?",
+        .ResetPrefs => "Reset preferences?",
+        .None => "",
+    }
+}
+
+/// Human-friendly confirmation dialog body copy for Settings destructive actions.
+@budget(max_heap_allocs: 0)
+pub fn SettingsConfirmKind.body(k: SettingsConfirmKind) -> str {
+    match k {
+        .RemoveFolder { .. } => "This removes the folder from shiro. Your files remain safely on disk.",
+        .ResetAllProgress => "Your saved page positions for every series will be cleared.",
+        .ResetPrefs => "Restore all appearance, reader, and library preferences to their defaults.",
+        .None => "",
+    }
+}
+
+/// Specific confirm button label matching the Settings action being confirmed.
+@budget(max_heap_allocs: 0)
+pub fn SettingsConfirmKind.confirm_label(k: SettingsConfirmKind) -> str {
+    match k {
+        .RemoveFolder { .. } => "Remove Folder",
+        .ResetAllProgress => "Reset Progress",
+        .ResetPrefs => "Reset Preferences",
+        .None => "Confirm",
+    }
+}
+
 /// Standard offline data/config directories resolved strictly from environment variables.
 pub struct AppPaths {
     pub data_dir: str

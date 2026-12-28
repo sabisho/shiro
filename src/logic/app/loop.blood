@@ -1919,8 +1919,9 @@ pub fn draw_app(mut s: AppState, mut v: ui.View<AppMsg>) {
                         is_clearing_thumbs: s.is_clearing_thumbs,
                         guide_expanded: s.guide_accordion.is_open(0u64),
                         confirm_dialog_open: false,
-                        confirm_label: s.settings_confirm_label.clone(),
-                        confirm_action_label: if s.settings_confirm_kind is .RemoveFolder { .. } { "Remove" } else { "Reset" },
+                        confirm_title: s.settings_confirm_kind.title(),
+                        confirm_label: s.settings_confirm_kind.body(),
+                        confirm_action_label: s.settings_confirm_kind.confirm_label(),
                         viewport_h: s.viewport_h,
                         menu_anchor_top: s.settings_menu_anchor_top,
                         menu_anchor_left: s.settings_menu_anchor_left,
@@ -1993,14 +1994,14 @@ pub fn draw_app(mut s: AppState, mut v: ui.View<AppMsg>) {
         )
     }
     if s.route is .Settings && s.settings_confirm_open {
-        let confirm_lbl = if s.settings_confirm_kind is .RemoveFolder { .. } { "Remove" } else { "Reset" }
+        let kind = s.settings_confirm_kind
         confirm_modal(
             mut v,
             "settings-confirm",
             s.palette,
-            "Are you sure?",
-            s.settings_confirm_label,
-            confirm_lbl,
+            kind.title(),
+            kind.body(),
+            kind.confirm_label(),
             false,
             s.viewport_w,
             || AppMsg.SettingsCancelConfirm,
@@ -2075,14 +2076,17 @@ pub fn draw_app(mut s: AppState, mut v: ui.View<AppMsg>) {
             let p = s.palette
             let sheet_title_st = v.style(text_style(p, FONT_SECTION_TITLE, ui.FACE_SEMIBOLD, FONT_SECTION_TITLE * 1.25, p.ink_primary))
             let ghost_st = v.style(ghost_btn_style(p))
-            let danger_st = v.style(danger_btn_style(p))
             let rule_st = v.style(hairline_divider_style(p))
             let (g_scrim, g_anchor, g_sheet) = open_bottom_sheet_shell(mut v, "overflow-sheet", p, || AppMsg.DetailToggleMenu)
             v.label_styled("Series Actions", sheet_title_st)
-            v.button_box("opt-mark-all", "Mark All Read", .Fill, .Fixed { pt: TOUCH_MIN }, ghost_st, AppMsg.DetailRequestConfirm { action: .MarkAllRead })
-            v.button_box("opt-reset", "Reset Progress", .Fill, .Fixed { pt: TOUCH_MIN }, ghost_st, AppMsg.DetailRequestConfirm { action: .ResetProgress })
-            v.rect("sep", ui.Box { w: .Fill, h: .Fixed { pt: 1.0 }, style: rule_st })
-            v.button_box("opt-remove", "Remove Series", .Fill, .Fixed { pt: TOUCH_MIN }, danger_st, AppMsg.DetailRequestConfirm { action: .RemoveSeries })
+            detail_overflow_actions(
+                mut v,
+                p,
+                TOUCH_MIN,
+                AppMsg.DetailRequestConfirm { action: .MarkAllRead },
+                AppMsg.DetailRequestConfirm { action: .ResetProgress },
+                AppMsg.DetailRequestConfirm { action: .RemoveSeries },
+            )
             v.rect("sep-cancel", ui.Box { w: .Fill, h: .Fixed { pt: 1.0 }, style: rule_st })
             v.button_box("opt-cancel", "Cancel", .Fill, .Fixed { pt: TOUCH_MIN }, ghost_st, AppMsg.DetailToggleMenu)
             v.end(move g_sheet)
@@ -2559,17 +2563,17 @@ pub fn handle_app_msg(
         .SettingsToggleGuide => { let _ = s.guide_accordion.toggle(0u64) },
         .SettingsRequestRemoveFolder { id } => {
             s.settings_confirm_kind = .RemoveFolder { id }
-            s.settings_confirm_label = "Remove this folder from shiro? Your files remain safely on disk."
+            s.settings_confirm_label = s.settings_confirm_kind.body()
             s.settings_confirm_open = true
         }
         .SettingsRequestResetAll => {
             s.settings_confirm_kind = .ResetAllProgress
-            s.settings_confirm_label = "Reset saved reading progress for every series?"
+            s.settings_confirm_label = s.settings_confirm_kind.body()
             s.settings_confirm_open = true
         }
         .SettingsRequestResetPrefs => {
             s.settings_confirm_kind = .ResetPrefs
-            s.settings_confirm_label = "Restore all appearance, reader, and library preferences to their defaults?"
+            s.settings_confirm_label = s.settings_confirm_kind.body()
             s.settings_confirm_open = true
         }
         .SettingsCancelConfirm => s.settings_confirm_open = false,

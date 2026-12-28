@@ -53,9 +53,28 @@ pub fn DetailConfirmAction.confirm_label(a: DetailConfirmAction) -> str {
     match a {
         .MarkAllRead => "Mark All Read",
         .ResetProgress => "Reset Progress",
-        .RemoveSeries => "Remove",
+        .RemoveSeries => "Remove Series",
         .None => "Confirm",
     }
+}
+
+/// Single-source renderer for the Series Detail overflow menu actions
+/// (shared by the phone bottom sheet and tablet/desktop popover).
+pub fn detail_overflow_actions<Msg>(
+    mut v: ui.View<Msg>,
+    p: ThemePalette,
+    row_h: f32,
+    move on_request_mark_all_read: Msg,
+    move on_request_reset_progress: Msg,
+    move on_request_remove: Msg,
+) {
+    let ghost_st = v.style(ghost_btn_style(p))
+    let danger_st = v.style(danger_btn_style(p))
+    let rule_st = v.style(hairline_divider_style(p))
+    v.button_box("opt-mark-all", "Mark All Read", .Fill, .Fixed { pt: row_h }, ghost_st, move on_request_mark_all_read)
+    v.button_box("opt-reset", "Reset Progress", .Fill, .Fixed { pt: row_h }, ghost_st, move on_request_reset_progress)
+    v.rect("sep", ui.Box { w: .Fill, h: .Fixed { pt: 1.0 }, style: rule_st })
+    v.button_box("opt-remove", "Remove Series", .Fill, .Fixed { pt: row_h }, danger_st, move on_request_remove)
 }
 
 /// Props for the pure `detail_view` function.
@@ -399,10 +418,7 @@ pub fn detail_view<Msg>(
             let sheet_title_st = v.style(text_style(p, FONT_SECTION_TITLE, ui.FACE_SEMIBOLD, FONT_SECTION_TITLE * 1.25, p.ink_primary))
             let (g_scrim, g_anchor, g_sheet) = open_bottom_sheet_shell(mut v, "overflow-sheet", p, on_toggle_menu)
             v.label_styled("Series Actions", sheet_title_st)
-            v.button_box("opt-mark-all", "Mark All Read", .Fill, .Fixed { pt: TOUCH_MIN }, ghost_st, move on_request_mark_all_read)
-            v.button_box("opt-reset", "Reset Progress", .Fill, .Fixed { pt: TOUCH_MIN }, ghost_st, move on_request_reset_progress)
-            v.rect("sep", ui.Box { w: .Fill, h: .Fixed { pt: 1.0 }, style: rule_st })
-            v.button_box("opt-remove", "Remove Series", .Fill, .Fixed { pt: TOUCH_MIN }, danger_st, move on_request_remove)
+            detail_overflow_actions(mut v, p, TOUCH_MIN, move on_request_mark_all_read, move on_request_reset_progress, move on_request_remove)
             v.rect("sep-cancel", ui.Box { w: .Fill, h: .Fixed { pt: 1.0 }, style: rule_st })
             v.button_box("opt-cancel", "Cancel", .Fill, .Fixed { pt: TOUCH_MIN }, ghost_st, on_toggle_menu())
             v.end(move g_sheet)
@@ -438,10 +454,7 @@ pub fn detail_view<Msg>(
                 gap: 4.0,
                 align: .Start,
             })
-            v.button_box("opt-mark-all", "Mark All Read", .Fill, .Fixed { pt: btn_h }, ghost_st, move on_request_mark_all_read)
-            v.button_box("opt-reset", "Reset Progress", .Fill, .Fixed { pt: btn_h }, ghost_st, move on_request_reset_progress)
-            v.rect("sep", ui.Box { w: .Fill, h: .Fixed { pt: 1.0 }, style: rule_st })
-            v.button_box("opt-remove", "Remove Series", .Fill, .Fixed { pt: btn_h }, danger_st, move on_request_remove)
+            detail_overflow_actions(mut v, p, btn_h, move on_request_mark_all_read, move on_request_reset_progress, move on_request_remove)
             v.end(move g_menu)
             v.end(move g_mpos)
         }

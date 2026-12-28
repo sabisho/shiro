@@ -174,3 +174,20 @@ test "Info and Success toasts auto-dismiss while Warning and Error stay sticky" 
     assert !tick_toasts(mut s, 60000u64)
     assert !s.toast_queue.is_empty()
 }
+
+test "confirmation dialogs use specific titles and button labels instead of generic prompts" {
+    let rf = SettingsConfirmKind.RemoveFolder { id: 1i64 }
+    let ra = SettingsConfirmKind.ResetAllProgress
+    let rp = SettingsConfirmKind.ResetPrefs
+    assert rf.title() != "Are you sure?" && !rf.title().is_empty()
+    assert ra.title() != "Are you sure?" && !ra.title().is_empty()
+    assert rp.title() != "Are you sure?" && !rp.title().is_empty()
+    assert rf.confirm_label() == "Remove Folder"
+    assert ra.confirm_label() == "Reset Progress"
+    assert rp.confirm_label() == "Reset Preferences"
+    assert !rf.body().is_empty() && !ra.body().is_empty() && !rp.body().is_empty()
+
+    assert DetailConfirmAction.MarkAllRead.confirm_label() == "Mark All Read"
+    assert DetailConfirmAction.ResetProgress.confirm_label() == "Reset Progress"
+    assert DetailConfirmAction.RemoveSeries.confirm_label() == "Remove Series"
+}

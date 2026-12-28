@@ -100,6 +100,7 @@ pub struct SettingsViewProps {
     pub is_clearing_thumbs: bool = false
     pub guide_expanded: bool = false
     pub confirm_dialog_open: bool = false
+    pub confirm_title: str = ""
     pub confirm_label: str = ""
     pub confirm_action_label: str = "Confirm"
     pub viewport_h: f32 = 800.0
@@ -1061,7 +1062,7 @@ pub fn settings_view<Msg>(
             mut v,
             "settings-confirm",
             p,
-            "Are you sure?",
+            props.confirm_title,
             props.confirm_label,
             props.confirm_action_label,
             false,
