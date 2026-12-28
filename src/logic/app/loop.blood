@@ -133,6 +133,7 @@ pub struct AppState {
     pub prefetch_buf: Vec<PrefetchJob>
     pub page_inflight: Set<u64>
     pub wt_heights_buf: Vec<f32>
+    pub webtoon_has_scrolled: bool
     pub reader_warning: str
     // Settings state
     pub settings_tab: SettingsTab
@@ -285,6 +286,7 @@ pub fn AppState.new(move paths: AppPaths) -> AppState {
         prefetch_buf: Vec.with_capacity(8u64),
         page_inflight: Set.new(),
         wt_heights_buf: Vec.with_capacity(64u64),
+        webtoon_has_scrolled: false,
         reader_warning: "",
         settings_tab: .Appearance,
         open_menu: .None,
@@ -901,33 +903,90 @@ pub fn dispatch_cover_jobs(mut s: AppState, pool: WorkerPool) {
     }
 }
 
+/// Reuses `s.wt_heights_buf` to compute fitted webtoon page heights and total strip height.
+/// Caller returns the buffer to `s.wt_heights_buf` after reading.
+priv fn take_filled_webtoon_heights(mut s: AppState) -> (Vec<f32>, f32) {
+    let max_w = if s.viewport_w > 920.0 { 920.0 } else { ui.nonneg_f32(s.viewport_w) }
+    let heights = std.mem.take(mut s.wt_heights_buf)
+    heights.clear()
+    let total_h: f32 = 0.0
+    loop (hi: u64 = 0u64) {
+        if hi >= s.reader_page_count { break }
+        let hsz = if hi < s.reader_page_sizes.len() {
+            s.reader_page_sizes[hi]
+        } else {
+            PageSize { w: 1200u32, h: 1800u32 }
+        }
+        let fsz = fit_page_size(hsz.w.to_f32(), hsz.h.to_f32(), max_w, 10000.0, 1.0)
+        heights.push(fsz.h)
+        total_h += fsz.h
+        continue(hi + 1u64)
+    }
+    (heights, total_h)
+}
+
+/// Returns `false` only when the page worker queue is full; skips already-cached or inflight pages.
+priv fn enqueue_reader_page_job(
+    mut s: AppState,
+    pool: WorkerPool,
+    gen: u64,
+    pi: u64,
+    is_cbz: bool,
+) -> bool {
+    if pi >= s.reader_pages.len() || s.page_inflight.contains(pi) { return true }
+    let key = "page:${s.reader_chapter_id}:$pi"
+    if s.tex_cache.pages.contains(key) { return true }
+    let entry = s.reader_pages[pi]
+    if !(entry.support is .Supported) { return true }
+    let wjob = PageJob.LoadPage {
+        gen,
+        chapter_id: s.reader_chapter_id,
+        page_idx: pi,
+        is_cbz,
+        source_path: if is_cbz { s.reader_source_path.clone() } else { entry.name.clone() },
+        entry_name: entry.name.clone(),
+    }
+    if pool.submit_page(move wjob) {
+        let _ = s.page_inflight.insert(pi)
+        true
+    } else {
+        false
+    }
+}
+
 /// Queues active + sliding-window reader pages onto the dedicated Page Worker lane (non-blocking).
+/// In Webtoon mode, queues the visible scroll range (plus overscan and prefetch ahead) rather than
+/// `active_page`, so scrolling past page 3 loads subsequent pages seamlessly.
 pub fn dispatch_reader_page_jobs(mut s: AppState, pool: WorkerPool) {
     if !(s.route is .Reader { .. }) || s.chapter_opening || s.reader_page_count == 0u64 { return }
+    let is_cbz = s.reader_source_kind is .Cbz
+    if s.reader_mode is .Webtoon {
+        let (heights, _total_h) = take_filled_webtoon_heights(mut s)
+        let (vis_start, vis_end) = webtoon_visible_range(
+            heights,
+            s.reader_vp.scroll_y,
+            s.viewport_h,
+            s.viewport_h * 0.75,
+        )
+        s.wt_heights_buf = move heights
+        let ahead_end = vis_end.saturating_add(s.prefetch_ahead)
+        let clamped_end = if ahead_end > s.reader_page_count { s.reader_page_count } else { ahead_end }
+        let cur_gen = s.reader_prefetch.gen
+        loop (pi: u64 = vis_start) {
+            if pi >= clamped_end { break }
+            if !enqueue_reader_page_job(mut s, pool, cur_gen, pi, is_cbz) { return }
+            continue(pi + 1u64)
+        }
+        if vis_start > 0u64 {
+            let _ = enqueue_reader_page_job(mut s, pool, cur_gen, vis_start - 1u64, is_cbz)
+        }
+        return
+    }
     s.prefetch_buf.clear()
     s.reader_prefetch.plan_window(mut s.prefetch_buf)
-    let is_cbz = s.reader_source_kind is .Cbz
     for job in s.prefetch_buf {
         if !s.reader_prefetch.is_current(job.gen) { return }
-        let pi = job.page_idx
-        if pi >= s.reader_pages.len() || s.page_inflight.contains(pi) { continue }
-        let key = "page:${s.reader_chapter_id}:$pi"
-        if s.tex_cache.pages.contains(key) { continue }
-        let entry = s.reader_pages[pi]
-        if !(entry.support is .Supported) { continue }
-        let wjob = PageJob.LoadPage {
-            gen: job.gen,
-            chapter_id: s.reader_chapter_id,
-            page_idx: pi,
-            is_cbz,
-            source_path: if is_cbz { s.reader_source_path.clone() } else { entry.name.clone() },
-            entry_name: entry.name.clone(),
-        }
-        if pool.submit_page(move wjob) {
-            let _ = s.page_inflight.insert(pi)
-        } else {
-            break
-        }
+        if !enqueue_reader_page_job(mut s, pool, job.gen, job.page_idx, is_cbz) { break }
     }
 }
 
@@ -1360,6 +1419,7 @@ pub fn open_chapter_reader(
     s.hud_hide_at_ms = if s.auto_hide_hud { mono_now_ms() + HUD_AUTOHIDE_MS } else { 0u64 }
     s.reader_vp = ReaderViewport.default()
     s.reader_vp.fit = s.image_scaling
+    s.webtoon_has_scrolled = false
     s.route = .Reader { series_id: ch.series_id, chapter_id: ch.id }
 }
 
@@ -1409,6 +1469,7 @@ pub fn open_chapter_reader_async(
     s.reader_prefetch.active_page = s.reader_page_idx
     s.reader_vp = ReaderViewport.default()
     s.reader_vp.fit = s.image_scaling
+    s.webtoon_has_scrolled = false
     s.chapter_opening = true
     s.progress_dirty = false
     s.progress_flush_at_ms = 0u64
@@ -1484,8 +1545,17 @@ pub fn ensure_reader_visible_textures(
             ensure_reader_page_texture(mut s, mut sh, ridx)
         }
     } else if s.reader_mode is .Webtoon {
-        let end = std.num.min<u64>(s.reader_page_idx + 2u64, s.reader_page_count)
-        loop (pi: u64 = s.reader_page_idx) {
+        let (heights, _total_h) = take_filled_webtoon_heights(mut s)
+        let (vis_start, vis_end) = webtoon_visible_range(
+            heights,
+            s.reader_vp.scroll_y,
+            s.viewport_h,
+            s.viewport_h * 0.75,
+        )
+        s.wt_heights_buf = move heights
+        let end = if vis_end > vis_start { vis_end } else { std.num.min<u64>(s.reader_page_idx + 2u64, s.reader_page_count) }
+        let start = if vis_end > vis_start { vis_start } else { s.reader_page_idx }
+        loop (pi: u64 = start) {
             if pi >= end { break }
             ensure_reader_page_texture(mut s, mut sh, pi)
             continue(pi + 1u64)
@@ -1643,22 +1713,8 @@ pub fn draw_app(mut s: AppState, mut v: ui.View<AppMsg>) {
         let wt_total_h: f32 = 0.0
         let wt_top_pad: f32 = 0.0
         if eff_mode is .Webtoon && s.reader_page_count > 0u64 {
-            let max_w = if s.viewport_w > 920.0 { 920.0 } else { ui.nonneg_f32(s.viewport_w) }
-            // Reuse `s.wt_heights_buf` across frames (zero per-frame Vec allocation).
-            let heights = std.mem.take(mut s.wt_heights_buf)
-            heights.clear()
-            loop (hi: u64 = 0u64) {
-                if hi >= s.reader_page_count { break }
-                let hsz = if hi < s.reader_page_sizes.len() {
-                    s.reader_page_sizes[hi]
-                } else {
-                    PageSize { w: 1200u32, h: 1800u32 }
-                }
-                let fsz = fit_page_size(hsz.w.to_f32(), hsz.h.to_f32(), max_w, 10000.0, 1.0)
-                heights.push(fsz.h)
-                wt_total_h += fsz.h
-                continue(hi + 1u64)
-            }
+            let (heights, total_h) = take_filled_webtoon_heights(mut s)
+            wt_total_h = total_h
             let (start_i, end_i) = webtoon_visible_range(
                 heights,
                 s.reader_vp.scroll_y,
@@ -1722,9 +1778,8 @@ pub fn draw_app(mut s: AppState, mut v: ui.View<AppMsg>) {
             wt_slots,
             AppMsg.ReaderExit,
             AppMsg.ReaderToggleHud,
-            AppMsg.ReaderToggleRtl,
+            AppMsg.ReaderCycleDirection,
             AppMsg.ReaderToggleSpread,
-            AppMsg.ReaderToggleWebtoon,
             || AppMsg.ReaderPrev,
             || AppMsg.ReaderNext,
             |page_idx| AppMsg.ReaderSeek { page_idx },
@@ -2403,26 +2458,8 @@ pub fn handle_app_msg(
             s.reader_hud_visible = !s.reader_hud_visible
             s.hud_hide_at_ms = if s.reader_hud_visible && s.auto_hide_hud { mono_now_ms() + HUD_AUTOHIDE_MS } else { 0u64 }
         }
-        .ReaderToggleRtl => s.reader_rtl = !s.reader_rtl,
-        .ReaderToggleSpread => {
-            s.reader_mode = if s.reader_mode is .Spread { .Single } else { .Spread }
-            s.reader_last_paged_mode = s.reader_mode
-            s.reader_mode_rev += 1u64
-            s.reader_prefetch.mode = s.reader_mode
-            ensure_reader_visible_textures(mut s, mut sh)
-        }
-        .ReaderToggleWebtoon => {
-            if s.reader_mode is .Webtoon {
-                s.reader_mode = if s.reader_last_paged_mode is .Webtoon { .Single } else { s.reader_last_paged_mode }
-            } else {
-                s.reader_last_paged_mode = s.reader_mode
-                s.reader_mode = .Webtoon
-            }
-            s.reader_mode_rev += 1u64
-            s.reader_vp.scroll_y = 0.0
-            s.reader_prefetch.mode = s.reader_mode
-            ensure_reader_visible_textures(mut s, mut sh)
-        }
+        .ReaderCycleDirection => cycle_reader_direction(mut s, mut sh),
+        .ReaderToggleSpread => toggle_reader_spread(mut s, mut sh),
         .ReaderToggleCoverOffset => {
             s.cover_offset = !s.cover_offset
             s.reader_slots = build_spread_layout(s.reader_page_sizes, s.cover_offset)
@@ -2646,6 +2683,78 @@ pub fn active_filter_display_label(s: AppState) -> str {
             "Folder"
         }
         _ => filter_label(s.filter),
+    }
+}
+
+/// Cycles Reader direction/mode: RTL (`←`) → LTR (`→`) → Webtoon (`↓`) → RTL (`←`).
+/// Preserves `reader_page_idx` and resets `webtoon_has_scrolled` so opening Webtoon at the top
+/// never overwrites the previous page or saved progress.
+pub fn cycle_reader_direction(mut s: AppState, mut sh: ui.Window) needs { std.sys.Fs, ui.WindowHost } {
+    if s.reader_mode is .Webtoon {
+        s.reader_mode = if s.reader_last_paged_mode is .Webtoon { .Single } else { s.reader_last_paged_mode }
+        s.reader_rtl = true
+        s.reader_vp.scroll_y = 0.0
+        s.webtoon_has_scrolled = false
+    } else if s.reader_rtl {
+        s.reader_last_paged_mode = s.reader_mode
+        s.reader_rtl = false
+    } else {
+        s.reader_last_paged_mode = s.reader_mode
+        s.reader_mode = .Webtoon
+        s.reader_vp.scroll_y = 0.0
+        s.webtoon_has_scrolled = false
+    }
+    s.reader_mode_rev += 1u64
+    s.reader_prefetch.mode = s.reader_mode
+    ensure_reader_visible_textures(mut s, mut sh)
+}
+
+/// Toggles Single ↔ Spread when in a paged mode; no-op in Webtoon so `d` never silently leaves Webtoon.
+pub fn toggle_reader_spread(mut s: AppState, mut sh: ui.Window) needs { std.sys.Fs, ui.WindowHost } {
+    if s.reader_mode is .Webtoon { return }
+    s.reader_mode = if s.reader_mode is .Spread { .Single } else { .Spread }
+    s.reader_last_paged_mode = s.reader_mode
+    s.reader_mode_rev += 1u64
+    s.reader_prefetch.mode = s.reader_mode
+    ensure_reader_visible_textures(mut s, mut sh)
+}
+
+/// Toggles Webtoon on/off while preserving `reader_page_idx`, `reader_rtl`, and `reader_last_paged_mode`.
+pub fn toggle_reader_webtoon(mut s: AppState, mut sh: ui.Window) needs { std.sys.Fs, ui.WindowHost } {
+    if s.reader_mode is .Webtoon {
+        s.reader_mode = if s.reader_last_paged_mode is .Webtoon { .Single } else { s.reader_last_paged_mode }
+    } else {
+        s.reader_last_paged_mode = s.reader_mode
+        s.reader_mode = .Webtoon
+    }
+    s.reader_mode_rev += 1u64
+    s.reader_vp.scroll_y = 0.0
+    s.webtoon_has_scrolled = false
+    s.reader_prefetch.mode = s.reader_mode
+    ensure_reader_visible_textures(mut s, mut sh)
+}
+
+/// Updates `reader_vp.scroll_y` from `Scene.scroll_of(wt_id)` and syncs `reader_page_idx` +
+/// debounced progress ONLY once the user has actually scrolled away from `0.0`.
+pub fn sync_webtoon_scroll(mut s: AppState, new_scroll_y: f32, now_ms: u64) {
+    let y = if std.f32.is_finite(new_scroll_y) && new_scroll_y > 0.0 { new_scroll_y } else { 0.0 }
+    s.reader_vp.scroll_y = y
+    if !s.webtoon_has_scrolled {
+        if y > 0.5 {
+            s.webtoon_has_scrolled = true
+        } else {
+            return
+        }
+    }
+    if s.reader_page_count == 0u64 { return }
+    let (heights, _total_h) = take_filled_webtoon_heights(mut s)
+    let target_pg = webtoon_page_at_scroll(heights, y, s.viewport_h)
+    s.wt_heights_buf = move heights
+    if target_pg != s.reader_page_idx {
+        s.reader_page_idx = target_pg
+        s.reader_prefetch.active_page = target_pg
+        s.progress_dirty = true
+        s.progress_flush_at_ms = now_ms + PROGRESS_FLUSH_MS
     }
 }
 
@@ -2883,26 +2992,9 @@ pub fn apply_input_action(
                 let _ = ui.WindowHost.toggle_fullscreen(h)
             }
         }
-        .ToggleDirection => s.reader_rtl = !s.reader_rtl,
-        .ToggleSpread => {
-            s.reader_mode = if s.reader_mode is .Spread { .Single } else { .Spread }
-            s.reader_last_paged_mode = s.reader_mode
-            s.reader_mode_rev += 1u64
-            s.reader_prefetch.mode = s.reader_mode
-            ensure_reader_visible_textures(mut s, mut sh)
-        }
-        .ToggleWebtoon => {
-            if s.reader_mode is .Webtoon {
-                s.reader_mode = if s.reader_last_paged_mode is .Webtoon { .Single } else { s.reader_last_paged_mode }
-            } else {
-                s.reader_last_paged_mode = s.reader_mode
-                s.reader_mode = .Webtoon
-            }
-            s.reader_mode_rev += 1u64
-            s.reader_vp.scroll_y = 0.0
-            s.reader_prefetch.mode = s.reader_mode
-            ensure_reader_visible_textures(mut s, mut sh)
-        }
+        .ToggleDirection => cycle_reader_direction(mut s, mut sh),
+        .ToggleSpread => toggle_reader_spread(mut s, mut sh),
+        .ToggleWebtoon => toggle_reader_webtoon(mut s, mut sh),
         .ToggleCoverOffset => {
             s.cover_offset = !s.cover_offset
             s.reader_slots = build_spread_layout(s.reader_page_sizes, s.cover_offset)
@@ -3214,7 +3306,7 @@ pub fn run_shiro() -> u8 needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys
                     if state.route is .Reader { .. } {
                         if state.reader_mode is .Webtoon {
                             let wt_id = webtoon_scroll_node_id(mut scene.draft)
-                            state.reader_vp.scroll_y = scene.scroll_of(wt_id)
+                            sync_webtoon_scroll(mut state, scene.scroll_of(wt_id), now_ms)
                         }
                         if state.auto_hide_hud && state.reader_hud_visible && state.hud_hide_at_ms > 0u64 && now_ms >= state.hud_hide_at_ms {
                             state.reader_hud_visible = false

@@ -149,7 +149,7 @@ pub fn shortcut_table() -> Vec<ShortcutTableRow> {
         ShortcutTableRow { bind_scope: .Reader, key: .Char { ch: 'D' }, ctrl: false, cmd: false, shift: true, key_name: "D", action: .ToggleSpread },
         ShortcutTableRow { bind_scope: .Reader, key: .Char { ch: 'w' }, ctrl: false, cmd: false, shift: false, key_name: "w", action: .ToggleWebtoon, display_keys: "w", action_label: "Toggle vertical scroll (Webtoon)", group: "Reader" },
         ShortcutTableRow { bind_scope: .Reader, key: .Char { ch: 'W' }, ctrl: false, cmd: false, shift: true, key_name: "W", action: .ToggleWebtoon },
-        ShortcutTableRow { bind_scope: .Reader, key: .Char { ch: 'r' }, ctrl: false, cmd: false, shift: false, key_name: "r", action: .ToggleDirection, display_keys: "r", action_label: "Switch reading direction (RTL / LTR)", group: "Reader" },
+        ShortcutTableRow { bind_scope: .Reader, key: .Char { ch: 'r' }, ctrl: false, cmd: false, shift: false, key_name: "r", action: .ToggleDirection, display_keys: "r", action_label: "Cycle reading mode (RTL / LTR / Webtoon)", group: "Reader" },
         ShortcutTableRow { bind_scope: .Reader, key: .Char { ch: 'R' }, ctrl: false, cmd: false, shift: true, key_name: "R", action: .ToggleDirection },
         ShortcutTableRow { bind_scope: .Reader, key: .Char { ch: 'o' }, ctrl: false, cmd: false, shift: false, key_name: "o", action: .ToggleCoverOffset, display_keys: "o", action_label: "Toggle cover page offset", group: "Reader" },
         ShortcutTableRow { bind_scope: .Reader, key: .Char { ch: 'O' }, ctrl: false, cmd: false, shift: true, key_name: "O", action: .ToggleCoverOffset },

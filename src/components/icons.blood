@@ -231,18 +231,25 @@ pub fn icon_keyboard<Msg>(mut v: ui.View<Msg>, key: str, size_pt: f32, ink: ui.C
     }
 }
 
-/// Directional arrow icon for Reader RTL (`←`) / LTR (`→`).
-pub fn icon_direction<Msg>(mut v: ui.View<Msg>, key: str, size_pt: f32, rtl: bool, ink: ui.Color) {
+/// Directional arrow icon for Reader cycle: RTL (`←`), LTR (`→`), Webtoon (`↓`).
+pub fn icon_direction<Msg>(mut v: ui.View<Msg>, key: str, size_pt: f32, rtl: bool, webtoon: bool, ink: ui.Color) {
     v.canvas_static(key, ui.Size { w: size_pt, h: size_pt }) { mut c =>
         let st = ui.canvas.StrokeStyle { width: 1.7, ink }
-        let y = size_pt * 0.50
-        c.line(ui.canvas.Pt { x: size_pt * 0.22, y }, ui.canvas.Pt { x: size_pt * 0.78, y }, st)
-        if rtl {
-            c.line(ui.canvas.Pt { x: size_pt * 0.42, y: size_pt * 0.28 }, ui.canvas.Pt { x: size_pt * 0.20, y }, st)
-            c.line(ui.canvas.Pt { x: size_pt * 0.20, y }, ui.canvas.Pt { x: size_pt * 0.42, y: size_pt * 0.72 }, st)
+        if webtoon {
+            let x = size_pt * 0.50
+            c.line(ui.canvas.Pt { x, y: size_pt * 0.22 }, ui.canvas.Pt { x, y: size_pt * 0.78 }, st)
+            c.line(ui.canvas.Pt { x: size_pt * 0.28, y: size_pt * 0.58 }, ui.canvas.Pt { x, y: size_pt * 0.80 }, st)
+            c.line(ui.canvas.Pt { x, y: size_pt * 0.80 }, ui.canvas.Pt { x: size_pt * 0.72, y: size_pt * 0.58 }, st)
         } else {
-            c.line(ui.canvas.Pt { x: size_pt * 0.58, y: size_pt * 0.28 }, ui.canvas.Pt { x: size_pt * 0.80, y }, st)
-            c.line(ui.canvas.Pt { x: size_pt * 0.80, y }, ui.canvas.Pt { x: size_pt * 0.58, y: size_pt * 0.72 }, st)
+            let y = size_pt * 0.50
+            c.line(ui.canvas.Pt { x: size_pt * 0.22, y }, ui.canvas.Pt { x: size_pt * 0.78, y }, st)
+            if rtl {
+                c.line(ui.canvas.Pt { x: size_pt * 0.42, y: size_pt * 0.28 }, ui.canvas.Pt { x: size_pt * 0.20, y }, st)
+                c.line(ui.canvas.Pt { x: size_pt * 0.20, y }, ui.canvas.Pt { x: size_pt * 0.42, y: size_pt * 0.72 }, st)
+            } else {
+                c.line(ui.canvas.Pt { x: size_pt * 0.58, y: size_pt * 0.28 }, ui.canvas.Pt { x: size_pt * 0.80, y }, st)
+                c.line(ui.canvas.Pt { x: size_pt * 0.80, y }, ui.canvas.Pt { x: size_pt * 0.58, y: size_pt * 0.72 }, st)
+            }
         }
     }
 }
@@ -257,15 +264,6 @@ pub fn icon_page_mode<Msg>(mut v: ui.View<Msg>, key: str, size_pt: f32, spread: 
         } else {
             stroke_round_rect(mut c, size_pt * 0.30, size_pt * 0.18, size_pt * 0.40, size_pt * 0.64, size_pt * 0.07, st)
         }
-    }
-}
-
-/// Vertical scroll icon for Reader webtoon toggle.
-pub fn icon_scroll<Msg>(mut v: ui.View<Msg>, key: str, size_pt: f32, ink: ui.Color) {
-    v.canvas_static(key, ui.Size { w: size_pt, h: size_pt }) { mut c =>
-        let st = ui.canvas.StrokeStyle { width: 1.6, ink }
-        stroke_round_rect(mut c, size_pt * 0.26, size_pt * 0.14, size_pt * 0.48, size_pt * 0.30, size_pt * 0.06, st)
-        stroke_round_rect(mut c, size_pt * 0.26, size_pt * 0.56, size_pt * 0.48, size_pt * 0.30, size_pt * 0.06, st)
     }
 }
 

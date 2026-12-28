@@ -68,10 +68,11 @@ pub fn reader_effective_mode(requested: ReaderViewMode, viewport_w: f32) -> Read
     }
 }
 
-/// Returns `true` only at Tablet/Desktop widths (`>= 640pt`), hiding the Spread toggle on Phone.
+/// Returns `true` only at Tablet/Desktop widths (`>= 640pt`) and outside Webtoon mode,
+/// hiding the Spread toggle on Phone and in vertical scroll mode.
 @budget(max_heap_allocs: 0)
-pub fn reader_shows_spread_toggle(viewport_w: f32) -> bool {
-    viewport_w >= BP_TABLET
+pub fn reader_shows_spread_toggle(viewport_w: f32, mode: ReaderViewMode) -> bool {
+    viewport_w >= BP_TABLET && !(mode is .Webtoon)
 }
 
 /// Returns the clamped reading progress fraction in `[0.0, 1.0]`.
@@ -274,17 +275,17 @@ pub fn reader_view<Msg>(
     webtoon_slots: [ReaderPageSlot],
     move on_back: Msg,
     move on_toggle_hud: Msg,
-    move on_toggle_rtl: Msg,
+    move on_cycle_direction: Msg,
     move on_toggle_spread: Msg,
-    move on_toggle_webtoon: Msg,
     on_prev_page: || -> Msg,
     on_next_page: || -> Msg,
     on_seek: |u64| -> Msg,
 ) {
     let tier = viewport_tier(props.viewport_w)
     let is_phone = tier is .Phone
-    let show_spread_toggle = reader_shows_spread_toggle(props.viewport_w)
     let eff_mode = reader_effective_mode(props.mode, props.viewport_w)
+    let show_spread_toggle = reader_shows_spread_toggle(props.viewport_w, eff_mode)
+    let wt_active = eff_mode is .Webtoon
     let hud_btn_h: f32 = if is_phone { TOUCH_MIN } else { 40.0 }
     let edge_pad: f32 = if is_phone { 12.0 } else { 18.0 }
 
@@ -301,6 +302,9 @@ pub fn reader_view<Msg>(
     // Page canvas layer (tap toggles HUD visibility)
     match eff_mode {
         .Webtoon => {
+            // `View.on_click` is a no-op on `Kind.Scroll`; attach tap-to-toggle on `reader-root`
+            // (behind `hud-layer` buttons, without blocking wheel/pan routing to `webtoon-scroll`).
+            v.on_click(move on_toggle_hud)
             let scroll_st = v.style(scroll_stretch_style())
             let g_scroll = v.open_scroll("webtoon-scroll", ui.Box {
                 w: .Fill,
@@ -310,7 +314,6 @@ pub fn reader_view<Msg>(
                 align: .Center,
                 justify: .Start,
             })
-            v.on_click(move on_toggle_hud)
             let slot_max_w = if props.viewport_w > 920.0 { 920.0 } else { ui.nonneg_f32(props.viewport_w) }
             let n_slots = webtoon_slots.len()
             if n_slots == 0u64 {
@@ -487,7 +490,7 @@ pub fn reader_view<Msg>(
             }
             v.end(move g_title)
 
-            // Pill 3: Controls pill (Spread toggle HIDDEN strictly below `640pt`!)
+            // Pill 3: Controls pill (unified RTL -> LTR -> Webtoon cycle; Spread hidden on Phone & Webtoon)
             let g_ctrl = v.open_row("hud-controls-pill", ui.Box {
                 w: .Hug,
                 h: .Fixed { pt: ctrl_pill_h },
@@ -496,34 +499,28 @@ pub fn reader_view<Msg>(
                 gap: 2.0,
                 align: .Center,
             })
+            let dir_bg_st = if wt_active { chip_active_st } else { icon_btn_st }
+            let dir_ink = if wt_active { p.accent_highlight } else { p.ink_primary }
+            let dir_label = if wt_active {
+                "Reading mode: Vertical scroll (switch to Right to Left)"
+            } else if props.rtl {
+                "Reading direction: Right to Left (switch to Left to Right)"
+            } else {
+                "Reading direction: Left to Right (switch to Vertical scroll)"
+            }
             let g_dir = v.open_row("dir-toggle", ui.Box {
                 w: .Fixed { pt: ctrl_btn_h },
                 h: .Fixed { pt: ctrl_btn_h },
-                style: icon_btn_st,
+                style: dir_bg_st,
                 align: .Center,
                 justify: .Center,
             })
             if props.hud_visible {
-                v.describe_click_label(if props.rtl { "Reading direction: Right to Left" } else { "Reading direction: Left to Right" })
-                v.on_click(move on_toggle_rtl)
+                v.describe_click_label(dir_label)
+                v.on_click(move on_cycle_direction)
             }
-            icon_direction(mut v, "dir-ico", 17.0, props.rtl, p.ink_primary)
+            icon_direction(mut v, "dir-ico", 17.0, props.rtl, wt_active, dir_ink)
             v.end(move g_dir)
-            let wt_active = eff_mode is .Webtoon
-            let wt_bg_st = if wt_active { chip_active_st } else { icon_btn_st }
-            let g_wt = v.open_row("webtoon-toggle", ui.Box {
-                w: .Fixed { pt: ctrl_btn_h },
-                h: .Fixed { pt: ctrl_btn_h },
-                style: wt_bg_st,
-                align: .Center,
-                justify: .Center,
-            })
-            if props.hud_visible {
-                v.describe_click_label(if wt_active { "Switch to Page mode" } else { "Switch to Vertical scroll" })
-                v.on_click(move on_toggle_webtoon)
-            }
-            icon_scroll(mut v, "wt-ico", 16.0, if wt_active { p.accent_highlight } else { p.ink_primary })
-            v.end(move g_wt)
             v.end(move g_ctrl)
             v.end(move g_top)
         } else {
@@ -609,18 +606,27 @@ pub fn reader_view<Msg>(
                 gap: 2.0,
                 align: .Center,
             })
+            let dir_bg_st = if wt_active { chip_active_st } else { icon_btn_st }
+            let dir_ink = if wt_active { p.accent_highlight } else { p.ink_primary }
+            let dir_label = if wt_active {
+                "Reading mode: Vertical scroll (switch to Right to Left)"
+            } else if props.rtl {
+                "Reading direction: Right to Left (switch to Left to Right)"
+            } else {
+                "Reading direction: Left to Right (switch to Vertical scroll)"
+            }
             let g_dir = v.open_row("dir-toggle", ui.Box {
                 w: .Fixed { pt: ctrl_btn_h },
                 h: .Fixed { pt: ctrl_btn_h },
-                style: icon_btn_st,
+                style: dir_bg_st,
                 align: .Center,
                 justify: .Center,
             })
             if props.hud_visible {
-                v.describe_click_label(if props.rtl { "Reading direction: Right to Left" } else { "Reading direction: Left to Right" })
-                v.on_click(move on_toggle_rtl)
+                v.describe_click_label(dir_label)
+                v.on_click(move on_cycle_direction)
             }
-            icon_direction(mut v, "dir-ico", 17.0, props.rtl, p.ink_primary)
+            icon_direction(mut v, "dir-ico", 17.0, props.rtl, wt_active, dir_ink)
             v.end(move g_dir)
             if show_spread_toggle {
                 let spread_active = eff_mode is .Spread
@@ -639,21 +645,6 @@ pub fn reader_view<Msg>(
                 icon_page_mode(mut v, "mode-ico", 17.0, spread_active, if spread_active { p.accent_highlight } else { p.ink_primary })
                 v.end(move g_sp)
             }
-            let wt_active = eff_mode is .Webtoon
-            let wt_bg_st = if wt_active { chip_active_st } else { icon_btn_st }
-            let g_wt = v.open_row("webtoon-toggle", ui.Box {
-                w: .Fixed { pt: ctrl_btn_h },
-                h: .Fixed { pt: ctrl_btn_h },
-                style: wt_bg_st,
-                align: .Center,
-                justify: .Center,
-            })
-            if props.hud_visible {
-                v.describe_click_label(if wt_active { "Switch to Page mode" } else { "Switch to Vertical scroll" })
-                v.on_click(move on_toggle_webtoon)
-            }
-            icon_scroll(mut v, "wt-ico", 16.0, if wt_active { p.accent_highlight } else { p.ink_primary })
-            v.end(move g_wt)
             v.end(move g_ctrl)
             v.end(move g_sides)
             v.end(move g_top)

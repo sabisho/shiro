@@ -5,6 +5,8 @@ test "shortcuts_registry is non-empty and covers Navigation and Reader with zero
     assert reg.len() >= 14u64
     let has_nav = false
     let has_reader = false
+    let has_r_cycle = false
+    let has_w_toggle = false
     for s in reg {
         assert !s.keys.is_empty()
         assert !s.action_label.is_empty()
@@ -12,9 +14,13 @@ test "shortcuts_registry is non-empty and covers Navigation and Reader with zero
         assert !s.action_label.contains("pkg/")
         if s.group == "Navigation" { has_nav = true }
         if s.group == "Reader" { has_reader = true }
+        if s.keys == "r" && s.action_label.contains("Webtoon") { has_r_cycle = true }
+        if s.keys == "w" { has_w_toggle = true }
     }
     assert has_nav
     assert has_reader
+    assert has_r_cycle
+    assert has_w_toggle
 }
 
 test "resolve_key handles Library navigation, chords, and global shortcuts" {

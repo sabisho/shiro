@@ -37,9 +37,8 @@ pub enum AppMsg {
     OpenChapter { chapter_id: i64 }
     // Reader view
     ReaderToggleHud
-    ReaderToggleRtl
+    ReaderCycleDirection
     ReaderToggleSpread
-    ReaderToggleWebtoon
     ReaderToggleCoverOffset
     ReaderFullscreen
     ReaderSeek { page_idx: u64 }

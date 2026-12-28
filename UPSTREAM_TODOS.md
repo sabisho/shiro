@@ -138,6 +138,8 @@ This file tracks temporary workarounds where Blood `0.0.25`'s vendored `pkg/ui` 
   - Relates to UT-2 (app-driven scroll upstream issues `#5881` / `#1390`).
 - **Current status in `shiro`:**
   - Reader Webtoon keyboard scrolling (`j`/`Down`, `k`/`Up`) is **not** bound or listed in `shortcut_table()` so no dead shortcuts appear in Settings → Shortcuts or the `?` Help modal. No synthetic `Input.Wheel` or internal `scene.eph` workaround was added.
+  - Entering Webtoon mode from a later page (`page_idx > 0`) opens at the top of the `open_scroll` strip (`scroll_y == 0.0`) because `pkg/ui` exposes no initial scroll offset or `Scene.scroll_to`. `shiro` tracks `webtoon_has_scrolled` so opening at the top without scrolling preserves the previous `reader_page_idx` and saved reading progress (leaving Webtoon without scrolling keeps the user on the same page). Once the user scrolls, visible pages load, and the page counter, scrubber, and saved progress follow the scroll position.
+  - `View.on_click` is explicitly a no-op on `Kind.Scroll` (`pkg/ui/view.blood:1581`), so Webtoon tap-to-toggle-HUD is attached to the non-scroll parent `reader-root` stack behind `hud-layer` buttons (without interfering with `Kind.Scroll` wheel routing).
 - **Replacement trigger:**
   - Upstream `pkg/ui` exposes an official programmatic scroll API (e.g., `Scene.scroll_by` / `Scene.scroll_to` or a `Cmds` scroll effect) for `open_scroll` containers.
 - **How to migrate:**

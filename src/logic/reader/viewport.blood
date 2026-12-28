@@ -131,6 +131,47 @@ pub fn webtoon_visible_range(page_heights: [f32], scroll_y: f32, viewport_h: f32
     if found { (first, last_excl) } else { (0u64, 0u64) }
 }
 
+/// Computes the 0-indexed page corresponding to `scroll_y` in a vertical webtoon strip.
+/// Uses viewport center mid-strip, `0` at the top, and `n - 1` at the bottom.
+@budget(max_heap_allocs: 0)
+pub fn webtoon_page_at_scroll(page_heights: [f32], scroll_y: f32, viewport_h: f32) -> u64 {
+    let n = page_heights.len()
+    if n == 0u64 {
+        return 0u64
+    }
+    if n == 1u64 || !std.f32.is_finite(scroll_y) || scroll_y <= 0.5 {
+        return 0u64
+    }
+    let total_h: f32 = 0.0
+    let i: u64 = 0u64
+    while i < n {
+        let raw_h = page_heights[i]
+        let h = if raw_h > 0.0 { raw_h } else { 0.0 }
+        total_h += h
+        i += 1u64
+    }
+    if total_h <= 0.0 {
+        return 0u64
+    }
+    let safe_vh = if viewport_h > 0.0 && std.f32.is_finite(viewport_h) { viewport_h } else { 0.0 }
+    if scroll_y + safe_vh >= total_h - 1.0 {
+        return n - 1u64
+    }
+    let target_y = scroll_y + safe_vh * 0.5
+    let y: f32 = 0.0
+    let j: u64 = 0u64
+    while j < n {
+        let raw_h = page_heights[j]
+        let h = if raw_h > 0.0 { raw_h } else { 0.0 }
+        y += h
+        if target_y < y {
+            return j
+        }
+        j += 1u64
+    }
+    n - 1u64
+}
+
 /// Builds the `ui.kit.SliderSpec` backing the Reader scrubber for `total_pages`.
 @budget(max_heap_allocs: 0)
 pub fn scrubber_spec(total_pages: u64, width: f32) -> ui.kit.SliderSpec {
