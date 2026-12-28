@@ -177,3 +177,71 @@ test "reader_view emits valid Webtoon scroll layout" {
     reader_view(mut scene.draft, p, props, slots, .Back, .ToggleHud, .ToggleRtl, .ToggleSpread, .ToggleWebtoon, rd_prev, rd_next, rd_seek)
     assert scene.draft.node_count() > 15u64
 }
+
+test "reader_scrubber_layout keeps 3- and 4-digit page counters single-line inside pill bounds" {
+    let text = ui.TestText.default_fractional().as_outline()
+    let p = ThemePalette.blood()
+    let widths: [f32; 5] = [320.0, 390.0, 640.0, 960.0, 1440.0]
+    let labels: [str; 3] = ["18–19 / 224", "999 / 999", "1234–1235 / 2000"]
+    let totals: [u64; 3] = [224u64, 999u64, 2000u64]
+    let max_single_line_h = FONT_META * 1.6
+
+    loop (wi: u64 = 0u64) {
+        if wi >= 5u64 { break }
+        let vw = widths[wi]
+        let is_phone = vw < BP_TABLET
+        let edge_pad: f32 = if is_phone { 12.0 } else { 18.0 }
+        let expected_pill_w = {
+            let raw = vw - edge_pad * 2.0
+            if raw > 840.0 { 840.0 } else { raw }
+        }
+        loop (li: u64 = 0u64) {
+            if li >= 3u64 { break }
+            let lbl = labels[li]
+            let tot = totals[li]
+            let mode: ReaderViewMode = if li == 1u64 { .Single } else { .Spread }
+            let eff_spread = !is_phone && mode is .Spread
+            let lay = reader_scrubber_layout(vw, edge_pad, is_phone, eff_spread, lbl, tot)
+            let total_used = lay.pad_x * 2.0 + lay.gap * 3.0 + lay.chev_size * 2.0 + (lay.track_w + 4.0) + lay.counter_w
+            assert total_used <= expected_pill_w + 0.01
+
+            let sc = ui.Scene.new<ReaderTestMsg>(vw, 640.0)
+            let props = ReaderViewProps {
+                series_name: "Vagabond",
+                volume_label: "Vol. 14",
+                mode,
+                rtl: true,
+                hud_visible: true,
+                viewport_w: vw,
+                viewport_h: 640.0,
+                zoom: 1.0,
+                pan_x: 0.0,
+                pan_y: 0.0,
+                page_label: lbl.clone(),
+                page_idx: 17u64,
+                total_pages: tot,
+                left_slot: sample_slot(17u64),
+                right_slot: if eff_spread { .Some(sample_slot(18u64)) } else { .None },
+                webtoon_total_h: 0.0,
+                webtoon_scroll_y: 0.0,
+                warning_label: "",
+            }
+            reader_view(mut sc.draft, p, props, [], .Back, .ToggleHud, .ToggleRtl, .ToggleSpread, .ToggleWebtoon, rd_prev, rd_next, rd_seek)
+            let laid = ui.engine.Laid.new(64u64)
+            ui.engine.place(sc.draft.decl, vw, 640.0, text, mut laid)
+            let base_id = ui.key("reader-root").child("hud-layer").child("hud-bottom-wrap").child("hud-scrubber-pill")
+            let .Some(pill_n) = sc.draft.decl.find(base_id) else { assert false; return }
+            let .Some(cnt_n) = sc.draft.decl.find(base_id.child("page-counter")) else { assert false; return }
+            let .Some(sr_n) = sc.draft.decl.find(base_id.child("scrub-right")) else { assert false; return }
+            let pill_r = laid.target[pill_n]
+            let cnt_r = laid.target[cnt_n]
+            let sr_r = laid.target[sr_n]
+            // Single-line (never wraps), never overlaps right chevron, never overflows pill.
+            assert cnt_r.h <= max_single_line_h
+            assert cnt_r.x + cnt_r.w <= sr_r.x + 0.5
+            assert sr_r.x + sr_r.w <= pill_r.x + pill_r.w + 0.5
+            continue(li + 1u64)
+        }
+        continue(wi + 1u64)
+    }
+}

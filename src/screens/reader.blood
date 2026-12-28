@@ -85,6 +85,92 @@ pub fn reader_progress_fraction(page_idx: u64, total_pages: u64) -> f32 {
     clamp_progress(frac)
 }
 
+/// Computes exact scrubber bar and page-counter dimensions so the counter never wraps or clips
+/// at narrow widths, including 3- and 4-digit page counts (and spread labels).
+@derive(Copy, Eq)
+pub struct ReaderScrubberLayout {
+    pub pill_max_w: f32
+    pub pad_x: f32
+    pub gap: f32
+    pub chev_size: f32
+    pub track_w: f32
+    pub counter_w: f32
+}
+
+@budget(max_heap_allocs: 0)
+priv fn decimal_digit_count(n: u64) -> u64 {
+    if n < 10u64 { return 1u64 }
+    let count: u64 = 0u64
+    let v = n
+    loop {
+        if v == 0u64 { break }
+        v = v / 10u64
+        count = count + 1u64
+    }
+    count
+}
+
+/// Conservative width estimate for `FONT_META` (`12pt`) tabular semibold numerals,
+/// counting UTF-8 codepoints so en-dash `–` counts as 1 glyph rather than 3 bytes.
+@budget(max_heap_allocs: 0)
+priv fn page_counter_text_w(s: str) -> f32 {
+    let bytes: [u8] = s
+    let w: f32 = 0.0
+    for b in bytes {
+        // Skip UTF-8 continuation bytes (128..=191) so multi-byte characters like `–` count as one glyph.
+        if b >= 128u8 && b < 192u8 { continue }
+        if b == ' ' {
+            w = w + 4.0
+        } else if b == '/' {
+            w = w + 5.5
+        } else {
+            w = w + 8.5
+        }
+    }
+    w
+}
+
+/// Single-source width calculation for `hud-scrubber-pill` children.
+/// Guarantees `pad_x * 2 + gap * 3 + chev_size * 2 + (track_w + 4) + counter_w <= pill_w`.
+@budget(max_heap_allocs: 0)
+pub fn reader_scrubber_layout(
+    viewport_w: f32,
+    edge_pad: f32,
+    is_phone: bool,
+    is_spread: bool,
+    page_label: str,
+    total_pages: u64,
+) -> ReaderScrubberLayout {
+    let pill_max_w: f32 = 840.0
+    let pad_x: f32 = if is_phone { 6.0 } else { 8.0 }
+    let gap: f32 = if is_phone { 6.0 } else { 10.0 }
+    let chev_size: f32 = if is_phone { TOUCH_MIN } else { 38.0 }
+    let raw_pill_w = ui.nonneg_f32(viewport_w - edge_pad * 2.0)
+    let pill_w = if raw_pill_w > pill_max_w { pill_max_w } else { raw_pill_w }
+    let digits = decimal_digit_count(if total_pages == 0u64 { 1u64 } else { total_pages }).to_f32()
+    // Reserve worst-case width for current page count so scrubbing never jitters or wraps.
+    let worst_text_w = if is_spread {
+        digits * 3.0 * 8.5 + 8.5 + 4.0 + 5.5 + 4.0
+    } else {
+        digits * 2.0 * 8.5 + 4.0 + 5.5 + 4.0
+    }
+    let label_w = page_counter_text_w(page_label)
+    let counter_base = if label_w > worst_text_w { label_w } else { worst_text_w }
+    let counter_w = counter_base + 8.0
+    // 4.0pt matches the border reservation on `scrubber-wrap` (`track_w + 4.0`).
+    let chrome_w = pad_x * 2.0 + gap * 3.0 + chev_size * 2.0 + 4.0
+    let track_avail = ui.nonneg_f32(pill_w - chrome_w - counter_w)
+    let track_w = if track_avail > 640.0 { 640.0 } else { track_avail }
+    ReaderScrubberLayout {
+        pill_max_w,
+        pad_x,
+        gap,
+        chev_size,
+        track_w,
+        counter_w,
+    }
+}
+
 /// Counts simultaneous frosted overlays emitted by the Reader HUD (strictly <= 4, well under `MAX_FROSTED`).
 @budget(max_heap_allocs: 0)
 pub fn reader_hud_overlay_count(props: ReaderViewProps) -> u64 {
@@ -593,23 +679,30 @@ pub fn reader_view<Msg>(
             v.end(move g_wp)
         }
         let scrub_h: f32 = if is_phone { TOUCH_MIN + 8.0 } else { 48.0 }
-        let chev_size: f32 = if is_phone { TOUCH_MIN } else { 38.0 }
+        let scrub_layout = reader_scrubber_layout(
+            props.viewport_w,
+            edge_pad,
+            is_phone,
+            eff_mode is .Spread,
+            props.page_label,
+            props.total_pages,
+        )
+        let chev_size = scrub_layout.chev_size
         // In LTR flex direction, `justify: .End` anchors the RTL progress fill cleanly on the right edge (no double mirror).
         let track_justify: ui.Justify = if props.rtl { .End } else { .Start }
         let track_st = v.style(progress_track_style(p))
         let fill_st = v.style(progress_fill_style(p))
         let frac = reader_progress_fraction(props.page_idx, props.total_pages)
-        let track_w_est = ui.nonneg_f32(props.viewport_w - edge_pad * 2.0 - chev_size * 2.0 - 132.0)
-        let track_w = if track_w_est > 640.0 { 640.0 } else if track_w_est < 64.0 { 64.0 } else { track_w_est }
+        let track_w = scrub_layout.track_w
         let fill_w = track_w * frac
 
         let g_scrub = v.open_row("hud-scrubber-pill", ui.Box {
             w: .Fill,
-            max_w: 840.0,
+            max_w: scrub_layout.pill_max_w,
             h: .Fixed { pt: scrub_h },
             style: bot_pill_st,
-            pad: ui.Insets.xy(if is_phone { 6.0 } else { 8.0 }, 0.0),
-            gap: if is_phone { 6.0 } else { 10.0 },
+            pad: ui.Insets.xy(scrub_layout.pad_x, 0.0),
+            gap: scrub_layout.gap,
             align: .Center,
             justify: .SpaceBetween,
         })
@@ -698,7 +791,14 @@ pub fn reader_view<Msg>(
         v.end(move g_thumb_rail)
         v.end(move g_scrub_wrap)
 
+        let g_counter = v.open_row("page-counter", ui.Box {
+            w: .Fixed { pt: scrub_layout.counter_w },
+            h: .Hug,
+            align: .Center,
+            justify: .End,
+        })
         v.label_styled(props.page_label, page_st)
+        v.end(move g_counter)
         let g_sr = v.open_row("scrub-right", ui.Box {
             w: .Fixed { pt: chev_size },
             h: .Fixed { pt: chev_size },
