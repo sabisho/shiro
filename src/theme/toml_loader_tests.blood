@@ -63,7 +63,11 @@ frost_strength = 1.9
     assert entry.name == "sakura"
     assert entry.palette.is_light
     assert entry.palette.frost_strength == FROST_MAX
-    assert entry.palette.accent_highlight == base.accent_highlight
+    // Omitted `accent_highlight` derives from Sakura's own accents (not Pink Bliss fallback).
+    assert entry.palette.accent_highlight == entry.palette.accent_b
+    assert entry.palette.accent_highlight != base.accent_highlight
+    assert contrast_ratio(entry.palette.accent_highlight, entry.palette.bg_top) >= 4.5
+    assert contrast_ratio(entry.palette.accent_highlight, entry.palette.bg_bottom) >= 4.5
     assert entry.palette.reader_backdrop == base.reader_backdrop
     assert contrast_ratio(entry.palette.ink_primary, entry.palette.bg_top) >= 4.5
     assert contrast_ratio(entry.palette.accent_ink, entry.palette.accent_a) >= 4.5
@@ -86,7 +90,11 @@ ink_primary = "#E8E8EC"
     }
     assert !entry.palette.is_light
     assert entry.palette.frost_strength == FROST_DEFAULT
-    assert entry.palette.accent_highlight == base.accent_highlight
+    // Omitted `accent_highlight` derives from Obsidian's own accents with AA contrast (not Blood gold).
+    assert entry.palette.accent_highlight != base.accent_highlight
+    assert contrast_ratio(entry.palette.accent_highlight, entry.palette.bg_top) >= 4.5
+    assert contrast_ratio(entry.palette.accent_highlight, entry.palette.bg_bottom) >= 4.5
+    assert contrast_ratio(entry.palette.accent_highlight, entry.palette.glass_fallback) >= 4.5
     assert entry.palette.reader_backdrop == base.reader_backdrop
 }
 
@@ -197,4 +205,52 @@ ink_primary = "#E6F2EB"
     let act_on_glass = ui.Color.over_srgb(p.glass_fallback, p.surface_active, p.surface_active.a)
     assert contrast_ratio(p.ink_primary, hov_on_glass) >= 4.5
     assert contrast_ratio(p.ink_primary, act_on_glass) >= 4.5
+    // Omitted `accent_highlight` derives from Forest's green accents (not Blood gold).
+    assert p.accent_highlight == p.accent_b
+    assert p.accent_highlight != blood.accent_highlight
+    assert p.status_warning == p.accent_highlight
+    assert contrast_ratio(p.accent_highlight, p.bg_top) >= 4.5
+    assert contrast_ratio(p.accent_highlight, p.bg_bottom) >= 4.5
+}
+
+test "omitted accent_highlight lifts low-contrast accents toward ink_primary while keeping hue" {
+    let low_dark = """
+name = "DeepMoss"
+is_light = false
+bg_top = "#0E1410"
+bg_bottom = "#121A14"
+accent_a = "#1F4D2E"
+accent_b = "#245C36"
+ink_primary = "#E6F2EB"
+"""
+    let entry_d = try {
+        parse_custom_theme("deepmoss.toml", "/themes/deepmoss.toml", low_dark)?
+    } catch {
+        _ => { assert false; return }
+    }
+    let pd = entry_d.palette
+    assert pd.accent_highlight != ThemePalette.blood().accent_highlight
+    assert pd.accent_highlight.g > pd.accent_highlight.r
+    assert contrast_ratio(pd.accent_highlight, pd.bg_top) >= 4.5
+    assert contrast_ratio(pd.accent_highlight, pd.bg_bottom) >= 4.5
+
+    let low_light = """
+name = "MintMist"
+is_light = true
+bg_top = "#F5FFF8"
+bg_bottom = "#EAF7EE"
+accent_a = "#9FE2BF"
+accent_b = "#B8ECD0"
+ink_primary = "#132E1E"
+"""
+    let entry_l = try {
+        parse_custom_theme("mintmist.toml", "/themes/mintmist.toml", low_light)?
+    } catch {
+        _ => { assert false; return }
+    }
+    let pl = entry_l.palette
+    assert pl.accent_highlight != ThemePalette.pink_bliss().accent_highlight
+    assert pl.accent_highlight.g > pl.accent_highlight.r
+    assert contrast_ratio(pl.accent_highlight, pl.bg_top) >= 4.5
+    assert contrast_ratio(pl.accent_highlight, pl.bg_bottom) >= 4.5
 }

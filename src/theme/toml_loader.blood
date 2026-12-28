@@ -134,8 +134,54 @@ priv fn pick_accent_ink(a: ui.Color, b: ui.Color, fallback_dark: ui.Color) -> ui
     if cw >= cd { white } else { fallback_dark }
 }
 
+/// Derives `accent_highlight` strictly from a custom theme's own accents when omitted.
+/// Starts with `accent_b` and mixes toward `ink_primary` only as far as needed to meet
+/// WCAG AA (`>= 4.5:1`) against `bg_top` and `bg_bottom` (matching `glass_fallback` RGB).
+@budget(max_heap_allocs: 0)
+priv fn derive_accent_highlight(
+    accent_a: ui.Color,
+    accent_b: ui.Color,
+    bg_top: ui.Color,
+    bg_bottom: ui.Color,
+    ink_primary: ui.Color,
+) -> ui.Color {
+    let min_b = {
+        let ct = contrast_ratio(accent_b, bg_top)
+        let cb = contrast_ratio(accent_b, bg_bottom)
+        if ct < cb { ct } else { cb }
+    }
+    if min_b >= 4.5 {
+        return accent_b
+    }
+    let min_a = {
+        let ct = contrast_ratio(accent_a, bg_top)
+        let cb = contrast_ratio(accent_a, bg_bottom)
+        if ct < cb { ct } else { cb }
+    }
+    let base_c = if min_a > min_b { accent_a } else { accent_b }
+    if (if min_a > min_b { min_a } else { min_b }) >= 4.5 {
+        return base_c
+    }
+    loop (step: u64 = 1u64) {
+        if step >= 10u64 {
+            return ink_primary
+        }
+        let t = step.to_f32() * 0.1
+        let cand = ui.Color.mix_srgb(base_c, ink_primary, t)
+        let ct = contrast_ratio(cand, bg_top)
+        let cb = contrast_ratio(cand, bg_bottom)
+        let mc = if ct < cb { ct } else { cb }
+        if mc >= 4.5 {
+            return cand
+        }
+        continue(step + 1u64)
+    }
+    ink_primary
+}
+
 /// Parses a single custom theme TOML string using `pkg/toml`.
 /// Missing optional keys fall back to `Blood` (`is_light = false`) or `Pink Bliss` (`is_light = true`).
+/// When `accent_highlight` is omitted, it is derived from the theme's own accents (AA contrast).
 /// `frost_strength` is clamped to `[0.68, 0.96]`.
 pub fn parse_custom_theme(file: str, path: str, text: str) -> CustomThemeEntry fails { ThemeLoadError } {
     let doc = toml.parse(text) catch {
@@ -163,8 +209,9 @@ pub fn parse_custom_theme(file: str, path: str, text: str) -> CustomThemeEntry f
     let bg_bottom = required_hex(doc, file, "bg_bottom")?
     let accent_a = required_hex(doc, file, "accent_a")?
     let accent_b = required_hex(doc, file, "accent_b")?
-    let accent_highlight = optional_hex(doc, file, "accent_highlight", base.accent_highlight)?
     let ink_primary = required_hex(doc, file, "ink_primary")?
+    let fallback_highlight = derive_accent_highlight(accent_a, accent_b, bg_top, bg_bottom, ink_primary)
+    let accent_highlight = optional_hex(doc, file, "accent_highlight", fallback_highlight)?
     let reader_backdrop = optional_hex(doc, file, "reader_backdrop", base.reader_backdrop)?
     let frost_strength = optional_frost(doc, file, base.frost_strength)?
 
