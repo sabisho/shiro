@@ -289,7 +289,6 @@ priv fn shell_rail_contents<Msg>(
     let hd_st = v.style(text_style(p, FONT_META, ui.FACE_SEMIBOLD, FONT_META * 1.2, p.ink_muted))
     let muted_st = v.style(text_style(p, FONT_META, ui.FACE_MEDIUM, FONT_META * 1.2, p.ink_muted))
     let rule_st = v.style(hairline_divider_style(p))
-    let icon_btn_st = v.style(glassy_icon_btn_style(p))
     let flat_ghost_st = v.style(flat_ghost_row_style(p))
 
     let g_top = v.open_col("${key_prefix}-top", ui.Box { w: .Fill, h: .Hug, gap: 12.0 })
@@ -299,22 +298,17 @@ priv fn shell_rail_contents<Msg>(
     brand_mark(mut v, "mark", p, 28.0)
     v.label_styled("shiro", brand_st)
     v.end(move g_bl)
-    let btn_sz: f32 = if header_is_close { TOUCH_MIN } else { 34.0 }
-    let g_hb = v.open_row("hdr-btn", ui.Box {
-        w: .Fixed { pt: btn_sz },
-        h: .Fixed { pt: btn_sz },
-        style: icon_btn_st,
-        align: .Center,
-        justify: .Center,
-    })
-    v.describe_click_label(header_btn_label)
-    v.on_click(on_header_action())
+    // Shared 44pt glass icon button (non-overlay inside frosted rail/drawer to avoid nested blur).
+    let btn_ink = p.ink_primary
     if header_is_close {
-        icon_close(mut v, "ico", 16.0, p.ink_secondary)
+        glass_icon_button(mut v, "hdr-btn", p, TOUCH_MIN, header_btn_label, glassy_icon_btn_style(p), on_header_action()) { mut v =>
+            icon_close(mut v, "ico", 18.0, btn_ink)
+        }
     } else {
-        icon_sidebar(mut v, "ico", 17.0, p.ink_secondary)
+        glass_icon_button(mut v, "hdr-btn", p, TOUCH_MIN, header_btn_label, glassy_icon_btn_style(p), on_header_action()) { mut v =>
+            icon_sidebar(mut v, "ico", 18.0, btn_ink)
+        }
     }
-    v.end(move g_hb)
     v.end(move g_br)
 
     v.rect("rail-rule", ui.Box { w: .Fill, h: .Fixed { pt: 1.0 }, style: rule_st })
@@ -513,10 +507,9 @@ priv fn shell_menu_button<Msg>(
     p: ThemePalette,
     move on_toggle_drawer: Msg,
 ) {
-    let base = surface_pill(p)
-    let g = open_glass_circle(mut v, key, p, TOPBAR_H, "Open menu", base, move on_toggle_drawer)
-    icon_menu(mut v, "menu-ico", 18.0, p.ink_primary)
-    v.end(move g)
+    glass_icon_button(mut v, key, p, TOUCH_MIN, "Open menu", surface_pill(p), move on_toggle_drawer) { mut v =>
+        icon_menu(mut v, "menu-ico", 18.0, p.ink_primary)
+    }
 }
 
 /// Renders the floating circular Expand Sidebar `.glass-pill` button shown on Desktop when collapsed.
@@ -526,9 +519,9 @@ priv fn shell_expand_rail_button<Msg>(
     p: ThemePalette,
     move on_toggle_rail: Msg,
 ) {
-    let g = open_glass_circle(mut v, key, p, TOPBAR_H, "Show sidebar", surface_pill(p), move on_toggle_rail)
-    icon_sidebar(mut v, "sidebar-ico", 18.0, p.ink_primary)
-    v.end(move g)
+    glass_icon_button(mut v, key, p, TOUCH_MIN, "Show sidebar", surface_pill(p), move on_toggle_rail) { mut v =>
+        icon_sidebar(mut v, "sidebar-ico", 18.0, p.ink_primary)
+    }
 }
 
 /// Renders the 3-tier adaptive `shiro` shell wrapping `body` content.
