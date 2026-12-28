@@ -13,3 +13,32 @@ pub fn primary_cta<Msg>(
     let st = v.style(primary_cta_style(p))
     v.button_styled(key, label, st, move msg)
 }
+
+/// Fixed-height capsule action button that renders inert (no click handler, no hover/press)
+/// while `disabled` is true (shared by busy Rescan and Clear buttons).
+pub fn action_button<Msg>(
+    mut v: ui.View<Msg>,
+    key: str,
+    label: str,
+    p: ThemePalette,
+    height_pt: f32,
+    btn_style: ui.StyleId,
+    disabled: bool,
+    move msg: Msg,
+) {
+    if disabled {
+        let dis_st = v.style(disabled_btn_style(p))
+        let txt_st = v.style(text_style(p, FONT_BODY, ui.FACE_SEMIBOLD, FONT_BODY * 1.2, p.ink_muted))
+        let g = v.open_row(key, ui.Box {
+            w: .Hug,
+            h: .Fixed { pt: height_pt },
+            style: dis_st,
+            align: .Center,
+            justify: .Center,
+        })
+        v.label_styled(label, txt_st)
+        v.end(move g)
+    } else {
+        v.button_box(key, label, .Hug, .Fixed { pt: height_pt }, btn_style, move msg)
+    }
+}

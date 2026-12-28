@@ -132,6 +132,7 @@ pub enum WorkerResult {
     ThumbsCleared {
         removed: u64
         label: str
+        failed: bool
     }
     FolderPicked {
         result: PortalPickResult
@@ -582,8 +583,15 @@ pub fn io_worker_loop(
                 push_result(res_tx, cancel, .ThumbCacheSizeReady { total_bytes, label })
             }
             .ClearThumbs { thumb_dir } => {
-                let removed = prune_orphans(thumb_dir, []) catch { std.sys.IoError { .. } => 0u64 }
-                push_result(res_tx, cancel, .ThumbsCleared { removed, label: "0 KB stored locally" })
+                let res = try {
+                    let removed = prune_orphans(thumb_dir, [])?
+                    (removed, false)
+                } catch {
+                    std.sys.IoError { .. } => (0u64, true)
+                }
+                let (removed, failed) = res
+                let label = if failed { "" } else { "0 KB stored locally" }
+                push_result(res_tx, cancel, .ThumbsCleared { removed, label, failed })
             }
             .PickFolder { req_token, title } => {
                 let res = pick_folder_linux_portal(title, req_token)

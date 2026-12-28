@@ -133,3 +133,44 @@ test "monotonic deadline helpers compute exact waits deterministically" {
     assert apply_byte_delta(1000u64, -300i64) == 700u64
     assert apply_byte_delta(100u64, -500i64) == 0u64
 }
+
+test "Info and Success toasts auto-dismiss while Warning and Error stay sticky" {
+    let paths = AppPaths {
+        data_dir: "/tmp/shiro-toast",
+        db_path: "/tmp/shiro-toast/library.db",
+        thumb_dir: "/tmp/shiro-toast/thumbs",
+        themes_dir: "/tmp/shiro-toast/themes",
+        home_dir: "/tmp",
+    }
+    let s = AppState.new(move paths)
+
+    // Info expires at 3500ms
+    set_toast(mut s, .Info, "Scanning library…")
+    assert !s.toast_queue.is_empty()
+    assert !tick_toasts(mut s, 1000u64)
+    assert toast_deadline_ms(s, 1000u64) == 4500u64
+    assert !tick_toasts(mut s, 4499u64)
+    assert !s.toast_queue.is_empty()
+    assert tick_toasts(mut s, 4500u64)
+    assert s.toast_queue.is_empty()
+
+    // Success expires at 3000ms
+    set_toast(mut s, .Success, "Copied sample theme file")
+    assert !tick_toasts(mut s, 5000u64)
+    assert toast_deadline_ms(s, 5000u64) == 8000u64
+    assert tick_toasts(mut s, 8001u64)
+    assert s.toast_queue.is_empty()
+
+    // Warning and Error stay sticky indefinitely
+    set_toast(mut s, .Warning, "Saved theme had low contrast")
+    assert !tick_toasts(mut s, 1000u64)
+    assert toast_deadline_ms(s, 1000u64) == 0u64
+    assert !tick_toasts(mut s, 60000u64)
+    assert !s.toast_queue.is_empty()
+
+    set_toast(mut s, .Error, "Could not clear thumbnail cache")
+    assert !tick_toasts(mut s, 1000u64)
+    assert toast_deadline_ms(s, 1000u64) == 0u64
+    assert !tick_toasts(mut s, 60000u64)
+    assert !s.toast_queue.is_empty()
+}

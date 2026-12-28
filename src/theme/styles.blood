@@ -154,6 +154,27 @@ pub fn danger_btn_style(p: ThemePalette) -> ui.Style {
     }
 }
 
+/// Non-interactive muted capsule style for busy/disabled buttons (zero hover/pressed state).
+@budget(max_heap_allocs: 0)
+pub fn disabled_btn_style(p: ThemePalette) -> ui.Style {
+    ui.Style {
+        bg: .Some(ui.Color.clear()),
+        border: .Some(p.hairline),
+        border_w: 1.0,
+        color: .Some(p.ink_muted),
+        text_align: .Some(.Center),
+        radius: RADIUS_PILL,
+        corners: .Capsule,
+        font: ui.Font {
+            size_pt: FONT_BODY,
+            face: ui.FACE_SEMIBOLD,
+            explicit_face: true,
+            ..ui.Font.body()
+        },
+        pad: ui.Insets.xy(16.0, 9.0),
+    }
+}
+
 /// Flat `1pt` hairline divider rule used in lists, volume rows, and Settings cards.
 @budget(max_heap_allocs: 0)
 pub fn hairline_divider_style(p: ThemePalette) -> ui.Style {

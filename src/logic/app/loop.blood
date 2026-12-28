@@ -99,6 +99,7 @@ pub struct AppState {
     pub has_folders: bool
     pub scan_warnings: Vec<str>
     pub is_scanning: bool
+    pub is_clearing_thumbs: bool
     pub picker_req_token: u64
     pub picker_busy: bool
     // Detail state
@@ -177,6 +178,7 @@ pub struct AppState {
     pub tex_cache: TexCache
     pub paths: AppPaths
     pub toast_queue: ui.kit.ToastQueue
+    pub last_toast_tick_ms: u64
 }
 
 /// Builds a fresh `AppState` populated with defaults and cached single-source shortcuts.
@@ -234,6 +236,7 @@ pub fn AppState.new(move paths: AppPaths) -> AppState {
         has_folders: false,
         scan_warnings: [],
         is_scanning: false,
+        is_clearing_thumbs: false,
         picker_req_token: 0u64,
         picker_busy: false,
         detail_props: DetailViewProps {
@@ -324,15 +327,60 @@ pub fn AppState.new(move paths: AppPaths) -> AppState {
         tex_cache: TexCache.new(),
         paths,
         toast_queue: ui.kit.ToastQueue.with_max(1u64),
+        last_toast_tick_ms: 0u64,
     }
 }
 
-/// Replaces the current notification inside `s.toast_queue` (sticky until dismissed).
+/// Auto-dismiss TTL policy: Info (3.5s) and Success (3.0s) dismiss themselves;
+/// Warning and Error stay sticky until manually dismissed.
+@budget(max_heap_allocs: 0)
+pub fn toast_ttl_for_tone(tone: ui.kit.ToastTone) -> (u32, bool) {
+    match tone {
+        .Info => (3500u32, false),
+        .Success => (3000u32, false),
+        .Warning => (0u32, true),
+        .Error => (0u32, true),
+    }
+}
+
+/// Replaces the current notification inside `s.toast_queue`.
 pub fn set_toast(mut s: AppState, tone: ui.kit.ToastTone, move msg: str) {
     s.toast_queue.dismiss_all()
+    s.last_toast_tick_ms = 0u64
     if !msg.is_empty() {
-        let _ = s.toast_queue.push(tone, move msg, "", 0u32, true)
+        let (ttl_ms, sticky) = toast_ttl_for_tone(tone)
+        let _ = s.toast_queue.push(tone, move msg, "", ttl_ms, sticky)
     }
+}
+
+/// Advances timed toast TTLs by elapsed monotonic milliseconds; returns true if one expired.
+pub fn tick_toasts(mut s: AppState, now_ms: u64) -> bool {
+    if s.toast_queue.is_empty() {
+        s.last_toast_tick_ms = 0u64
+        return false
+    }
+    if s.last_toast_tick_ms == 0u64 || now_ms < s.last_toast_tick_ms {
+        s.last_toast_tick_ms = now_ms
+        return false
+    }
+    let dt = now_ms - s.last_toast_tick_ms
+    let dt_u32: u32 = if dt > 60000u64 { 60000u32 } else { dt.to_u32() }
+    s.last_toast_tick_ms = now_ms
+    s.toast_queue.tick(dt_u32) > 0u64
+}
+
+/// Returns the next monotonic deadline (ms) for an active non-sticky toast, or `0` if none.
+pub fn toast_deadline_ms(s: AppState, now_ms: u64) -> u64 {
+    let items = s.toast_queue.items()
+    if items.is_empty() {
+        return 0u64
+    }
+    let item = items[0u64]
+    if item.is_sticky() {
+        return 0u64
+    }
+    let rem: u64 = if item.elapsed_ms >= item.ttl_ms { 0u64 } else { (item.ttl_ms - item.elapsed_ms).to_u64() }
+    now_ms + rem
 }
 
 /// Clears any active notification in `s.toast_queue`.
@@ -1129,12 +1177,17 @@ pub fn drain_worker_results(
                 s.thumb_cache_size_known = true
                 s.thumb_cache_label = label
             }
-            .ThumbsCleared { removed, label } => {
-                s.thumb_cache_bytes = 0u64
-                s.thumb_cache_size_known = true
-                s.thumb_cache_label = label
-                s.thumb_cache_dirty = false
-                if removed == 0u64 { set_toast(mut s, .Info, "Thumbnail cache is already clean") } else { set_toast(mut s, .Success, "Cleared $removed cached thumbnails") }
+            .ThumbsCleared { removed, label, failed } => {
+                s.is_clearing_thumbs = false
+                if failed {
+                    set_toast(mut s, .Error, "Could not clear thumbnail cache")
+                } else {
+                    s.thumb_cache_bytes = 0u64
+                    s.thumb_cache_size_known = true
+                    s.thumb_cache_label = label
+                    s.thumb_cache_dirty = false
+                    if removed == 0u64 { set_toast(mut s, .Info, "Thumbnail cache is already clean") } else { set_toast(mut s, .Success, "Cleared $removed cached thumbnails") }
+                }
             }
             .FolderPicked { result } => {
                 s.picker_busy = false
@@ -1862,6 +1915,8 @@ pub fn draw_app(mut s: AppState, mut v: ui.View<AppMsg>) {
                         group_folders: s.group_folders,
                         import_comic_info: s.import_comic_info,
                         thumb_cache_label: s.thumb_cache_label.clone(),
+                        is_scanning: s.is_scanning,
+                        is_clearing_thumbs: s.is_clearing_thumbs,
                         guide_expanded: s.guide_accordion.is_open(0u64),
                         confirm_dialog_open: false,
                         confirm_label: s.settings_confirm_label.clone(),
@@ -2940,18 +2995,27 @@ pub fn handle_app_msg_async(
             }
         }
         .SettingsClearThumbs => {
+            if s.is_clearing_thumbs { return }
             s.tex_cache.clear_all(mut sh)
             s.thumb_retries.clear()
             s.thumb_inflight.clear()
             s.thumbs_all_loaded = false
             s.thumb_cache_dirty = false
-            let _ = pool.submit_io(.ClearThumbs { thumb_dir: s.paths.thumb_dir.clone() })
-            set_toast(mut s, .Info, "Clearing thumbnail cache…")
+            if pool.submit_io(.ClearThumbs { thumb_dir: s.paths.thumb_dir.clone() }) {
+                s.is_clearing_thumbs = true
+                set_toast(mut s, .Info, "Clearing thumbnail cache…")
+            } else {
+                s.is_clearing_thumbs = false
+                set_toast(mut s, .Error, "Could not clear thumbnail cache")
+            }
         }
         .Rescan => {
+            if s.is_scanning { return }
             s.scan_warnings.clear()
             dispatch_scan_job(mut s, pool)
-            set_toast(mut s, .Info, "Scanning library…")
+            if s.is_scanning {
+                set_toast(mut s, .Info, "Scanning library…")
+            }
         }
         .ReaderExit => {
             flush_reader_progress_if_dirty(mut s, mut ldb)
@@ -3049,9 +3113,12 @@ pub fn handle_app_msg_async(
                 return
             }
             if action is .Rescan {
+                if s.is_scanning { return }
                 s.scan_warnings.clear()
                 dispatch_scan_job(mut s, pool)
-                set_toast(mut s, .Info, "Scanning library…")
+                if s.is_scanning {
+                    set_toast(mut s, .Info, "Scanning library…")
+                }
                 return
             }
             let was_reader = s.route is .Reader { .. }
@@ -3204,6 +3271,7 @@ pub fn run_shiro() -> u8 needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys
                     if state.progress_dirty && state.progress_flush_at_ms > 0u64 && now_ms >= state.progress_flush_at_ms {
                         persist_reader_progress(mut state, mut ldb)
                     }
+                    let _ = tick_toasts(mut state, now_ms)
                     state.detail_props.viewport_w = state.viewport_w
                     state.detail_props.viewport_h = state.viewport_h
                     state.detail_props.rail_collapsed = state.rail_collapsed
@@ -3219,6 +3287,7 @@ pub fn run_shiro() -> u8 needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys
                     draw_app(mut state, mut scene.draft)
                     // Adaptive poll wait: 16ms when workers are active, else sleep until nearest monotonic deadline (max 200ms).
                     let busy = state.is_scanning
+                        || state.is_clearing_thumbs
                         || !state.thumb_inflight.is_empty()
                         || !state.page_inflight.is_empty()
                         || !state.pending_thumb_uploads.is_empty()
@@ -3232,7 +3301,14 @@ pub fn run_shiro() -> u8 needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys
                         0u64
                     }
                     let prog_dl = if state.progress_dirty { state.progress_flush_at_ms } else { 0u64 }
-                    let next_wait = next_loop_wait_ms(now_ms, busy, hud_dl, prog_dl, ACTIVE_POLL_MS, IDLE_POLL_MS)
+                    let toast_dl = toast_deadline_ms(state, now_ms)
+                    let base_wait = next_loop_wait_ms(now_ms, busy, hud_dl, prog_dl, ACTIVE_POLL_MS, IDLE_POLL_MS)
+                    let next_wait = if toast_dl > 0u64 {
+                        let rem = deadline_remaining_ms(now_ms, toast_dl)
+                        if rem < base_wait { rem } else { base_wait }
+                    } else {
+                        base_wait
+                    }
                     let (next_d, next_p) = ui.engine.RunDriver.after_draw(move drv, mut sh, mut scene, next_wait)
                     drv = move next_d
                     pump = move next_p

@@ -96,6 +96,8 @@ pub struct SettingsViewProps {
     pub group_folders: bool = true
     pub import_comic_info: bool = true
     pub thumb_cache_label: str = "0 MB stored locally"
+    pub is_scanning: bool = false
+    pub is_clearing_thumbs: bool = false
     pub guide_expanded: bool = false
     pub confirm_dialog_open: bool = false
     pub confirm_label: str = ""
@@ -200,6 +202,7 @@ priv fn setting_button_row<Msg>(
     btn_label: str,
     btn_h: f32,
     btn_style: ui.StyleId,
+    disabled: bool,
     show_divider: bool,
     move on_click: Msg,
 ) {
@@ -223,7 +226,7 @@ priv fn setting_button_row<Msg>(
     }
     v.end(move g_txt)
     let g_ctl = v.open_row("ctl", ui.Box { w: .Hug, h: .Hug, gap: 8.0, align: .Center })
-    v.button_box(btn_key, btn_label, .Hug, .Fixed { pt: btn_h }, btn_style, move on_click)
+    action_button(mut v, btn_key, btn_label, p, btn_h, btn_style, disabled, move on_click)
     v.end(move g_ctl)
     v.end(move g_row)
     if show_divider {
@@ -668,7 +671,8 @@ pub fn settings_view<Msg>(
             }
             v.label_styled("Library", section_st)
             let g_lacts = v.open_row("lib-acts", ui.Box { w: .Hug, h: .Hug, gap: 8.0, align: .Center })
-            v.button_box("rescan-btn", "Rescan", .Hug, .Fixed { pt: btn_h }, ghost_st, move on_rescan)
+            let rescan_label = if props.is_scanning { "Scanning…" } else { "Rescan" }
+            action_button(mut v, "rescan-btn", rescan_label, p, btn_h, ghost_st, props.is_scanning, move on_rescan)
             v.button_box("add-folder", "Add Folder", .Hug, .Fixed { pt: btn_h }, cta_st, move on_add_folder)
             v.end(move g_lacts)
             v.end(move g_lh)
@@ -770,9 +774,10 @@ pub fn settings_view<Msg>(
                 "Thumbnail Cache",
                 props.thumb_cache_label,
                 "clear-thumbs-btn",
-                "Clear",
+                if props.is_clearing_thumbs { "Clearing…" } else { "Clear" },
                 btn_h,
                 ghost_st,
+                props.is_clearing_thumbs,
                 true,
                 move on_clear_thumbs,
             )
@@ -786,6 +791,7 @@ pub fn settings_view<Msg>(
                 "Reset Progress",
                 btn_h,
                 danger_st,
+                false,
                 false,
                 move on_request_reset_all,
             )

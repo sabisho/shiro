@@ -359,3 +359,39 @@ test "settings dropdown popovers align near their triggers across tiers" {
     let dy_w = pr_w.y - (tr_w.y + tr_w.h)
     assert dy_w >= -4.0 && dy_w <= 20.0
 }
+
+test "settings Rescan and Clear buttons render disabled with no click action while busy" {
+    let p = ThemePalette.blood()
+    let sc = shortcuts_registry()
+    let themes = sample_themes()
+    let folders: Vec<SettingsFolderItem> = [SettingsFolderItem { id: 1i64, name: "Manga", series_count_label: "12" }]
+
+    // Idle: Rescan and Clear are clickable buttons with hover styles.
+    let sc_idle = ui.Scene.new<SettingsTestMsg>(1280.0, 800.0)
+    let props_idle = SettingsViewProps {
+        active_tab: .Library,
+        viewport_w: 1280.0,
+        is_scanning: false,
+        is_clearing_thumbs: false,
+    }
+    settings_view(mut sc_idle.draft, p, props_idle, themes, ["Blood"], .Some(0u64), folders, sc, [], st_tab, st_toggle_menu, st_theme, .ReloadThemes, .ReloadThemes, .ToggleAdaptive, .CopyToml, .ToggleGuide, st_read_mode, .ToggleRtl, .ToggleCoverOffset, st_fit, st_prefetch, .ToggleAutoHide, .Rescan, .ToggleAutoScan, .ToggleGroupFolders, .ToggleComicInfo, .ClearThumbs, .AddFolder, st_remove_folder, .ResetAll, .ResetPrefs, st_cancel, .ConfirmAction, .CancelConfirm)
+    let card_id = ui.key("settings-root").child("settings-layout").child("settings-scroll").child("settings-card")
+    let rescan_id = card_id.child("lib-header").child("lib-acts").child("rescan-btn")
+    let clear_id = card_id.child("row-thumb-cache").child("row").child("ctl").child("clear-thumbs-btn")
+    assert sc_idle.draft.decl.find(rescan_id).is_some()
+    assert sc_idle.draft.decl.find(clear_id).is_some()
+    let idle_msgs = sc_idle.draft.msgs.len()
+
+    // Busy: both buttons render inert (zero click handlers added for Rescan & Clear).
+    let sc_busy = ui.Scene.new<SettingsTestMsg>(1280.0, 800.0)
+    let props_busy = SettingsViewProps {
+        active_tab: .Library,
+        viewport_w: 1280.0,
+        is_scanning: true,
+        is_clearing_thumbs: true,
+    }
+    settings_view(mut sc_busy.draft, p, props_busy, themes, ["Blood"], .Some(0u64), folders, sc, [], st_tab, st_toggle_menu, st_theme, .ReloadThemes, .ReloadThemes, .ToggleAdaptive, .CopyToml, .ToggleGuide, st_read_mode, .ToggleRtl, .ToggleCoverOffset, st_fit, st_prefetch, .ToggleAutoHide, .Rescan, .ToggleAutoScan, .ToggleGroupFolders, .ToggleComicInfo, .ClearThumbs, .AddFolder, st_remove_folder, .ResetAll, .ResetPrefs, st_cancel, .ConfirmAction, .CancelConfirm)
+    assert sc_busy.draft.decl.find(rescan_id).is_some()
+    assert sc_busy.draft.decl.find(clear_id).is_some()
+    assert sc_busy.draft.msgs.len() == idle_msgs - 2u64
+}
