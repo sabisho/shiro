@@ -147,3 +147,19 @@ This file tracks temporary workarounds where Blood `0.0.25`'s vendored `pkg/ui` 
   1. Bump Blood / `pkg/ui`.
   2. Add Webtoon-only `j`/`Down` (scroll down) and `k`/`Up` (scroll up) rows to `shortcut_table()` in `src/logic/input/keymap.blood` and call the official scroll API in `apply_input_action` when `s.reader_mode is .Webtoon` (leaving Single and Spread modes unchanged).
   3. Add tests confirming scrolling only activates in Webtoon mode and both shortcut lists include the new entries.
+
+---
+
+## UT-10: Public Scrollbar Widget / Indicator API (`pkg/ui`) — `anomalyco/blood#485`
+
+- **Why it exists today:**
+  - Blood `0.0.25`'s `pkg/ui` exposes **no** public scrollbar widget, indicator, or scrollbar styling API for `View.scroll` / `View.open_scroll` / `View.open_list` (nothing in `pkg/ui/kit/`).
+  - The only scrollbar code in `pkg/ui` is private (`priv`) inside the terminal emulator pane (`pkg/ui/terminal/render.blood:2115-2425`, `pkg/ui/terminal/session.blood:75,108,413-530`).
+  - Public scroll APIs are limited to `View.{open_scroll, scroll, scroll_ctx}`, `View.open_list` + `ui.VList`, `Style.overscroll` (`.None | .Stretch`), `Style.scroll_fade_top: u8`, `ui.ScrollPhase`, and read-only `Scene.{scroll_of, scroll_range, scroll_range_below}`.
+- **Current status in `shiro`:**
+  - Waiting on upstream `anomalyco/blood#485`. No custom scrollbar built.
+- **Replacement trigger:**
+  - Upstream `anomalyco/blood#485` ships an official public scrollbar widget/indicator API in `pkg/ui`.
+- **How to migrate:**
+  1. Bump Blood / `pkg/ui`.
+  2. Enable the official scrollbar API on scroll containers across `src/screens/*.blood` and `src/shell/*.blood`.
