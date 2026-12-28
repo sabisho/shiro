@@ -110,3 +110,17 @@ This file tracks temporary workarounds where Blood `0.0.25`'s vendored `pkg/ui` 
   - `shiro` needs measured node rects (`scene.rect_of`) to anchor Library/Detail/Settings popovers beneath triggers, scroll offsets (`scene.scroll_of`) for Webtoon and Library pagination, direct `sh.upload_image` / `sh.release_image` GPU texture pool management, linear `LibraryDb` / `WorkerPool` handles, and `std.sys.Fs` / `Clock` / `Process` effects.
 - **Replacement trigger:**
   - `pkg/ui/app` exposes scene rect/scroll queries and allows effectful/linear host resource integration inside `Runner` callbacks.
+
+---
+
+## UT-8: Native Disabled Button / `aria-disabled` API (`pkg/ui`)
+
+- **Why it exists today:**
+  - Blood `0.0.25`'s `pkg/ui` has no `disabled` parameter on `View.button_box` / `View.button_styled` and no `View.describe_disabled` accessibility hook.
+- **Current mitigation in `shiro`:**
+  - `action_button` (`src/components/button.blood`) renders busy/disabled buttons (`Rescan`, `Clear`) as a non-clickable `open_row` with `disabled_btn_style` (no `on_click`, no hover/pressed feedback). This blocks pointer activation and visual hover, but does not expose a native disabled button role/state to screen readers.
+- **Replacement trigger:**
+  - Upstream `pkg/ui` adds a `disabled` state and accessibility flag for buttons.
+- **How to migrate:**
+  1. Bump Blood / `pkg/ui`.
+  2. Switch `action_button` to the native disabled button API and keep `disabled_btn_style`.
