@@ -2,6 +2,45 @@ namespace shiro
 
 // Shared circular icon button components (kept separate from text buttons in `button.blood`).
 
+/// Circular glass icon button built the official `ui.kit.icon_button` way:
+/// a `stack` holding a full-size `button_box("action", a11y_label, .Fill, .Fill, ...)`
+/// (zero-size font so the label stays accessible-only, `focus_for: action_id` for Tab focus rings)
+/// beneath a centered decorative icon overlay (`v.decorative()`).
+pub fn glass_icon_button<Msg>(
+    mut v: ui.View<Msg>,
+    key: str,
+    p: ThemePalette,
+    size_pt: f32,
+    a11y_label: str,
+    base_style: ui.Style,
+    move on_press: Msg,
+    icon: |mut ui.View<Msg>| -> (),
+) {
+    // Keep the outer stack in the same render band as `action` so the decorative icon overlay
+    // inherits `overlay: true` and paints above `button_box` instead of behind it.
+    let wrap_st = v.style(ui.Style {
+        overlay: base_style.overlay,
+        blocks_input: false,
+    })
+    v.stack(key, ui.Box { w: .Fixed { pt: size_pt }, h: .Fixed { pt: size_pt }, style: wrap_st }) { mut v =>
+        let action_id = v.scope_id().child("action")
+        let styled = glassy_button_style(base_style, p, p.surface_hover, p.surface_active, p.active_rim, p.focus_ring)
+        let action_st = v.style(ui.Style {
+            font: ui.Font.sized(0.0, 0u8),
+            pad: ui.Insets.zero(),
+            focus_for: action_id,
+            overlay: false,
+            blocks_input: false,
+            ..styled
+        })
+        v.button_box("action", a11y_label, .Fill, .Fill, action_st, move on_press)
+        v.row("overlay", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v =>
+            v.decorative()
+            icon(mut v)
+        }
+    }
+}
+
 /// Opens a circular floating unified-glass icon button (`overlay: true, blocks_input: false`).
 /// Pair with `v.end(move g)`.
 pub fn open_glass_circle<Msg>(

@@ -59,3 +59,61 @@ test "clamp_progress bounds invalid and out-of-range values" {
     assert clamp_progress(1.0) == 1.0
     assert clamp_progress(2.5) == 1.0
 }
+
+@derive(Copy)
+priv struct IconBtnApp {
+    clicks: u64 = 0u64
+}
+
+priv fn icon_btn_draw(_s: IconBtnApp, mut v: ui.View<GlassTestMsg>) {
+    let p = ThemePalette.blood()
+    v.col("root", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets.all(16.0) }) { mut v =>
+        glass_icon_button(mut v, "ibtn", p, TOUCH_MIN, "Toggle sidebar", surface_pill(p), .Click) { mut v =>
+            icon_sidebar(mut v, "ico", 18.0, p.ink_primary)
+        }
+    }
+}
+
+priv fn icon_btn_on(mut s: IconBtnApp, move msg: GlassTestMsg, move cmds: ui.Cmds<GlassTestMsg>) -> ui.Cmds<GlassTestMsg> {
+    if msg is .Click { s.clicks += 1u64 }
+    cmds
+}
+
+test "glass_icon_button uses button_box with Button role, decorative icon, and Tab focus ring" {
+    let p = ThemePalette.blood()
+    let sh = ui.Window.headless(p.ui_theme())
+    let w = ui.Scene.open<GlassTestMsg>(32u64, 320.0, 200.0)
+    let app = IconBtnApp {}
+    let text = ui.TestText.default_fractional().as_outline()
+    let _ = w.step_outline_with(app, mut sh, text, icon_btn_draw)
+    let action_id = ui.key("root").child("ibtn").child("action")
+    let wrap_id = ui.key("root").child("ibtn")
+    let overlay_id = ui.key("root").child("ibtn").child("overlay")
+    let .Some(wrap_ix) = w.slab.v.decl.find(wrap_id) else { assert false; return }
+    let .Some(act_ix) = w.slab.v.decl.find(action_id) else { assert false; return }
+    assert w.slab.v.decl.kind[act_ix.to_u64()] is ui.engine.Kind.Button
+    // Outer stack owns `overlay: true` so the icon overlay paints in the same band above `button_box`.
+    let wrap_st = w.slab.v.decl.styles[w.slab.v.decl.style[wrap_ix.to_u64()].to_u64()]
+    let act_st = w.slab.v.decl.styles[w.slab.v.decl.style[act_ix.to_u64()].to_u64()]
+    assert wrap_st.overlay && !wrap_st.blocks_input
+    assert !act_st.overlay
+    let .Some(ov_ix) = w.slab.v.decl.find(overlay_id) else { assert false; return }
+    let has_dec = false
+    for mk in w.slab.v.decl.marks {
+        if mk.node == ov_ix && mk.decorative {
+            has_dec = true
+        }
+    }
+    assert has_dec
+
+    // Keyboard Tab focuses `ibtn/action` and activates focus_visible + focus ring.
+    w.input_with(mut app, .Key { key: .Tab }, icon_btn_draw, icon_btn_on)
+    assert w.eph.focus == action_id && w.focus_visible()
+    let _ = w.step_outline_with(app, mut sh, text, icon_btn_draw)
+    assert w.slab.shown.focus_visible && w.slab.shown.focus_anchor != ui.NO_NODE
+    assert app.clicks == 0u64
+
+    // Pressing Enter activates the button.
+    w.input_with(mut app, .Key { key: .Enter }, icon_btn_draw, icon_btn_on)
+    assert app.clicks == 1u64
+}

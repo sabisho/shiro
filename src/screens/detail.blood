@@ -234,9 +234,9 @@ pub fn detail_view<Msg>(
         justify: .Start,
     })
     let back_pill_sz: f32 = if is_phone { TOUCH_MIN } else { 44.0 }
-    let g_back = open_glass_circle(mut v, "back-btn", p, back_pill_sz, "Back to library", surface_pill(p), move on_back)
-    icon_chevron_left(mut v, "back-ico", 18.0, p.ink_primary)
-    v.end(move g_back)
+    glass_icon_button(mut v, "back-btn", p, back_pill_sz, "Back to library", surface_pill(p), move on_back) { mut v =>
+        icon_chevron_left(mut v, "back-ico", 18.0, p.ink_primary)
+    }
     v.end(move g_tb)
 
     // Editorial Hero (side-by-side on Desktop/Tablet, compact horizontal on Phone >= 380pt,
@@ -275,9 +275,9 @@ pub fn detail_view<Msg>(
         let g_acts = v.open_row("hero-actions", ui.Box { w: .Hug, h: .Hug, gap: 10.0, align: .Center, justify: .Center })
         let cta_st = v.style(primary_cta_style(p))
         v.button_box("continue-cta", "Continue", .Hug, .Fixed { pt: TOUCH_MIN }, cta_st, move on_continue)
-        let g_more = open_circle_ghost_btn(mut v, "more-btn", p, TOUCH_MIN, "More actions", on_toggle_menu)
-        icon_more(mut v, "more-ico", 18.0, p.ink_primary)
-        v.end(move g_more)
+        glass_icon_button(mut v, "more-btn", p, TOUCH_MIN, "More actions", glassy_icon_btn_style(p), on_toggle_menu()) { mut v =>
+            icon_more(mut v, "more-ico", 18.0, p.ink_primary)
+        }
         v.end(move g_acts)
         if !props.summary.is_empty() {
             v.text("hero-summary", props.summary, body_st)
@@ -329,9 +329,9 @@ pub fn detail_view<Msg>(
         let g_acts = v.open_row("hero-actions", ui.Box { w: .Hug, h: .Hug, gap: 10.0, align: .Center })
         let cta_st = v.style(primary_cta_style(p))
         v.button_box("continue-cta", "Continue", .Hug, .Fixed { pt: btn_h }, cta_st, move on_continue)
-        let g_more = open_circle_ghost_btn(mut v, "more-btn", p, btn_h, "More actions", on_toggle_menu)
-        icon_more(mut v, "more-ico", 18.0, p.ink_primary)
-        v.end(move g_more)
+        glass_icon_button(mut v, "more-btn", p, btn_h, "More actions", glassy_icon_btn_style(p), on_toggle_menu()) { mut v =>
+            icon_more(mut v, "more-ico", 18.0, p.ink_primary)
+        }
         v.end(move g_acts)
         v.end(move g_hi)
         v.end(move g_hs)
