@@ -548,6 +548,33 @@ pub fn reader_error_card_style(p: ThemePalette) -> ui.Style {
     }
 }
 
+/// Active standalone floating glass circle button style for Reader HUD (matches `surface_pill`).
+@budget(max_heap_allocs: 0)
+pub fn reader_circle_active_style(p: ThemePalette) -> ui.Style {
+    let pill = surface_pill(p)
+    let base_bg = pill.bg ?? p.glass_fallback
+    let active_bg = ui.Color.over_srgb(base_bg, p.surface_active, p.surface_active.a)
+    let active_grad: Option<ui.Gradient> = match pill.gradient {
+        .Some(g) => .Some(ui.Gradient {
+            from: ui.Color.over_srgb(g.from, p.surface_active, p.surface_active.a),
+            to: ui.Color.over_srgb(g.to, p.surface_active, p.surface_active.a),
+            ..g
+        })
+        .None => .None
+    }
+    let sel_hov = selected_hover_bg(p)
+    ui.Style {
+        bg: .Some(active_bg),
+        gradient: active_grad,
+        hover_bg: .Some(ui.Color.over_srgb(base_bg, sel_hov, sel_hov.a)),
+        pressed_bg: .Some(ui.Color.over_srgb(base_bg, sel_hov, sel_hov.a)),
+        border: .Some(p.active_rim),
+        hover_border: .Some(p.focus_ring),
+        pressed_border: .Some(p.focus_ring),
+        ..pill
+    }
+}
+
 /// Active mode chip style inside Reader top HUD pill (glassy finish, visibly selected on hover).
 @budget(max_heap_allocs: 0)
 pub fn reader_chip_active_style(p: ThemePalette, is_phone: bool) -> ui.Style {

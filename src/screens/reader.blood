@@ -407,7 +407,6 @@ pub fn reader_view<Msg>(
         let top_pill_st = v.style(surface_pill(p))
         let bot_pill_st = v.style(surface_pill(p))
         let icon_btn_st = v.style(glassy_icon_btn_style(p))
-        let chip_active_st = v.style(reader_chip_active_style(p, is_phone))
         let series_st = v.style(text_style(p, FONT_BODY, ui.FACE_SEMIBOLD, FONT_BODY * 1.2, p.ink_primary))
         let vol_st = v.style(tabular_text_style(p, FONT_BODY, ui.FACE_MEDIUM, FONT_BODY * 1.2, p.ink_muted))
         let page_st = v.style(tabular_text_style(p, FONT_META, ui.FACE_SEMIBOLD, FONT_META * 1.2, p.ink_primary))
@@ -423,9 +422,19 @@ pub fn reader_view<Msg>(
         })
 
         // Top HUD row: dead-center title pill on Tablet/Desktop (`open_stack`), compact row on Phone.
-        let ctrl_pill_h: f32 = if is_phone { TOUCH_MIN + 4.0 } else { hud_btn_h }
-        let ctrl_btn_h: f32 = if is_phone { TOUCH_MIN } else { hud_btn_h - 4.0 }
-        let top_h: f32 = if ctrl_pill_h > hud_btn_h { ctrl_pill_h } else { hud_btn_h }
+        let ctrl_pill_h: f32 = hud_btn_h
+        let ctrl_btn_h: f32 = hud_btn_h - 4.0
+        let top_h: f32 = hud_btn_h
+        let dir_ink = if wt_active { p.accent_highlight } else { p.ink_primary }
+        let dir_label = if wt_active {
+            "Reading mode: Vertical scroll (switch to Right to Left)"
+        } else if props.rtl {
+            "Reading direction: Right to Left (switch to Left to Right)"
+        } else {
+            "Reading direction: Left to Right (switch to Vertical scroll)"
+        }
+        let back_ink = p.ink_primary
+        let single_dir_base = if wt_active { reader_circle_active_style(p) } else { surface_pill(p) }
         if is_phone {
             let g_top = v.open_row("hud-top", ui.Box {
                 w: .Fill,
@@ -435,28 +444,10 @@ pub fn reader_view<Msg>(
                 justify: .SpaceBetween,
             })
 
-            // Pill 1: Back circle
-            let g_back = v.open_row("hud-back-pill", ui.Box {
-                w: .Fixed { pt: hud_btn_h },
-                h: .Fixed { pt: hud_btn_h },
-                style: top_pill_st,
-                align: .Center,
-                justify: .Center,
-            })
-            let g_back_btn = v.open_row("back-btn", ui.Box {
-                w: .Fixed { pt: hud_btn_h },
-                h: .Fixed { pt: hud_btn_h },
-                style: icon_btn_st,
-                align: .Center,
-                justify: .Center,
-            })
-            if props.hud_visible {
-                v.describe_click_label("Back")
-                v.on_click(move on_back)
+            // Circle 1: Back button (single frosted glass layer with Button role & Tab focus)
+            glass_icon_button(mut v, "hud-back-pill", p, hud_btn_h, "Back", surface_pill(p), move on_back) { mut v =>
+                icon_chevron_left(mut v, "back-ico", 18.0, back_ink)
             }
-            icon_chevron_left(mut v, "back-ico", 18.0, p.ink_primary)
-            v.end(move g_back_btn)
-            v.end(move g_back)
 
             // Pill 2: Split-truncation Title pill
             let g_title = v.open_row("hud-title-pill", ui.Box {
@@ -490,38 +481,10 @@ pub fn reader_view<Msg>(
             }
             v.end(move g_title)
 
-            // Pill 3: Controls pill (unified RTL -> LTR -> Webtoon cycle; Spread hidden on Phone & Webtoon)
-            let g_ctrl = v.open_row("hud-controls-pill", ui.Box {
-                w: .Hug,
-                h: .Fixed { pt: ctrl_pill_h },
-                style: top_pill_st,
-                pad: ui.Insets.xy(4.0, 0.0),
-                gap: 2.0,
-                align: .Center,
-            })
-            let dir_bg_st = if wt_active { chip_active_st } else { icon_btn_st }
-            let dir_ink = if wt_active { p.accent_highlight } else { p.ink_primary }
-            let dir_label = if wt_active {
-                "Reading mode: Vertical scroll (switch to Right to Left)"
-            } else if props.rtl {
-                "Reading direction: Right to Left (switch to Left to Right)"
-            } else {
-                "Reading direction: Left to Right (switch to Vertical scroll)"
+            // Circle 3: Single direction button on Phone (no outer capsule pill)
+            glass_icon_button(mut v, "dir-toggle", p, hud_btn_h, dir_label, single_dir_base, move on_cycle_direction) { mut v =>
+                icon_direction(mut v, "dir-ico", 17.0, props.rtl, wt_active, dir_ink)
             }
-            let g_dir = v.open_row("dir-toggle", ui.Box {
-                w: .Fixed { pt: ctrl_btn_h },
-                h: .Fixed { pt: ctrl_btn_h },
-                style: dir_bg_st,
-                align: .Center,
-                justify: .Center,
-            })
-            if props.hud_visible {
-                v.describe_click_label(dir_label)
-                v.on_click(move on_cycle_direction)
-            }
-            icon_direction(mut v, "dir-ico", 17.0, props.rtl, wt_active, dir_ink)
-            v.end(move g_dir)
-            v.end(move g_ctrl)
             v.end(move g_top)
         } else {
             let g_top = v.open_stack("hud-top", ui.Box {
@@ -569,83 +532,42 @@ pub fn reader_view<Msg>(
             v.end(move g_title)
             v.end(move g_tc)
 
-            // Layer 1: Back circle (left) & Controls pill (right)
+            // Layer 1: Back circle (left) & Controls (single circle in Webtoon, equal-padded pill with 2 buttons)
             let g_sides = v.open_row("hud-sides", ui.Box {
                 w: .Fill,
                 h: .Fixed { pt: top_h },
                 align: .Center,
                 justify: .SpaceBetween,
             })
-            let g_back = v.open_row("hud-back-pill", ui.Box {
-                w: .Fixed { pt: hud_btn_h },
-                h: .Fixed { pt: hud_btn_h },
-                style: top_pill_st,
-                align: .Center,
-                justify: .Center,
-            })
-            let g_back_btn = v.open_row("back-btn", ui.Box {
-                w: .Fixed { pt: hud_btn_h },
-                h: .Fixed { pt: hud_btn_h },
-                style: icon_btn_st,
-                align: .Center,
-                justify: .Center,
-            })
-            if props.hud_visible {
-                v.describe_click_label("Back")
-                v.on_click(move on_back)
+            glass_icon_button(mut v, "hud-back-pill", p, hud_btn_h, "Back", surface_pill(p), move on_back) { mut v =>
+                icon_chevron_left(mut v, "back-ico", 18.0, back_ink)
             }
-            icon_chevron_left(mut v, "back-ico", 18.0, p.ink_primary)
-            v.end(move g_back_btn)
-            v.end(move g_back)
 
-            let g_ctrl = v.open_row("hud-controls-pill", ui.Box {
-                w: .Hug,
-                h: .Fixed { pt: ctrl_pill_h },
-                style: top_pill_st,
-                pad: ui.Insets.xy(4.0, 0.0),
-                gap: 2.0,
-                align: .Center,
-            })
-            let dir_bg_st = if wt_active { chip_active_st } else { icon_btn_st }
-            let dir_ink = if wt_active { p.accent_highlight } else { p.ink_primary }
-            let dir_label = if wt_active {
-                "Reading mode: Vertical scroll (switch to Right to Left)"
-            } else if props.rtl {
-                "Reading direction: Right to Left (switch to Left to Right)"
-            } else {
-                "Reading direction: Left to Right (switch to Vertical scroll)"
-            }
-            let g_dir = v.open_row("dir-toggle", ui.Box {
-                w: .Fixed { pt: ctrl_btn_h },
-                h: .Fixed { pt: ctrl_btn_h },
-                style: dir_bg_st,
-                align: .Center,
-                justify: .Center,
-            })
-            if props.hud_visible {
-                v.describe_click_label(dir_label)
-                v.on_click(move on_cycle_direction)
-            }
-            icon_direction(mut v, "dir-ico", 17.0, props.rtl, wt_active, dir_ink)
-            v.end(move g_dir)
             if show_spread_toggle {
                 let spread_active = eff_mode is .Spread
-                let spread_bg_st = if spread_active { chip_active_st } else { icon_btn_st }
-                let g_sp = v.open_row("spread-toggle", ui.Box {
-                    w: .Fixed { pt: ctrl_btn_h },
-                    h: .Fixed { pt: ctrl_btn_h },
-                    style: spread_bg_st,
+                let spread_base = if spread_active { reader_chip_active_style(p, is_phone) } else { glassy_icon_btn_style(p) }
+                let spread_ink = if spread_active { p.accent_highlight } else { p.ink_primary }
+                let spread_label = if spread_active { "Switch to Single page" } else { "Switch to Double spread" }
+                let g_ctrl = v.open_row("hud-controls-pill", ui.Box {
+                    w: .Hug,
+                    h: .Fixed { pt: ctrl_pill_h },
+                    style: top_pill_st,
+                    pad: ui.Insets.all(2.0),
+                    gap: 2.0,
                     align: .Center,
-                    justify: .Center,
                 })
-                if props.hud_visible {
-                    v.describe_click_label(if spread_active { "Switch to Single page" } else { "Switch to Double spread" })
-                    v.on_click(move on_toggle_spread)
+                glass_icon_button(mut v, "dir-toggle", p, ctrl_btn_h, dir_label, glassy_icon_btn_style(p), move on_cycle_direction) { mut v =>
+                    icon_direction(mut v, "dir-ico", 17.0, props.rtl, wt_active, dir_ink)
                 }
-                icon_page_mode(mut v, "mode-ico", 17.0, spread_active, if spread_active { p.accent_highlight } else { p.ink_primary })
-                v.end(move g_sp)
+                glass_icon_button(mut v, "spread-toggle", p, ctrl_btn_h, spread_label, spread_base, move on_toggle_spread) { mut v =>
+                    icon_page_mode(mut v, "mode-ico", 17.0, spread_active, spread_ink)
+                }
+                v.end(move g_ctrl)
+            } else {
+                glass_icon_button(mut v, "dir-toggle", p, hud_btn_h, dir_label, single_dir_base, move on_cycle_direction) { mut v =>
+                    icon_direction(mut v, "dir-ico", 17.0, props.rtl, wt_active, dir_ink)
+                }
             }
-            v.end(move g_ctrl)
             v.end(move g_sides)
             v.end(move g_top)
         }

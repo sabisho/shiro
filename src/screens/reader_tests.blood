@@ -91,10 +91,19 @@ test "reader_view renders desktop spread RTL, phone 320pt split truncation, and 
     let laid_d = ui.engine.Laid.new(64u64)
     ui.engine.place(scene_d.draft.decl, 1440.0, 900.0, text, mut laid_d)
     assert laid_d.target.len() > 10u64
-    let d_ctrl_id = ui.key("reader-root").child("hud-layer").child("hud-top").child("hud-sides").child("hud-controls-pill")
+    let d_sides_id = ui.key("reader-root").child("hud-layer").child("hud-top").child("hud-sides")
+    let d_back_id = d_sides_id.child("hud-back-pill")
+    let d_ctrl_id = d_sides_id.child("hud-controls-pill")
     assert scene_d.draft.decl.find(d_ctrl_id.child("dir-toggle")).is_some()
     assert scene_d.draft.decl.find(d_ctrl_id.child("spread-toggle")).is_some()
     assert scene_d.draft.decl.find(d_ctrl_id.child("webtoon-toggle")).is_none()
+    // Two-button pill has equal 2pt padding on all sides (2 + 36 + 2 + 36 + 2 = 78 x 40).
+    let .Some(d_ctrl_ix) = scene_d.draft.decl.find(d_ctrl_id) else { assert false; return }
+    let .Some(d_back_ix) = scene_d.draft.decl.find(d_back_id) else { assert false; return }
+    let d_ctrl_r = laid_d.target[d_ctrl_ix]
+    let d_back_r = laid_d.target[d_back_ix]
+    assert d_ctrl_r.w == 78.0 && d_ctrl_r.h == 40.0
+    assert d_back_r.w == 40.0 && d_back_r.h == 40.0
 
     // Phone 320pt with very long series name (Spread forced to Single, toggle hidden)
     let scene_m = ui.Scene.new<ReaderTestMsg>(320.0, 640.0)
@@ -123,10 +132,16 @@ test "reader_view renders desktop spread RTL, phone 320pt split truncation, and 
     let laid_m = ui.engine.Laid.new(64u64)
     ui.engine.place(scene_m.draft.decl, 320.0, 640.0, text, mut laid_m)
     assert laid_m.target.len() > 8u64
-    let ctrl_id = ui.key("reader-root").child("hud-layer").child("hud-top").child("hud-controls-pill")
-    assert scene_m.draft.decl.find(ctrl_id.child("dir-toggle")).is_some()
-    assert scene_m.draft.decl.find(ctrl_id.child("spread-toggle")).is_none()
-    assert scene_m.draft.decl.find(ctrl_id.child("webtoon-toggle")).is_none()
+    let p_top_id = ui.key("reader-root").child("hud-layer").child("hud-top")
+    assert scene_m.draft.decl.find(p_top_id.child("hud-controls-pill")).is_none()
+    assert scene_m.draft.decl.find(p_top_id.child("dir-toggle")).is_some()
+    assert scene_m.draft.decl.find(p_top_id.child("spread-toggle")).is_none()
+    assert scene_m.draft.decl.find(p_top_id.child("webtoon-toggle")).is_none()
+    let .Some(m_back_ix) = scene_m.draft.decl.find(p_top_id.child("hud-back-pill")) else { assert false; return }
+    let .Some(m_dir_ix) = scene_m.draft.decl.find(p_top_id.child("dir-toggle")) else { assert false; return }
+    let m_back_r = laid_m.target[m_back_ix]
+    let m_dir_r = laid_m.target[m_dir_ix]
+    assert m_dir_r.w == m_back_r.w && m_dir_r.h == m_back_r.h && m_dir_r.w == TOUCH_MIN
 
     // Hidden HUD emits zero floating pills
     let scene_h = ui.Scene.new<ReaderTestMsg>(1280.0, 720.0)
@@ -182,10 +197,11 @@ test "reader_view emits valid Webtoon scroll layout" {
     }
     reader_view(mut scene.draft, p, props, slots, .Back, .ToggleHud, .CycleDirection, .ToggleSpread, rd_prev, rd_next, rd_seek)
     assert scene.draft.node_count() > 15u64
-    let wt_ctrl_id = ui.key("reader-root").child("hud-layer").child("hud-top").child("hud-sides").child("hud-controls-pill")
-    assert scene.draft.decl.find(wt_ctrl_id.child("dir-toggle")).is_some()
-    assert scene.draft.decl.find(wt_ctrl_id.child("spread-toggle")).is_none()
-    assert scene.draft.decl.find(wt_ctrl_id.child("webtoon-toggle")).is_none()
+    let wt_sides_id = ui.key("reader-root").child("hud-layer").child("hud-top").child("hud-sides")
+    assert scene.draft.decl.find(wt_sides_id.child("hud-controls-pill")).is_none()
+    assert scene.draft.decl.find(wt_sides_id.child("dir-toggle")).is_some()
+    assert scene.draft.decl.find(wt_sides_id.child("spread-toggle")).is_none()
+    assert scene.draft.decl.find(wt_sides_id.child("webtoon-toggle")).is_none()
     // Tap-to-toggle-HUD lives on `reader-root` (not `Kind.Scroll`, where `on_click` is a no-op).
     let .Some(root_ix) = scene.draft.decl.find(ui.key("reader-root")) else { assert false; return }
     assert scene.draft.decl.msg[root_ix.to_u64()].is_some()
