@@ -331,6 +331,8 @@ priv fn shell_rail_contents<Msg>(
     v.label_styled("Status", hd_st)
     v.end(move g_shd)
     let status_active_st = v.style(sliding_plate_style(p, RADIUS_CARD, .Squircle))
+    let active_meta_st = v.style(text_style(p, FONT_META, ui.FACE_SEMIBOLD, FONT_META * 1.2, p.ink_primary))
+    let active_count_st = v.style(tabular_text_style(p, FONT_META, ui.FACE_SEMIBOLD, FONT_META * 1.2, p.accent_highlight))
     let unread_active = props.active is .Library && props.active_filter is .Unread
     let done_active = props.active is .Library && props.active_filter is .Completed
     let g_urow = v.open_row("status-unread", ui.Box {
@@ -344,9 +346,9 @@ priv fn shell_rail_contents<Msg>(
     v.describe(if unread_active { ui.SELECTABLE | ui.SELECTED } else { ui.SELECTABLE }, "")
     v.describe_click_label("Filter Unread series")
     v.on_click(on_filter_status(.Unread))
-    v.label_styled("Unread", if unread_active { v.style(text_style(p, FONT_META, ui.FACE_SEMIBOLD, FONT_META * 1.2, p.ink_primary)) } else { muted_st })
+    v.label_styled("Unread", if unread_active { active_meta_st } else { muted_st })
     if !props.unread_count_label.is_empty() {
-        v.label_styled(props.unread_count_label, if unread_active { v.style(tabular_text_style(p, FONT_META, ui.FACE_SEMIBOLD, FONT_META * 1.2, p.accent_highlight)) } else { muted_st })
+        v.label_styled(props.unread_count_label, if unread_active { active_count_st } else { muted_st })
     }
     v.end(move g_urow)
 
@@ -361,9 +363,9 @@ priv fn shell_rail_contents<Msg>(
     v.describe(if done_active { ui.SELECTABLE | ui.SELECTED } else { ui.SELECTABLE }, "")
     v.describe_click_label("Filter Completed series")
     v.on_click(on_filter_status(.Completed))
-    v.label_styled("Completed", if done_active { v.style(text_style(p, FONT_META, ui.FACE_SEMIBOLD, FONT_META * 1.2, p.ink_primary)) } else { muted_st })
+    v.label_styled("Completed", if done_active { active_meta_st } else { muted_st })
     if !props.completed_count_label.is_empty() {
-        v.label_styled(props.completed_count_label, if done_active { v.style(tabular_text_style(p, FONT_META, ui.FACE_SEMIBOLD, FONT_META * 1.2, p.accent_highlight)) } else { muted_st })
+        v.label_styled(props.completed_count_label, if done_active { active_count_st } else { muted_st })
     }
     v.end(move g_drow)
 
@@ -390,7 +392,7 @@ priv fn shell_rail_contents<Msg>(
         })
         v.describe_click_label(col.name)
         v.on_click(on_filter_status(.Collection { id: cid }))
-        v.text("lbl", col.name, if is_col_active { v.style(text_style(p, FONT_META, ui.FACE_SEMIBOLD, FONT_META * 1.2, p.ink_primary)) } else { muted_st })
+        v.text("lbl", col.name, if is_col_active { active_meta_st } else { muted_st })
         if col.series_count > 0i64 {
             v.label_styled("${col.series_count}", muted_st)
         }
@@ -416,7 +418,7 @@ priv fn shell_rail_contents<Msg>(
         })
         v.describe_click_label(fld.name)
         v.on_click(on_filter_status(.Folder { id: fid }))
-        v.text("lbl", fld.name, if is_fld_active { v.style(text_style(p, FONT_META, ui.FACE_SEMIBOLD, FONT_META * 1.2, p.ink_primary)) } else { muted_st })
+        v.text("lbl", fld.name, if is_fld_active { active_meta_st } else { muted_st })
         if fld.series_count > 0u64 {
             v.label_styled("${fld.series_count}", muted_st)
         }

@@ -175,23 +175,24 @@ pub fn folder_leaf_name(path: str) -> str {
     } else {
         path
     }
-    let idx = trimmed.len()
-    loop (i: u64 = trimmed.len()) {
+    let tb: [u8] = trimmed
+    let idx = tb.len()
+    loop (i: u64 = tb.len()) {
         if i == 0u64 {
             idx = 0u64
             break
         }
         let slash: u8 = '/'
-        if trimmed.byte(i - 1u64) == slash {
+        if tb[i - 1u64] == slash {
             idx = i
             break
         }
         continue(i - 1u64)
     }
-    if idx >= trimmed.len() {
+    if idx >= tb.len() {
         "Library"
     } else {
-        trimmed[idx..trimmed.len()].clone()
+        trimmed[idx..tb.len()].clone()
     }
 }
 

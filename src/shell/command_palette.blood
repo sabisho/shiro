@@ -23,6 +23,37 @@ pub struct SwitcherResult {
     pub score: i64
 }
 
+/// Ranks pre-extracted `titles` against `query` using official `pkg/fuzzy` (`Matcher.rank_lines`, smart case)
+/// without cloning title strings on every keystroke. Caps output at `min(max_results, SWITCHER_MAX_RESULTS)`.
+pub fn rank_switcher_titles(
+    titles: [str],
+    query: str,
+    max_results: u64,
+) -> Vec<SwitcherResult> {
+    let limit = std.num.min<u64>(max_results, SWITCHER_MAX_RESULTS)
+    let out: Vec<SwitcherResult> = Vec.with_capacity(std.num.min<u64>(limit, titles.len()))
+    if limit == 0u64 || titles.len() == 0u64 {
+        return out
+    }
+    if query.trim().is_empty() {
+        let count = std.num.min<u64>(titles.len(), limit)
+        loop (i: u64 = 0u64) {
+            if i >= count { break }
+            out.push(SwitcherResult { item_index: i, score: 0i64 })
+            continue(i + 1u64)
+        }
+        return out
+    }
+    let matcher = fuzzy.Matcher.new(.Smart)
+    let ranked = matcher.rank_lines(query, titles, limit, .Fuzzy)
+    for r in ranked {
+        if r.index < titles.len() && out.len() < limit {
+            out.push(SwitcherResult { item_index: r.index, score: r.score })
+        }
+    }
+    out
+}
+
 /// Ranks `items` against `query` using official `pkg/fuzzy` (`Matcher.rank_lines`, smart case).
 /// Caps output strictly at `min(max_results, SWITCHER_MAX_RESULTS)`.
 pub fn rank_switcher_items(
@@ -31,12 +62,12 @@ pub fn rank_switcher_items(
     max_results: u64,
 ) -> Vec<SwitcherResult> {
     let limit = std.num.min<u64>(max_results, SWITCHER_MAX_RESULTS)
-    let out: Vec<SwitcherResult> = Vec.with_capacity(std.num.min<u64>(limit, items.len()))
     if limit == 0u64 || items.len() == 0u64 {
-        return out
+        return []
     }
     if query.trim().is_empty() {
         let count = std.num.min<u64>(items.len(), limit)
+        let out: Vec<SwitcherResult> = Vec.with_capacity(count)
         loop (i: u64 = 0u64) {
             if i >= count { break }
             out.push(SwitcherResult { item_index: i, score: 0i64 })
@@ -48,14 +79,7 @@ pub fn rank_switcher_items(
     for item in items {
         titles.push(item.title.clone())
     }
-    let matcher = fuzzy.Matcher.new(.Smart)
-    let ranked = matcher.rank_lines(query, titles, limit, .Fuzzy)
-    for r in ranked {
-        if r.index < items.len() && out.len() < limit {
-            out.push(SwitcherResult { item_index: r.index, score: r.score })
-        }
-    }
-    out
+    rank_switcher_titles(titles.view_of(), query, limit)
 }
 
 /// Props for the pure `switcher_modal` view function (items slice borrowed zero-copy).
@@ -180,15 +204,16 @@ pub fn switcher_modal_ranked<Msg>(
             h: .Hug,
             gap: 0.0,
         })
+        let row_styles = intern_hairline_row_styles(mut v, p)
         loop (i: u64 = 0u64) {
             if i >= result_count { break }
             let res = results[i]
             let item = items[res.item_index]
             let is_sel = i == clamped_sel
             let id = item.id
-            let (g_item, g_row) = open_hairline_row(
+            let (g_item, g_row) = open_hairline_row_styled(
                 mut v,
-                p,
+                row_styles,
                 HairlineRowSpec {
                     key: "res-$i",
                     row_key: "content",
@@ -215,7 +240,7 @@ pub fn switcher_modal_ranked<Msg>(
                 v.label_styled(item.meta_label, meta_st)
             }
             v.end(move g_right)
-            close_hairline_row(mut v, p, move g_item, move g_row, i + 1u64 < result_count)
+            close_hairline_row_styled(mut v, row_styles, move g_item, move g_row, i + 1u64 < result_count)
             continue(i + 1u64)
         }
         v.end(move g_res)

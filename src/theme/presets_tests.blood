@@ -72,3 +72,28 @@ test "all four built-in presets emit non-blocking glass overlays" {
         assert pill.frost >= FROST_MIN && pill.frost <= FROST_MAX
     }
 }
+
+test "all four built-in presets derive surface_hover from accent_a with AA contrast" {
+    let ids: [PresetId; 4] = [.Blood, .Gruvbox, .TokyoNight, .PinkBliss]
+    for id in ids {
+        let p = ThemePalette.for_preset(id)
+        let expected_a: f32 = if p.is_light { 0.08 } else { 0.12 }
+        assert p.surface_hover.r == p.accent_a.r
+        assert p.surface_hover.g == p.accent_a.g
+        assert p.surface_hover.b == p.accent_a.b
+        assert p.surface_hover.a == expected_a
+        assert p.surface_hover != p.hairline
+        assert p.surface_active.a > p.surface_hover.a
+        let sel_hov = selected_hover_bg(p)
+        assert sel_hov.a > p.surface_active.a
+
+        let hov_on_bg = ui.Color.over_srgb(p.bg_bottom, p.surface_hover, p.surface_hover.a)
+        let hov_on_glass = ui.Color.over_srgb(p.glass_fallback, p.surface_hover, p.surface_hover.a)
+        let act_on_glass = ui.Color.over_srgb(p.glass_fallback, p.surface_active, p.surface_active.a)
+        let sh_on_glass = ui.Color.over_srgb(p.glass_fallback, sel_hov, sel_hov.a)
+        assert contrast_ratio(p.ink_primary, hov_on_bg) >= 4.5
+        assert contrast_ratio(p.ink_primary, hov_on_glass) >= 4.5
+        assert contrast_ratio(p.ink_primary, act_on_glass) >= 4.5
+        assert contrast_ratio(p.ink_primary, sh_on_glass) >= 4.5
+    }
+}

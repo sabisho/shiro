@@ -49,10 +49,21 @@ pub fn themed_switch<Msg>(
         shadow_dy: 0.5,
         shadow_alpha: 0.24,
     })
+    let hit_st = v.style(ui.Style {
+        hover_bg: .Some(p.surface_hover),
+        pressed_bg: .Some(p.surface_active),
+        border: .Some(ui.Color.clear()),
+        hover_border: .Some(p.active_rim),
+        pressed_border: .Some(p.focus_ring),
+        border_w: 1.5,
+        radius: RADIUS_PILL,
+        corners: .Capsule,
+    })
     let hit_h = if min_touch_h > sz.h { min_touch_h } else { sz.h }
     let g_hit = v.open_row(key, ui.Box {
-        w: .Fixed { pt: sz.w },
-        h: .Fixed { pt: hit_h },
+        w: .Fixed { pt: sz.w + 6.0 },
+        h: .Fixed { pt: if hit_h < sz.h + 6.0 { sz.h + 6.0 } else { hit_h } },
+        style: hit_st,
         align: .Center,
         justify: .Center,
     })

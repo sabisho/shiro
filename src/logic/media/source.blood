@@ -22,31 +22,32 @@ pub struct PageEntry {
 }
 
 @budget(max_heap_allocs: 0)
-fn ext_eq_ci(path: str, dot_pos: u64, ext_lower: str) -> bool {
+fn ext_eq_ci(pb: [u8], dot_pos: u64, ext_lower: str) -> bool {
+    let eb: [u8] = ext_lower
     let start = dot_pos + 1
-    let elen = path.len() - start
-    if elen != ext_lower.len() { return false }
+    let elen = pb.len() - start
+    if elen != eb.len() { return false }
     let k: u64 = 0
     while k < elen {
-        let c = path.byte(start + k)
+        let c = pb[start + k]
         let lc = if c >= 65 && c <= 90 { c + 32 } else { c }
-        if lc != ext_lower.byte(k) { return false }
+        if lc != eb[k] { return false }
         k += 1
     }
     true
 }
 
 @budget(max_heap_allocs: 0)
-fn find_ext_dot(path: str) -> Option<u64> {
-    let i = path.len()
+fn find_ext_dot(pb: [u8]) -> Option<u64> {
+    let i = pb.len()
     while i > 0 {
         i -= 1
-        let c = path.byte(i)
+        let c = pb[i]
         if c == 47 || c == 92 { return .None }
         if c == 46 {
             // Dotfiles without another extension (like ".png") are ignored.
             if i == 0 { return .None }
-            let prev = path.byte(i - 1)
+            let prev = pb[i - 1]
             if prev == 47 || prev == 92 { return .None }
             return .Some(i)
         }
@@ -59,15 +60,16 @@ fn find_ext_dot(path: str) -> Option<u64> {
 /// as `UnsupportedCodec`; ignores everything else (no GIF/BMP/TIFF/QOI/PPM).
 @budget(max_heap_allocs: 0)
 pub fn classify_image_ext(path: str) -> ImageSupport {
-    let .Some(dot) = find_ext_dot(path) else { return .Ignored }
-    if ext_eq_ci(path, dot, "png")
-        || ext_eq_ci(path, dot, "jpg")
-        || ext_eq_ci(path, dot, "jpeg")
-        || ext_eq_ci(path, dot, "webp")
+    let pb: [u8] = path
+    let .Some(dot) = find_ext_dot(pb) else { return .Ignored }
+    if ext_eq_ci(pb, dot, "png")
+        || ext_eq_ci(pb, dot, "jpg")
+        || ext_eq_ci(pb, dot, "jpeg")
+        || ext_eq_ci(pb, dot, "webp")
     {
         return .Supported
     }
-    if ext_eq_ci(path, dot, "avif") || ext_eq_ci(path, dot, "jxl") {
+    if ext_eq_ci(pb, dot, "avif") || ext_eq_ci(pb, dot, "jxl") {
         return .UnsupportedCodec
     }
     .Ignored
@@ -76,9 +78,10 @@ pub fn classify_image_ext(path: str) -> ImageSupport {
 /// Returns true if an archive entry path is a directory, under `__MACOSX/`, or contains a dotfile segment.
 @budget(max_heap_allocs: 0)
 pub fn is_ignored_archive_entry(name: str) -> bool {
-    let n = name.len()
+    let nb: [u8] = name
+    let n = nb.len()
     if n == 0 { return true }
-    let last = name.byte(n - 1)
+    let last = nb[n - 1]
     if last == 47 || last == 92 { return true }
     if name.starts_with("__MACOSX/") || name.starts_with("__MACOSX\\") {
         return true
@@ -87,7 +90,7 @@ pub fn is_ignored_archive_entry(name: str) -> bool {
     let seg_start = true
     let i: u64 = 0
     while i < n {
-        let c = name.byte(i)
+        let c = nb[i]
         if seg_start && c == 46 {
             return true
         }
@@ -101,24 +104,25 @@ pub fn is_ignored_archive_entry(name: str) -> bool {
 @budget(max_heap_allocs: 0)
 pub fn is_comic_info_name(name: str) -> bool {
     if is_ignored_archive_entry(name) { return false }
-    let n = name.len()
+    let nb: [u8] = name
+    let n = nb.len()
     let start: u64 = 0
     let i = n
     while i > 0 {
         i -= 1
-        let c = name.byte(i)
+        let c = nb[i]
         if c == 47 || c == 92 {
             start = i + 1
             break
         }
     }
-    let target = "comicinfo.xml"
+    let target: [u8] = "comicinfo.xml"
     if n - start != target.len() { return false }
     let k: u64 = 0
     while k < target.len() {
-        let c = name.byte(start + k)
+        let c = nb[start + k]
         let lc = if c >= 65 && c <= 90 { c + 32 } else { c }
-        if lc != target.byte(k) { return false }
+        if lc != target[k] { return false }
         k += 1
     }
     true
@@ -290,11 +294,12 @@ pub fn format_mib(bytes: u64) -> str {
 
 /// Returns just the filename portion of a path (handles both `/` and `\`) for UI copy.
 pub fn path_basename(path: str) -> str {
-    let n = path.len()
+    let pb: [u8] = path
+    let n = pb.len()
     let i = n
     while i > 0u64 {
         i -= 1u64
-        let c = path.byte(i)
+        let c = pb[i]
         if c == 47u8 || c == 92u8 {
             if i + 1u64 >= n {
                 return path.clone()
@@ -452,6 +457,23 @@ pub fn OpenCbz.read_entry(mut cbz: OpenCbz, entry: PageEntry) -> Vec<u8> fails {
     let out: Vec<u8> = []
     let _ = cbz.archive.bytes_at_into(entry.zip_index, cbz_zip_options(), mut cbz.scratch, mut out) catch { e => fail .Zip(e) }
     out
+}
+
+/// Finds the ZIP entry index for an exact entry path in O(1) via `zip.Archive.find`.
+pub fn OpenCbz.find_zip_index(cbz: OpenCbz, path: str) -> Option<u64> {
+    cbz.archive.find(path)
+}
+
+/// Reads the raw encoded bytes of a specific ZIP entry index without cloning any `PageEntry`.
+pub fn OpenCbz.read_zip_index(mut cbz: OpenCbz, zip_index: u64) -> Vec<u8> fails { SourceReadError } {
+    let out: Vec<u8> = []
+    let _ = cbz.archive.bytes_at_into(zip_index, cbz_zip_options(), mut cbz.scratch, mut out) catch { e => fail .Zip(e) }
+    out
+}
+
+/// Decodes a specific ZIP entry index into caller-owned `out`, reusing `cbz.scratch` and `out`.
+pub fn OpenCbz.read_zip_index_into(mut cbz: OpenCbz, zip_index: u64, mut out: Vec<u8>) -> u64 fails { SourceReadError } {
+    cbz.archive.bytes_at_into(zip_index, cbz_zip_options(), mut cbz.scratch, mut out) catch { e => fail .Zip(e) }
 }
 
 /// Reads optional `ComicInfo.xml` bytes (capped at 1 MiB) from an already-open CBZ.

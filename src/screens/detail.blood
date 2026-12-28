@@ -331,15 +331,16 @@ pub fn detail_view<Msg>(
     v.end(move g_vh)
     v.rect("vol-top-rule", ui.Box { w: .Fill, h: .Fixed { pt: 1.0 }, style: rule_st })
     let vol_row_h: f32 = if is_phone { 56.0 } else { 52.0 }
+    let row_styles = intern_hairline_row_styles(mut v, p)
 
     loop (i: u64 = 0u64) {
         if i >= props.volumes.len() { break }
         let vol = props.volumes[i]
         let pct = if vol.progress_pct > 100u64 { 100u64 } else { vol.progress_pct }
         let is_sel = props.show_selection && i == props.selected_idx
-        let (g_item, g_row) = open_hairline_row(
+        let (g_item, g_row) = open_hairline_row_styled(
             mut v,
-            p,
+            row_styles,
             HairlineRowSpec {
                 key: "vol-${vol.chapter_id}",
                 row_key: "content",
@@ -386,7 +387,7 @@ pub fn detail_view<Msg>(
             v.label_styled("$pct%", vol_pct_st)
         }
         v.end(move g_right)
-        close_hairline_row(mut v, p, move g_item, move g_row, i + 1u64 < props.volumes.len())
+        close_hairline_row_styled(mut v, row_styles, move g_item, move g_row, i + 1u64 < props.volumes.len())
         continue(i + 1u64)
     }
     v.end(move g_vs)

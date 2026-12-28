@@ -100,14 +100,10 @@ priv fn TexPool.queue_release(mut pool: TexPool, id: ui.ImageId) {
 @budget(max_heap_allocs: 0)
 pub fn TexPool.peek(pool: TexPool, key: str) -> Option<ui.ImageId> {
     let slot = pool.index.lookup(key)?
-    if slot >= pool.entries.len() {
-        return .None
-    }
-    let e = pool.entries[slot]
-    if !e.alive {
+    if slot >= pool.entries.len() || !pool.entries[slot].alive {
         .None
     } else {
-        .Some(e.image)
+        .Some(pool.entries[slot].image)
     }
 }
 
@@ -311,7 +307,7 @@ pub fn TexPool.clear_all(mut pool: TexPool, mut sh: ui.Window) needs { ui.Window
     }
     pool.flush_evictions(mut sh)
     pool.free_slots.clear()
-    pool.index = Map.new()
+    pool.index.clear()
     pool.live_entries = 0u64
     pool.live_bytes = 0u64
 }

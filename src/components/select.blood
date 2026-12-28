@@ -21,8 +21,11 @@ pub fn themed_select_trigger<Msg>(
     }
     let trigger_st = v.style(ui.Style {
         bg: .Some(p.menu_bg),
-        hover_bg: .Some(p.hairline),
+        hover_bg: .Some(ui.Color.over_srgb(p.menu_bg, p.surface_hover, p.surface_hover.a)),
+        pressed_bg: .Some(ui.Color.over_srgb(p.menu_bg, p.surface_active, p.surface_active.a)),
         border: .Some(if open { p.focus_ring } else { p.glass_rim }),
+        hover_border: .Some(if open { p.focus_ring } else { p.active_rim }),
+        pressed_border: .Some(p.focus_ring),
         border_w: 1.0,
         radius: RADIUS_CARD,
         corners: .Squircle,
@@ -68,16 +71,24 @@ pub fn themed_select_popover<Msg>(
         blocks_input: true,
         ..p.menu_surface_style()
     })
+    let sel_hov = selected_hover_bg(p)
     let item_active_st = v.style(ui.Style {
         bg: .Some(p.surface_active),
-        hover_bg: .Some(p.surface_active),
+        hover_bg: .Some(sel_hov),
+        pressed_bg: .Some(sel_hov),
         border: .Some(p.active_rim),
+        hover_border: .Some(p.focus_ring),
+        pressed_border: .Some(p.focus_ring),
         border_w: 1.0,
         radius: RADIUS_KEYCAP + 2.0,
         corners: .Squircle,
     })
     let item_idle_st = v.style(ui.Style {
-        hover_bg: .Some(p.hairline),
+        hover_bg: .Some(p.surface_hover),
+        pressed_bg: .Some(p.surface_active),
+        border: .Some(ui.Color.clear()),
+        pressed_border: .Some(p.focus_ring),
+        border_w: 1.0,
         radius: RADIUS_KEYCAP + 2.0,
         corners: .Squircle,
     })
@@ -146,16 +157,24 @@ pub fn themed_select_sheet<Msg>(
     on_select: |u64| -> Msg,
 ) {
     let title_st = v.style(text_style(p, FONT_SECTION_TITLE, ui.FACE_SEMIBOLD, FONT_SECTION_TITLE * 1.25, p.ink_primary))
+    let sel_hov = selected_hover_bg(p)
     let item_active_st = v.style(ui.Style {
         bg: .Some(p.surface_active),
-        hover_bg: .Some(p.surface_active),
+        hover_bg: .Some(sel_hov),
+        pressed_bg: .Some(sel_hov),
         border: .Some(p.active_rim),
+        hover_border: .Some(p.focus_ring),
+        pressed_border: .Some(p.focus_ring),
         border_w: 1.0,
         radius: RADIUS_CARD,
         corners: .Squircle,
     })
     let item_idle_st = v.style(ui.Style {
-        hover_bg: .Some(p.hairline),
+        hover_bg: .Some(p.surface_hover),
+        pressed_bg: .Some(p.surface_active),
+        border: .Some(ui.Color.clear()),
+        pressed_border: .Some(p.focus_ring),
+        border_w: 1.0,
         radius: RADIUS_CARD,
         corners: .Squircle,
     })

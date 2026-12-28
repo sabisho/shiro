@@ -119,6 +119,7 @@ pub struct ThemePalette {
     glass_spec: ui.Color
     frost_strength: f32
     // Active pills, switches, scrubber & focus ring
+    surface_hover: ui.Color
     surface_active: ui.Color
     active_rim: ui.Color
     switch_off_track: ui.Color
@@ -152,6 +153,12 @@ pub fn clamp_frost(v: f32) -> f32 {
     }
 }
 
+/// Derives the unified hover tint strictly from a theme's own `accent_a` and polarity.
+@budget(max_heap_allocs: 0)
+pub fn derive_surface_hover(accent_a: ui.Color, is_light: bool) -> ui.Color {
+    ui.Color.with_alpha(accent_a, if is_light { 0.08 } else { 0.12 })
+}
+
 /// Default built-in preset: Blood (inspired by blood-lang.org).
 @budget(max_heap_allocs: 0)
 pub fn ThemePalette.blood() -> ThemePalette {
@@ -182,6 +189,7 @@ pub fn ThemePalette.blood() -> ThemePalette {
         glass_rim: ui.Color.srgb(230u8, 228u8, 224u8, 0.15),
         glass_spec: ui.Color.srgb(255u8, 255u8, 255u8, 0.24),
         frost_strength: FROST_DEFAULT,
+        surface_hover: derive_surface_hover(ui.Color.from_rgb(0xC01933u32, 1.0), false),
         surface_active: ui.Color.srgb(220u8, 31u8, 58u8, 0.20),
         active_rim: ui.Color.srgb(255u8, 92u8, 112u8, 0.34),
         switch_off_track: ui.Color.srgb(230u8, 228u8, 224u8, 0.26),

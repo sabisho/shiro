@@ -168,3 +168,33 @@ ink_primary = "#E8E8EC"
         assert empty_w.len() == 0u64
     }
 }
+
+test "green custom TOML theme derives surface_hover from its own accent_a with zero new keys" {
+    let toml_src = """
+name = "Forest"
+is_light = false
+bg_top = "#0F1713"
+bg_bottom = "#15211B"
+accent_a = "#2E9B63"
+accent_b = "#52C789"
+ink_primary = "#E6F2EB"
+"""
+    let entry = try {
+        parse_custom_theme("forest.toml", "/themes/forest.toml", toml_src)?
+    } catch {
+        _ => { assert false; return }
+    }
+    let p = entry.palette
+    let blood = ThemePalette.blood()
+    assert p.surface_hover.r == p.accent_a.r
+    assert p.surface_hover.g == p.accent_a.g
+    assert p.surface_hover.b == p.accent_a.b
+    assert p.surface_hover.a == 0.12
+    assert p.surface_hover != blood.surface_hover
+    assert p.surface_hover != p.hairline
+    assert p.surface_active.a > p.surface_hover.a
+    let hov_on_glass = ui.Color.over_srgb(p.glass_fallback, p.surface_hover, p.surface_hover.a)
+    let act_on_glass = ui.Color.over_srgb(p.glass_fallback, p.surface_active, p.surface_active.a)
+    assert contrast_ratio(p.ink_primary, hov_on_glass) >= 4.5
+    assert contrast_ratio(p.ink_primary, act_on_glass) >= 4.5
+}

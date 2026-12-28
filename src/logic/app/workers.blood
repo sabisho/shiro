@@ -236,16 +236,9 @@ priv fn exec_load_thumb(
                         slot.path = ""
                         return Option<Vec<u8>>.None
                     }
-                    let found_entry: Option<PageEntry> = .None
-                    for pg in cbz_res.pages {
-                        if pg.name == entry_name {
-                            found_entry = .Some(pg.clone())
-                            break
-                        }
-                    }
-                    let out_opt: Option<Vec<u8>> = match found_entry {
-                        .Some(pe) => {
-                            match (try cbz_res.read_entry(pe)) {
+                    let out_opt: Option<Vec<u8>> = match cbz_res.find_zip_index(entry_name) {
+                        .Some(zidx) => {
+                            match (try cbz_res.read_zip_index(zidx)) {
                                 .Ok(b) => .Some(move b),
                                 .Err(_) => .None,
                             }
@@ -283,18 +276,19 @@ priv fn exec_load_thumb(
     let w = decoded.w
     let h = decoded.h
     let cache_delta_bytes: i64 = 0i64
-    if !was_cached && !is_cancelled(cancel) {
-        let (_p, delta) = save_thumb_image_delta(thumb_dir, source_path, src_mtime, src_size, decoded) catch {
-            std.sys.IoError { .. } | MediaError.UnsupportedCodec | MediaError.Malformed | MediaError.TooLarge { .. } => ("", 0i64),
-        }
+    let final_rgba: Vec<u8> = if !was_cached && !is_cancelled(cancel) {
+        let (back, _p, delta) = save_thumb_image_owned_delta(thumb_dir, source_path, src_mtime, src_size, move decoded)
         cache_delta_bytes = delta
+        move back.rgba
+    } else {
+        move decoded.rgba
     }
     if is_cancelled(cancel) { return .None }
     .Some(.ThumbReady {
         series_id,
         w,
         h,
-        rgba: move decoded.rgba,
+        rgba: move final_rgba,
         accent_top,
         accent_bot,
         cache_delta_bytes,
@@ -388,52 +382,44 @@ priv fn exec_load_page_cached(
     entry_name: str,
     archive_slot: view std.sync.Shared<std.sync.Mutex<ArchiveSlot>>,
     cancel: std.sync.Shared<std.sync.Atomic<bool>>,
+    mut raw_buf: Vec<u8>,
 ) -> Option<WorkerResult> needs { std.sys.Fs } {
     if is_cancelled(cancel) { return .None }
-    let raw_bytes: Vec<u8> = if is_cbz {
-        let read_res: Result<Vec<u8>, SourceReadError> = std.sync.Shared.with_mutex(archive_slot) { mut slot =>
+    let use_buf = false
+    let read_err: Option<SourceReadError> = .None
+    let file_bytes: Vec<u8> = []
+    if is_cbz {
+        raw_buf.clear()
+        let err_opt: Option<SourceReadError> = std.sync.Shared.with_mutex(archive_slot) { mut slot =>
             if is_cancelled(cancel) {
-                return Result<Vec<u8>, SourceReadError>.Err(.Zip(.Missing))
+                return Option<SourceReadError>.Some(.Zip(.Missing))
             }
             let ensure_res = try slot.ensure_open(source_path)
             if ensure_res is .Err(err) {
-                return Result<Vec<u8>, SourceReadError>.Err(err)
+                return Option<SourceReadError>.Some(err)
             }
             let .Some(cbz_val) = std.mem.replace(mut slot.cbz, .None) else {
                 slot.path = ""
-                return Result<Vec<u8>, SourceReadError>.Err(.Zip(.Malformed))
+                return Option<SourceReadError>.Some(.Zip(.Malformed))
             }
-            let found: Option<PageEntry> = .None
-            for pg in cbz_val.pages {
-                if pg.name == entry_name {
-                    found = .Some(pg.clone())
-                    break
-                }
-            }
-            let .Some(pe) = found else {
+            let .Some(zidx) = cbz_val.find_zip_index(entry_name) else {
                 slot.cbz = .Some(move cbz_val)
                 slot.release_if_not_reader()
-                return Result<Vec<u8>, SourceReadError>.Err(.Zip(.Missing))
+                return Option<SourceReadError>.Some(.Zip(.Missing))
             }
-            let r = try cbz_val.read_entry(pe)
+            let r = try cbz_val.read_zip_index_into(zidx, mut raw_buf)
             slot.cbz = .Some(move cbz_val)
             slot.release_if_not_reader()
-            move r
-        }
-        if is_cancelled(cancel) { return .None }
-        match move read_res {
-            .Ok(b) => move b,
-            .Err(err) => {
-                return .Some(.PageError {
-                    gen,
-                    chapter_id,
-                    page_idx,
-                    message: format_archive_warning(source_path, format_source_read_error(err)),
-                })
+            match r {
+                .Ok(_) => Option<SourceReadError>.None,
+                .Err(err) => Option<SourceReadError>.Some(err),
             }
         }
+        if is_cancelled(cancel) { return .None }
+        read_err = err_opt
+        use_buf = true
     } else {
-        std.sys.Fs.read(source_path) catch {
+        file_bytes = std.sys.Fs.read(source_path) catch {
             std.sys.IoError { .. } => {
                 return .Some(.PageError {
                     gen,
@@ -444,8 +430,17 @@ priv fn exec_load_page_cached(
             }
         }
     }
+    if read_err is .Some(err) {
+        return .Some(.PageError {
+            gen,
+            chapter_id,
+            page_idx,
+            message: format_archive_warning(source_path, format_source_read_error(err)),
+        })
+    }
     if is_cancelled(cancel) { return .None }
-    let decoded = decode_page(raw_bytes, 32_000_000u64) catch {
+    let encoded: [u8] = if use_buf { raw_buf.view_of() } else { file_bytes.view_of() }
+    let decoded = decode_page(encoded, 32_000_000u64) catch {
         MediaError.UnsupportedCodec => return .Some(.PageError { gen, chapter_id, page_idx, message: format_archive_warning(entry_name, "Image format not supported in v1") }),
         MediaError.TooLarge { .. } => return .Some(.PageError { gen, chapter_id, page_idx, message: format_archive_warning(entry_name, "Page image is too large to decode") }),
         MediaError.Malformed => return .Some(.PageError { gen, chapter_id, page_idx, message: format_archive_warning(entry_name, "Page could not be decoded") }),
@@ -514,6 +509,7 @@ pub fn page_worker_loop(
     move archive_slot: std.sync.Shared<std.sync.Mutex<ArchiveSlot>>,
     move cancel: std.sync.Shared<std.sync.Atomic<bool>>,
 ) needs { std.sys.Fs } {
+    let raw_buf: Vec<u8> = []
     loop {
         if is_cancelled(cancel) { break }
         let job = page_ch.recv() catch { std.sync.ChannelClosed {} => break }
@@ -525,11 +521,12 @@ pub fn page_worker_loop(
                 }
             }
             .LoadPage { gen, chapter_id, page_idx, is_cbz, source_path, entry_name } => {
-                if exec_load_page_cached(gen, chapter_id, page_idx, is_cbz, source_path, entry_name, archive_slot, cancel) is .Some(res) {
+                if exec_load_page_cached(gen, chapter_id, page_idx, is_cbz, source_path, entry_name, archive_slot, cancel, mut raw_buf) is .Some(res) {
                     push_result(res_tx, cancel, move res)
                 }
             }
             .CloseChapter => {
+                raw_buf = []
                 std.sync.Shared.with_mutex(archive_slot) { mut slot =>
                     slot.close_reader()
                 }

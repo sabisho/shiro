@@ -28,12 +28,13 @@ pub fn ComicInfo.empty() -> ComicInfo {
 }
 
 fn tag_eq_ci(raw: [u8], name_lower: str) -> bool {
-    if raw.len() != name_lower.len() { return false }
+    let nb: [u8] = name_lower
+    if raw.len() != nb.len() { return false }
     let k: u64 = 0
     while k < raw.len() {
         let c = raw[k]
         let lc = if c >= 65u8 && c <= 90u8 { c + 32u8 } else { c }
-        if lc != name_lower.byte(k) { return false }
+        if lc != nb[k] { return false }
         k += 1
     }
     true

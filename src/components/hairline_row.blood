@@ -16,33 +16,58 @@ pub struct HairlineRowSpec {
     pub focus_ring_selected: bool
 }
 
-/// Opens a flat hairline row container returning `(outer_group, row_group)`.
-/// Caller emits row children, then calls `close_hairline_row(..., show_divider)`.
-pub fn open_hairline_row<Msg>(
+/// Shared style bundle hoisted once per view frame across hairline list rows (16 bytes, `Copy`).
+@derive(Copy)
+pub struct HairlineRowStyles {
+    pub idle_st: ui.StyleId
+    pub selected_st: ui.StyleId
+    pub focus_ring_st: ui.StyleId
+    pub rule_st: ui.StyleId
+}
+
+/// Interns shared hairline-row and divider styles once per list frame.
+pub fn intern_hairline_row_styles<Msg>(mut v: ui.View<Msg>, p: ThemePalette) -> HairlineRowStyles {
+    let sel_hov = selected_hover_bg(p)
+    HairlineRowStyles {
+        idle_st: v.style(ui.Style {
+            hover_bg: .Some(p.surface_hover),
+            pressed_bg: .Some(p.surface_active),
+            border: .Some(ui.Color.clear()),
+            pressed_border: .Some(p.focus_ring),
+            border_w: 1.5,
+            radius: RADIUS_CARD,
+            corners: .Squircle,
+        }),
+        selected_st: v.style(active_pill_style(p)),
+        focus_ring_st: v.style(ui.Style {
+            bg: .Some(p.surface_active),
+            hover_bg: .Some(sel_hov),
+            pressed_bg: .Some(sel_hov),
+            border: .Some(p.focus_ring),
+            hover_border: .Some(p.focus_ring),
+            pressed_border: .Some(p.focus_ring),
+            border_w: 1.5,
+            radius: RADIUS_CARD,
+            corners: .Squircle,
+        }),
+        rule_st: v.style(hairline_divider_style(p)),
+    }
+}
+
+/// Opens a flat hairline row reusing pre-interned `HairlineRowStyles`.
+pub fn open_hairline_row_styled<Msg>(
     mut v: ui.View<Msg>,
-    p: ThemePalette,
+    styles: HairlineRowStyles,
     spec: HairlineRowSpec,
     a11y_label: str,
     move on_press: Msg,
 ) -> (ui.Group, ui.Group) {
     let row_st = if spec.selected && spec.focus_ring_selected {
-        v.style(ui.Style {
-            bg: .Some(p.surface_active),
-            hover_bg: .Some(p.surface_active),
-            border: .Some(p.focus_ring),
-            border_w: 1.5,
-            radius: RADIUS_CARD,
-            corners: .Squircle,
-        })
+        styles.focus_ring_st
     } else if spec.selected {
-        v.style(active_pill_style(p))
+        styles.selected_st
     } else {
-        v.style(ui.Style {
-            hover_bg: .Some(p.hairline),
-            pressed_bg: .Some(p.surface_active),
-            radius: RADIUS_CARD,
-            corners: .Squircle,
-        })
+        styles.idle_st
     }
     let g_outer = v.open_col(spec.key, ui.Box { w: spec.width, h: .Hug, gap: 0.0 })
     let g_row = v.open_row(spec.row_key, ui.Box {
@@ -62,6 +87,34 @@ pub fn open_hairline_row<Msg>(
     }
     v.on_click(move on_press)
     (move g_outer, move g_row)
+}
+
+/// Closes a row opened by `open_hairline_row_styled`, reusing pre-interned `styles.rule_st`.
+pub fn close_hairline_row_styled<Msg>(
+    mut v: ui.View<Msg>,
+    styles: HairlineRowStyles,
+    move g_outer: ui.Group,
+    move g_row: ui.Group,
+    show_divider: bool,
+) {
+    v.end(move g_row)
+    if show_divider {
+        v.rect("rule", ui.Box { w: .Fill, h: .Fixed { pt: 1.0 }, style: styles.rule_st })
+    }
+    v.end(move g_outer)
+}
+
+/// Opens a flat hairline row container returning `(outer_group, row_group)`.
+/// Caller emits row children, then calls `close_hairline_row(..., show_divider)`.
+pub fn open_hairline_row<Msg>(
+    mut v: ui.View<Msg>,
+    p: ThemePalette,
+    spec: HairlineRowSpec,
+    a11y_label: str,
+    move on_press: Msg,
+) -> (ui.Group, ui.Group) {
+    let styles = intern_hairline_row_styles(mut v, p)
+    open_hairline_row_styled(mut v, styles, spec, a11y_label, move on_press)
 }
 
 /// Closes a row opened by `open_hairline_row`, optionally emitting a `1pt` bottom hairline divider.

@@ -162,6 +162,7 @@ pub struct AppState {
     pub switcher_query: str
     pub switcher_index: u64
     pub switcher_all: Vec<SwitcherItem>
+    pub switcher_titles: Vec<str>
     pub switcher_results: Vec<SwitcherResult>
     pub switcher_results_dirty: bool
     pub library_idx_by_id: Map<i64, u64>
@@ -309,6 +310,7 @@ pub fn AppState.new(move paths: AppPaths) -> AppState {
         switcher_query: "",
         switcher_index: 0u64,
         switcher_all: [],
+        switcher_titles: [],
         switcher_results: [],
         switcher_results_dirty: true,
         library_idx_by_id: Map.new(),
@@ -446,19 +448,28 @@ pub fn format_thumb_cache_label(dir: str) -> str needs { std.sys.Fs } {
 }
 
 /// Appends built-in Views, built-in Themes, and discovered custom `.toml` themes to Command Palette.
-fn append_switcher_commands(mut out: Vec<SwitcherItem>, customs: [CustomThemeEntry]) {
+fn append_switcher_commands(mut out: Vec<SwitcherItem>, mut titles: Vec<str>, customs: [CustomThemeEntry]) {
     out.push(SwitcherItem { id: -4i64, title: "Library", meta_label: "Route", kind_label: "View" })
+    titles.push("Library")
     out.push(SwitcherItem { id: -1i64, title: "Continue Reading", meta_label: "Route", kind_label: "View" })
+    titles.push("Continue Reading")
     out.push(SwitcherItem { id: -2i64, title: "Collections & Folders", meta_label: "Route", kind_label: "View" })
+    titles.push("Collections & Folders")
     out.push(SwitcherItem { id: -3i64, title: "Settings", meta_label: "Preferences", kind_label: "View" })
+    titles.push("Settings")
     out.push(SwitcherItem { id: -101i64, title: "Blood", meta_label: "Dark", kind_label: "Theme" })
+    titles.push("Blood")
     out.push(SwitcherItem { id: -102i64, title: "Gruvbox", meta_label: "Dark", kind_label: "Theme" })
+    titles.push("Gruvbox")
     out.push(SwitcherItem { id: -103i64, title: "Tokyo Night", meta_label: "Dark", kind_label: "Theme" })
+    titles.push("Tokyo Night")
     out.push(SwitcherItem { id: -104i64, title: "Pink Bliss", meta_label: "Light", kind_label: "Theme" })
+    titles.push("Pink Bliss")
     loop (ci: u64 = 0u64) {
         if ci >= customs.len() { break }
         let ct = customs[ci]
         let polarity = if ct.palette.is_light { "Light" } else { "Dark" }
+        titles.push(ct.name.clone())
         out.push(SwitcherItem {
             id: -200i64 - ci.to_i64(),
             title: ct.name.clone(),
@@ -470,7 +481,7 @@ fn append_switcher_commands(mut out: Vec<SwitcherItem>, customs: [CustomThemeEnt
 }
 
 /// Appends one `SeriesSummary` row into cached library, switcher, and cover-source vectors.
-fn push_series_row(mut s: AppState, row: SeriesSummary) {
+fn push_series_row(mut s: AppState, row: SeriesSummary, add_switcher: bool) {
     let img = s.tex_cache.thumbs.peek("thumb:${row.id}") ?? ui.ImageId.none()
     let ch_count = if row.chapter_count > 0i64 { row.chapter_count.to_u64() } else { 0u64 }
     let rd_count = if row.read_count > 0i64 { row.read_count.to_u64() } else { 0u64 }
@@ -486,13 +497,16 @@ fn push_series_row(mut s: AppState, row: SeriesSummary) {
         cover_image: img,
     })
     s.library_idx_by_id.insert(row.id, idx)
-    s.switcher_all.push(SwitcherItem {
-        id: row.id,
-        title: row.title.clone(),
-        meta_label: "$rd_count / $ch_count",
-        kind_label: "Series",
-    })
-    s.switcher_results_dirty = true
+    if add_switcher {
+        s.switcher_titles.push(row.title.clone())
+        s.switcher_all.push(SwitcherItem {
+            id: row.id,
+            title: row.title.clone(),
+            meta_label: "$rd_count / $ch_count",
+            kind_label: "Series",
+        })
+        s.switcher_results_dirty = true
+    }
     if row.cover_source is .Some(cs) && !cs.is_empty() {
         let entry_name = match row.cover_entry {
             .Some(ce) => ce.clone(),
@@ -531,7 +545,7 @@ pub fn maybe_load_more_series(mut s: AppState, mut ldb: LibraryDb) needs { std.s
     s.library_loaded_limit += LIBRARY_PAGE_SIZE
     s.thumbs_all_loaded = false
     for row in next_rows {
-        push_series_row(mut s, row)
+        push_series_row(mut s, row, true)
     }
 }
 
@@ -542,7 +556,7 @@ pub fn refresh_grid_window(mut s: AppState, mut ldb: LibraryDb) needs { std.sys.
     let q = s.search_query.trim()
     let summaries = if !q.is_empty() {
         if !s.search_index_loaded {
-            let (ids, titles) = ldb.list_series_titles()?
+            let (ids, titles) = ldb.list_series_titles_with_cap(s.total_series)?
             s.search_ids = move ids
             s.search_titles = move titles
             s.search_index_loaded = true
@@ -563,12 +577,12 @@ pub fn refresh_grid_window(mut s: AppState, mut ldb: LibraryDb) needs { std.sys.
         ldb.query_series_grid_window(s.filter, s.sort, 0i64, limit)?
     }
     s.library_items.clear()
-    s.library_idx_by_id = Map.new()
+    s.library_idx_by_id.clear()
     s.cover_sources.clear()
     s.last_thumb_cursor = 0u64
     s.thumbs_all_loaded = false
     for row in summaries {
-        push_series_row(mut s, row)
+        push_series_row(mut s, row, false)
     }
 }
 
@@ -602,23 +616,14 @@ pub fn refresh_library_from_db(mut s: AppState, mut ldb: LibraryDb) needs { std.
     s.completed_total = done_tot
     s.thumb_cache_dirty = true
 
-    // Refresh lightweight in-memory fuzzy search index once per library mutation.
-    let (s_ids, s_titles) = ldb.list_series_titles()?
-    s.search_ids = move s_ids
-    s.search_titles = move s_titles
-    s.search_index_loaded = true
-
-    let total = match s.filter {
-        .All => all_tot.to_i64(),
-        .Unread => unread_tot.to_i64(),
-        .Completed => done_tot.to_i64(),
-        other => ldb.count_series(other)?,
-    }
-    s.total_series = if total > 0i64 { total.to_u64() } else { 0u64 }
-
     let limit = if s.library_loaded_limit > LIBRARY_PAGE_SIZE { s.library_loaded_limit } else { LIBRARY_PAGE_SIZE }
     let q = s.search_query.trim()
     let summaries = if !q.is_empty() {
+        // Only materialize the full (id, title) fuzzy index when an active search query exists.
+        let (s_ids, s_titles) = ldb.list_series_titles_with_cap(all_tot)?
+        s.search_ids = move s_ids
+        s.search_titles = move s_titles
+        s.search_index_loaded = true
         let matcher = fuzzy.Matcher.new(.Smart)
         let ranked = matcher.rank_lines(q, s.search_titles.view_of(), limit.to_u64(), .Fuzzy)
         let hit_ids: Vec<i64> = Vec.with_capacity(ranked.len())
@@ -630,19 +635,31 @@ pub fn refresh_library_from_db(mut s: AppState, mut ldb: LibraryDb) needs { std.
         s.total_series = hit_ids.len()
         ldb.query_series_grid_by_ids(hit_ids.view_of())?
     } else {
+        // Lazy-invalidate instead of scanning all 1,500+ titles on every startup/mutation refresh.
+        s.search_ids.clear()
+        s.search_titles.clear()
+        s.search_index_loaded = false
+        let total = match s.filter {
+            .All => all_tot.to_i64(),
+            .Unread => unread_tot.to_i64(),
+            .Completed => done_tot.to_i64(),
+            other => ldb.count_series(other)?,
+        }
+        s.total_series = if total > 0i64 { total.to_u64() } else { 0u64 }
         ldb.query_series_grid_window(s.filter, s.sort, 0i64, limit)?
     }
     s.library_items.clear()
-    s.library_idx_by_id = Map.new()
+    s.library_idx_by_id.clear()
     s.switcher_all.clear()
+    s.switcher_titles.clear()
     s.switcher_results_dirty = true
     s.cover_sources.clear()
     s.last_thumb_cursor = 0u64
     s.thumbs_all_loaded = false
     for row in summaries {
-        push_series_row(mut s, row)
+        push_series_row(mut s, row, true)
     }
-    append_switcher_commands(mut s.switcher_all, s.custom_themes)
+    append_switcher_commands(mut s.switcher_all, mut s.switcher_titles, s.custom_themes)
 
     let cont = ldb.query_continue_reading(12i64)?
     s.continue_items.clear()
@@ -762,6 +779,7 @@ pub fn flush_pending_accents(mut s: AppState, mut ldb: LibraryDb) needs { std.sy
 /// prioritizing the currently visible row window first.
 pub fn dispatch_cover_jobs(mut s: AppState, pool: WorkerPool) {
     if s.route is .Reader { .. } || s.thumbs_all_loaded { return }
+    if s.thumb_inflight.len() >= 16u64 { return }
     let n = s.cover_sources.len()
     if n == 0u64 {
         s.thumbs_all_loaded = true
@@ -882,7 +900,7 @@ pub fn dispatch_scan_job(mut s: AppState, pool: WorkerPool) {
         import_comic_info: s.import_comic_info,
     }) {
         s.is_scanning = true
-        s.thumb_retries = Map.new()
+        s.thumb_retries.clear()
         s.thumbs_all_loaded = false
     }
 }
@@ -931,8 +949,9 @@ priv fn upload_pending_textures(
 ) needs { std.sys.Fs, ui.WindowHost } {
     // 1. Prioritize active reader pages (discard stale generations without touching the GPU).
     let uploaded_pages: u64 = 0u64
-    let kept_pages: Vec<PendingPageUpload> = []
     let pages = std.mem.take(mut s.pending_page_uploads)
+    let page_cap = if pages.len() > MAX_PAGES_PER_FRAME { pages.len() - MAX_PAGES_PER_FRAME } else { 0u64 }
+    let kept_pages: Vec<PendingPageUpload> = if page_cap > 0u64 { Vec.with_capacity(page_cap) } else { [] }
     for item in move pages {
         if item.chapter_id != s.reader_chapter_id || !s.reader_prefetch.is_current(item.gen) {
             continue
@@ -963,8 +982,9 @@ priv fn upload_pending_textures(
 
     // 2. Upload bounded covers per frame.
     let uploaded_thumbs: u64 = 0u64
-    let kept_thumbs: Vec<PendingThumbUpload> = []
     let thumbs = std.mem.take(mut s.pending_thumb_uploads)
+    let thumb_cap = if thumbs.len() > MAX_THUMBS_PER_FRAME { thumbs.len() - MAX_THUMBS_PER_FRAME } else { 0u64 }
+    let kept_thumbs: Vec<PendingThumbUpload> = if thumb_cap > 0u64 { Vec.with_capacity(thumb_cap) } else { [] }
     for item in move thumbs {
         if uploaded_thumbs >= MAX_THUMBS_PER_FRAME {
             kept_thumbs.push(move item)
@@ -991,13 +1011,22 @@ priv fn upload_pending_textures(
                 if s.pending_accents.len() >= 16u64 {
                     flush_pending_accents(mut s, mut ldb)
                 }
-                loop (ci: u64 = 0u64) {
-                    if ci >= s.cover_sources.len() { break }
-                    if s.cover_sources[ci].series_id == series_id {
-                        s.cover_sources[ci].needs_accent = false
-                        break
+                let accent_cleared = false
+                if s.library_idx_by_id.lookup(series_id) is .Some(lix) {
+                    if lix < s.cover_sources.len() && s.cover_sources[lix].series_id == series_id {
+                        s.cover_sources[lix].needs_accent = false
+                        accent_cleared = true
                     }
-                    continue(ci + 1u64)
+                }
+                if !accent_cleared {
+                    loop (ci: u64 = 0u64) {
+                        if ci >= s.cover_sources.len() { break }
+                        if s.cover_sources[ci].series_id == series_id {
+                            s.cover_sources[ci].needs_accent = false
+                            break
+                        }
+                        continue(ci + 1u64)
+                    }
                 }
             }
             _ => (),
@@ -1046,7 +1075,7 @@ pub fn drain_worker_results(
                 s.reader_prefetch.prefetch_ahead = s.prefetch_ahead
                 s.reader_prefetch.gen = gen
                 s.reader_prefetch.active_page = s.reader_page_idx
-                s.page_inflight = Set.new()
+                s.page_inflight.clear()
                 dispatch_reader_page_jobs(mut s, pool)
             }
             .ThumbReady { series_id, w, h, rgba, accent_top, accent_bot, cache_delta_bytes } => {
@@ -1082,7 +1111,7 @@ pub fn drain_worker_results(
                 if cancelled { continue }
                 let warn_count = warnings.len()
                 s.scan_warnings = move warnings
-                s.thumb_retries = Map.new()
+                s.thumb_retries.clear()
                 s.thumbs_all_loaded = false
                 s.thumb_cache_dirty = true
                 s.library_dirty = true
@@ -1316,7 +1345,7 @@ pub fn open_chapter_reader_async(
     s.reader_pages.clear()
     s.reader_page_sizes.clear()
     s.reader_slots.clear()
-    s.page_inflight = Set.new()
+    s.page_inflight.clear()
     s.tex_cache.clear_pages(mut sh)
     let gen = s.tex_cache.advance_generation()
     s.reader_page_idx = if ch.last_page > 0i64 { ch.last_page.to_u64() } else { 0u64 }
@@ -1868,7 +1897,7 @@ pub fn draw_app(mut s: AppState, mut v: ui.View<AppMsg>) {
 
     if s.switcher_open {
         if s.switcher_results_dirty {
-            s.switcher_results = rank_switcher_items(s.switcher_all, s.switcher_query, SWITCHER_MAX_RESULTS)
+            s.switcher_results = rank_switcher_titles(s.switcher_titles.view_of(), s.switcher_query, SWITCHER_MAX_RESULTS)
             s.switcher_results_dirty = false
         }
         let sw_props = SwitcherProps {
@@ -2490,8 +2519,8 @@ pub fn handle_app_msg(
         .SettingsClearThumbs => {
             let removed = prune_orphans(s.paths.thumb_dir, []) catch { _ => 0u64 }
             s.tex_cache.clear_all(mut sh)
-            s.thumb_retries = Map.new()
-            s.thumb_inflight = Set.new()
+            s.thumb_retries.clear()
+            s.thumb_inflight.clear()
             s.thumbs_all_loaded = false
             s.thumb_cache_label = format_thumb_cache_label(s.paths.thumb_dir)
             if removed == 0u64 { set_toast(mut s, .Info, "Thumbnail cache is already clean") } else { set_toast(mut s, .Success, "Cleared $removed cached thumbnails") }
@@ -2597,7 +2626,7 @@ pub fn go_to_reader_page(
     let gen = s.tex_cache.advance_generation()
     s.reader_prefetch.gen = gen
     s.reader_prefetch.active_page = next_idx
-    s.page_inflight = Set.new()
+    s.page_inflight.clear()
     ensure_reader_visible_textures(mut s, mut sh)
     persist_reader_progress(mut s, mut ldb)
 }
@@ -2638,7 +2667,7 @@ pub fn apply_input_action(
                     s.scan_warnings.push(format_archive_warning(w.path, w.message))
                 }
             }
-            s.thumb_retries = Map.new()
+            s.thumb_retries.clear()
             s.thumbs_all_loaded = false
             let _ = refresh_library_from_db(mut s, mut ldb) catch { _ => () }
         }
@@ -2654,7 +2683,7 @@ pub fn apply_input_action(
                     persist_reader_progress(mut s, mut ldb)
                     s.tex_cache.clear_pages(mut sh)
                     s.pending_page_uploads.clear()
-                    s.page_inflight = Set.new()
+                    s.page_inflight.clear()
                     s.route = .Detail { series_id: s.reader_series_id }
                     if s.library_dirty {
                         let _ = refresh_library_from_db(mut s, mut ldb) catch { _ => () }
@@ -2929,8 +2958,8 @@ pub fn handle_app_msg_async(
         }
         .SettingsClearThumbs => {
             s.tex_cache.clear_all(mut sh)
-            s.thumb_retries = Map.new()
-            s.thumb_inflight = Set.new()
+            s.thumb_retries.clear()
+            s.thumb_inflight.clear()
             s.thumbs_all_loaded = false
             s.thumb_cache_dirty = false
             let _ = pool.submit_io(.ClearThumbs { thumb_dir: s.paths.thumb_dir.clone() })
@@ -2981,7 +3010,7 @@ pub fn handle_app_msg_async(
                 let gen = s.tex_cache.advance_generation()
                 s.reader_prefetch.gen = gen
                 s.reader_prefetch.active_page = np
-                s.page_inflight = Set.new()
+                s.page_inflight.clear()
                 dispatch_reader_page_jobs(mut s, pool)
                 s.progress_dirty = true
                 s.progress_flush_at_ms = mono_now_ms() + PROGRESS_FLUSH_MS
@@ -2994,7 +3023,7 @@ pub fn handle_app_msg_async(
                 let gen = s.tex_cache.advance_generation()
                 s.reader_prefetch.gen = gen
                 s.reader_prefetch.active_page = np
-                s.page_inflight = Set.new()
+                s.page_inflight.clear()
                 dispatch_reader_page_jobs(mut s, pool)
                 s.progress_dirty = true
                 s.progress_flush_at_ms = mono_now_ms() + PROGRESS_FLUSH_MS
@@ -3008,7 +3037,7 @@ pub fn handle_app_msg_async(
                     let gen = s.tex_cache.advance_generation()
                     s.reader_prefetch.gen = gen
                     s.reader_prefetch.active_page = clamped
-                    s.page_inflight = Set.new()
+                    s.page_inflight.clear()
                     dispatch_reader_page_jobs(mut s, pool)
                     s.progress_dirty = true
                     s.progress_flush_at_ms = mono_now_ms() + PROGRESS_FLUSH_MS

@@ -16,14 +16,25 @@ pub fn surface_pill(p: ThemePalette) -> ui.Style {
     p.glass_pill()
 }
 
+/// Derived hover fill for already-selected items so hovering them stays visibly accented & distinct.
+@budget(max_heap_allocs: 0)
+pub fn selected_hover_bg(p: ThemePalette) -> ui.Color {
+    let sum = p.surface_active.a + p.surface_hover.a
+    let a = if sum > 0.36 { 0.36 } else { sum }
+    ui.Color.with_alpha(p.surface_active, a)
+}
+
 /// Active selection plate inside a rail, drawer, dock, or Settings pill bar.
 /// Intentionally NOT frosted glass so glass never nests inside glass.
 @budget(max_heap_allocs: 0)
 pub fn active_pill_style(p: ThemePalette) -> ui.Style {
     ui.Style {
         bg: .Some(p.surface_active),
-        hover_bg: .Some(p.surface_active),
+        hover_bg: .Some(selected_hover_bg(p)),
+        pressed_bg: .Some(selected_hover_bg(p)),
         border: .Some(p.active_rim),
+        hover_border: .Some(p.focus_ring),
+        pressed_border: .Some(p.focus_ring),
         border_w: 1.0,
         radius: RADIUS_PILL,
         corners: .Capsule,
@@ -67,6 +78,10 @@ pub fn primary_cta_style(p: ThemePalette) -> ui.Style {
         bg: .Some(p.accent_a),
         hover_bg: .Some(p.accent_b),
         pressed_bg: .Some(p.accent_a),
+        border: .Some(ui.Color.clear()),
+        hover_border: .Some(p.active_rim),
+        pressed_border: .Some(p.focus_ring),
+        border_w: 1.5,
         gradient: .Some(ui.Gradient {
             from: p.accent_a,
             to: p.accent_b,
@@ -90,12 +105,15 @@ pub fn primary_cta_style(p: ThemePalette) -> ui.Style {
     }
 }
 
-/// Borderless ghost button style at rest with quiet hover/pressed tint.
+/// Borderless ghost button style at rest with unified accent-tinted hover/pressed/focus states.
 @budget(max_heap_allocs: 0)
 pub fn ghost_btn_style(p: ThemePalette) -> ui.Style {
     ui.Style {
-        hover_bg: .Some(p.hairline),
+        hover_bg: .Some(p.surface_hover),
         pressed_bg: .Some(p.surface_active),
+        border: .Some(ui.Color.clear()),
+        pressed_border: .Some(p.focus_ring),
+        border_w: 1.5,
         color: .Some(p.ink_secondary),
         hover_color: .Some(p.ink_primary),
         text_align: .Some(.Center),
@@ -119,6 +137,8 @@ pub fn danger_btn_style(p: ThemePalette) -> ui.Style {
         hover_bg: .Some(ui.Color.scale_alpha(p.danger_ink, 0.22)),
         pressed_bg: .Some(ui.Color.scale_alpha(p.danger_ink, 0.28)),
         border: .Some(p.danger_border),
+        hover_border: .Some(p.danger_ink),
+        pressed_border: .Some(p.danger_ink),
         border_w: 1.0,
         color: .Some(p.danger_ink),
         text_align: .Some(.Center),
@@ -328,24 +348,31 @@ pub fn plain_container_style() -> ui.Style {
     ui.Style {}
 }
 
-/// Shared circular hover/press icon button style (shell header buttons & Reader HUD buttons).
+/// Shared circular hover/press/focus icon button style (shell header buttons & Reader HUD buttons).
 @budget(max_heap_allocs: 0)
 pub fn circle_icon_btn_style(p: ThemePalette) -> ui.Style {
     ui.Style {
-        hover_bg: .Some(p.hairline),
+        hover_bg: .Some(p.surface_hover),
         pressed_bg: .Some(p.surface_active),
+        border: .Some(ui.Color.clear()),
+        hover_border: .Some(p.active_rim),
+        pressed_border: .Some(p.focus_ring),
+        border_w: 1.5,
         color: .Some(p.ink_primary),
         radius: RADIUS_PILL,
         corners: .Circle,
     }
 }
 
-/// Shared flat hover/press row style used in rail navigation and action items.
+/// Shared flat hover/press/focus row style used in rail navigation and action items.
 @budget(max_heap_allocs: 0)
 pub fn flat_ghost_row_style(p: ThemePalette) -> ui.Style {
     ui.Style {
-        hover_bg: .Some(p.hairline),
+        hover_bg: .Some(p.surface_hover),
         pressed_bg: .Some(p.surface_active),
+        border: .Some(ui.Color.clear()),
+        pressed_border: .Some(p.focus_ring),
+        border_w: 1.5,
         radius: RADIUS_CARD,
         corners: .Squircle,
     }
@@ -355,8 +382,11 @@ pub fn flat_ghost_row_style(p: ThemePalette) -> ui.Style {
 @budget(max_heap_allocs: 0)
 pub fn idle_pill_tab_style(p: ThemePalette) -> ui.Style {
     ui.Style {
-        hover_bg: .Some(p.hairline),
+        hover_bg: .Some(p.surface_hover),
         pressed_bg: .Some(p.surface_active),
+        border: .Some(ui.Color.clear()),
+        pressed_border: .Some(p.focus_ring),
+        border_w: 1.5,
         radius: RADIUS_PILL,
         corners: .Capsule,
         color: .Some(p.ink_secondary),
@@ -457,13 +487,17 @@ pub fn reader_error_card_style(p: ThemePalette) -> ui.Style {
     }
 }
 
-/// Active mode chip style inside Reader top HUD pill.
+/// Active mode chip style inside Reader top HUD pill (remains visibly selected on hover).
 @budget(max_heap_allocs: 0)
 pub fn reader_chip_active_style(p: ThemePalette, is_phone: bool) -> ui.Style {
     ui.Style {
         bg: .Some(p.surface_active),
+        hover_bg: .Some(selected_hover_bg(p)),
+        pressed_bg: .Some(selected_hover_bg(p)),
         border: .Some(p.active_rim),
-        border_w: 1.0,
+        hover_border: .Some(p.focus_ring),
+        pressed_border: .Some(p.focus_ring),
+        border_w: 1.5,
         color: .Some(p.ink_primary),
         radius: RADIUS_PILL,
         corners: .Capsule,
@@ -481,6 +515,35 @@ pub fn reader_warning_pill_style(p: ThemePalette) -> ui.Style {
         radius: RADIUS_PILL,
         corners: .Capsule,
         pad: ui.Insets.xy(14.0, 6.0),
+    }
+}
+
+/// Interactive scrubber track hit-zone style (visible hover, drag/press, and keyboard focus).
+@budget(max_heap_allocs: 0)
+pub fn scrubber_hit_style(p: ThemePalette) -> ui.Style {
+    ui.Style {
+        hover_bg: .Some(p.surface_hover),
+        pressed_bg: .Some(p.surface_active),
+        border: .Some(ui.Color.clear()),
+        hover_border: .Some(p.active_rim),
+        pressed_border: .Some(p.focus_ring),
+        border_w: 1.5,
+        radius: RADIUS_PILL,
+        corners: .Capsule,
+    }
+}
+
+/// Interactive toast pill wrapper adding unified hover/press/focus feedback over `surface_pill`.
+@budget(max_heap_allocs: 0)
+pub fn interactive_toast_pill_style(p: ThemePalette) -> ui.Style {
+    let base = surface_pill(p)
+    let base_bg = base.bg ?? p.glass_fallback
+    ui.Style {
+        hover_bg: .Some(ui.Color.over_srgb(base_bg, p.surface_hover, p.surface_hover.a)),
+        pressed_bg: .Some(ui.Color.over_srgb(base_bg, p.surface_active, p.surface_active.a)),
+        hover_border: .Some(p.active_rim),
+        pressed_border: .Some(p.focus_ring),
+        ..base
     }
 }
 
@@ -536,10 +599,13 @@ pub fn palette_field_style(p: ThemePalette) -> ui.Style {
     ui.Style {
         bg: .Some(p.hairline),
         border: .Some(p.glass_rim),
+        hover_border: .Some(p.active_rim),
+        pressed_border: .Some(p.focus_ring),
         border_w: 1.0,
         radius: RADIUS_PILL,
         corners: .Capsule,
         color: .Some(p.ink_primary),
+        caret_ink: .Some(p.focus_ring),
         pad: ui.Insets.xy(14.0, 8.0),
         font: ui.Font {
             size_pt: FONT_BODY,

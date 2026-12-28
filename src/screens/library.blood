@@ -401,6 +401,7 @@ pub fn library_view<Msg>(
         if top_pad > 0.0 {
             v.spacer("v-top", .Fill, .Fixed { pt: top_pad })
         }
+        let card_styles = intern_cover_card_styles(mut v, p)
         loop (r: u64 = first_row) {
             if r >= end_row { break }
             let row_start = r * cols
@@ -415,10 +416,11 @@ pub fn library_view<Msg>(
             loop (ix: u64 = row_start) {
                 if ix >= row_end { break }
                 let item = items[ix]
-                cover_card_borrowed(
+                cover_card_styled(
                     mut v,
                     "tile-${item.id}",
                     p,
+                    card_styles,
                     item.id,
                     item.title,
                     item.meta_label,

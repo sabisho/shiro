@@ -14,38 +14,15 @@ pub struct CoverFrameSpec {
     pub unread_count: u64 = 0u64
 }
 
-/// Renders a cover jacket stack with optional shared-element tag and unread corner badge.
-/// Callers pass `frame_base` (from `cover_art_style(p)` plus any hover lift or selection border).
-pub fn cover_frame<Msg>(
+/// Renders a cover jacket stack reusing pre-interned rest styles (zero `v.style` calls on idle tiles).
+pub fn cover_frame_prestyled<Msg>(
     mut v: ui.View<Msg>,
     p: ThemePalette,
     spec: CoverFrameSpec,
-    frame_base: ui.Style,
-    shadow_blur: f32,
-    shadow_dy: f32,
-    shadow_alpha: f32,
+    cover_st: ui.StyleId,
+    cover_img_st: ui.StyleId,
+    placeholder_st: ui.StyleId,
 ) {
-    let cover_st = v.style(ui.Style {
-        shadow_blur,
-        shadow_dy,
-        shadow_alpha,
-        ..frame_base
-    })
-    let cover_img_st = v.style(ui.Style {
-        shadow_blur: 0.0,
-        shadow_dy: 0.0,
-        shadow_alpha: 0.0,
-        ..frame_base
-    })
-    let placeholder_st = v.style(ui.Style {
-        bg: .Some(p.bg_bottom),
-        gradient: .Some(ui.Gradient {
-            from: p.bg_bottom,
-            to: p.bg_top,
-            vertical: true,
-            rim_alpha: 0.0,
-        }),
-    })
     let g_cov = v.open_stack(spec.key, ui.Box {
         w: .Fixed { pt: spec.width_pt },
         h: .Fixed { pt: spec.height_pt },
@@ -73,4 +50,53 @@ pub fn cover_frame<Msg>(
         v.end(move g_bs)
     }
     v.end(move g_cov)
+}
+
+/// Renders a cover jacket stack reusing a pre-interned `placeholder_st`.
+pub fn cover_frame_with_placeholder<Msg>(
+    mut v: ui.View<Msg>,
+    p: ThemePalette,
+    spec: CoverFrameSpec,
+    frame_base: ui.Style,
+    placeholder_st: ui.StyleId,
+    shadow_blur: f32,
+    shadow_dy: f32,
+    shadow_alpha: f32,
+) {
+    let cover_st = v.style(ui.Style {
+        shadow_blur,
+        shadow_dy,
+        shadow_alpha,
+        ..frame_base
+    })
+    let cover_img_st = v.style(ui.Style {
+        shadow_blur: 0.0,
+        shadow_dy: 0.0,
+        shadow_alpha: 0.0,
+        ..frame_base
+    })
+    cover_frame_prestyled(mut v, p, spec, cover_st, cover_img_st, placeholder_st)
+}
+
+/// Renders a cover jacket stack with optional shared-element tag and unread corner badge.
+/// Callers pass `frame_base` (from `cover_art_style(p)` plus any hover lift or selection border).
+pub fn cover_frame<Msg>(
+    mut v: ui.View<Msg>,
+    p: ThemePalette,
+    spec: CoverFrameSpec,
+    frame_base: ui.Style,
+    shadow_blur: f32,
+    shadow_dy: f32,
+    shadow_alpha: f32,
+) {
+    let placeholder_st = v.style(ui.Style {
+        bg: .Some(p.bg_bottom),
+        gradient: .Some(ui.Gradient {
+            from: p.bg_bottom,
+            to: p.bg_top,
+            vertical: true,
+            rim_alpha: 0.0,
+        }),
+    })
+    cover_frame_with_placeholder(mut v, p, spec, frame_base, placeholder_st, shadow_blur, shadow_dy, shadow_alpha)
 }

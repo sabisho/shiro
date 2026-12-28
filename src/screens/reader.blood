@@ -641,11 +641,13 @@ pub fn reader_view<Msg>(
         let total_pgs = props.total_pages
         let cur_pg = props.page_idx
         let is_rtl = props.rtl
+        let scrub_hit_st = v.style(scrubber_hit_style(p))
         let g_scrub_wrap = v.open_stack("scrubber-wrap", ui.Box {
-            w: .Fixed { pt: track_w },
+            w: .Fixed { pt: track_w + 4.0 },
             h: .Fixed { pt: if is_phone { TOUCH_MIN } else { 32.0 } },
+            style: scrub_hit_st,
             align: .Center,
-            justify: .Start,
+            justify: .Center,
         })
         v.describe_range(
             (cur_pg + 1u64).to_f32(),

@@ -110,6 +110,24 @@ const SQL_LIST_COLLECTIONS: str = "SELECT c.id, c.name, COUNT(sc.series_id) FROM
 
 const SQL_LIST_FOLDERS_COUNTS: str = "SELECT f.id, f.path, f.added_at, f.last_scan, COUNT(s.id) FROM folders f LEFT JOIN series s ON s.folder_id = f.id GROUP BY f.id, f.path, f.added_at, f.last_scan ORDER BY f.id ASC"
 
+const SQL_CHAPTERS_FOR_SERIES: str = "SELECT id, series_id, path, title, chapter_num, volume_num, kind, page_count, mtime, size_bytes, last_page, completed, new_flag, last_read_at FROM chapters WHERE series_id = ?1 ORDER BY volume_num ASC, chapter_num ASC, title ASC"
+
+const SQL_COUNT_SERIES_CHAPTERS: str = "SELECT COUNT(*) FROM chapters WHERE series_id = ?1"
+
+const SQL_DELETE_CHAPTER: str = "DELETE FROM chapters WHERE id = ?1"
+
+const SQL_DELETE_SERIES: str = "DELETE FROM series WHERE id = ?1"
+
+const SQL_GRID_ALL_TITLE_ASC: str = "SELECT id, folder_id, path, title, sort_title, author, NULL, status, read_mode, cover_source, cover_entry, accent_top, accent_bottom, chapter_count, read_count, unread_count, last_read_at FROM series ORDER BY sort_title ASC, id ASC LIMIT ?1 OFFSET ?2"
+
+const SQL_GRID_ALL_TITLE_DESC: str = "SELECT id, folder_id, path, title, sort_title, author, NULL, status, read_mode, cover_source, cover_entry, accent_top, accent_bottom, chapter_count, read_count, unread_count, last_read_at FROM series ORDER BY sort_title DESC, id DESC LIMIT ?1 OFFSET ?2"
+
+const SQL_GRID_ALL_RECENT: str = "SELECT id, folder_id, path, title, sort_title, author, NULL, status, read_mode, cover_source, cover_entry, accent_top, accent_bottom, chapter_count, read_count, unread_count, last_read_at FROM series ORDER BY last_read_at DESC, sort_title ASC LIMIT ?1 OFFSET ?2"
+
+const SQL_GRID_ALL_ADDED: str = "SELECT id, folder_id, path, title, sort_title, author, NULL, status, read_mode, cover_source, cover_entry, accent_top, accent_bottom, chapter_count, read_count, unread_count, last_read_at FROM series ORDER BY added_at DESC, id DESC LIMIT ?1 OFFSET ?2"
+
+const SQL_GRID_ALL_UNREAD: str = "SELECT id, folder_id, path, title, sort_title, author, NULL, status, read_mode, cover_source, cover_entry, accent_top, accent_bottom, chapter_count, read_count, unread_count, last_read_at FROM series ORDER BY CASE WHEN unread_count > 0 THEN 0 ELSE 1 END ASC, sort_title ASC LIMIT ?1 OFFSET ?2"
+
 pub struct FolderRow {
     pub id: i64,
     pub path: str,
@@ -170,6 +188,15 @@ pub linear struct LibraryDb {
     pub stmt_continue_reading: bsqlite.Statement,
     pub stmt_list_collections: bsqlite.Statement,
     pub stmt_list_folders_counts: bsqlite.Statement,
+    pub stmt_chapters_for_series: bsqlite.Statement,
+    stmt_count_series_chapters: bsqlite.Statement,
+    stmt_delete_chapter: bsqlite.Statement,
+    stmt_delete_series: bsqlite.Statement,
+    pub stmt_grid_all_title_asc: bsqlite.Statement,
+    pub stmt_grid_all_title_desc: bsqlite.Statement,
+    pub stmt_grid_all_recent: bsqlite.Statement,
+    pub stmt_grid_all_added: bsqlite.Statement,
+    pub stmt_grid_all_unread: bsqlite.Statement,
 }
 
 /// Resets a cached statement and clears all bindings safely (called on normal exit and errdefer).
@@ -487,6 +514,102 @@ pub fn LibraryDb.open(path: str) -> LibraryDb needs { std.sys.Fs } fails { bsqli
         finish_stmt(move s4, mut db); finish_stmt(move s3, mut db); finish_stmt(move s2, mut db)
         finish_stmt(move s1, mut db); db.close(); fail e
     } }
+    let r_ch = db.prepare(SQL_CHAPTERS_FOR_SERIES) catch { e => {
+        finish_stmt(move r_fld, mut db)
+        finish_stmt(move r_col, mut db); finish_stmt(move r_cont, mut db); finish_stmt(move r_sid, mut db)
+        finish_stmt(move r_tit, mut db); finish_stmt(move r_sum, mut db)
+        finish_stmt(move s8, mut db); finish_stmt(move s7, mut db); finish_stmt(move s6, mut db)
+        finish_stmt(move s_it, mut db); finish_stmt(move s_dt, mut db); finish_stmt(move s_ru, mut db)
+        finish_stmt(move s_rs, mut db); finish_stmt(move s_cs, mut db); finish_stmt(move s5, mut db)
+        finish_stmt(move s4, mut db); finish_stmt(move s3, mut db); finish_stmt(move s2, mut db)
+        finish_stmt(move s1, mut db); db.close(); fail e
+    } }
+    let s_csc = db.prepare(SQL_COUNT_SERIES_CHAPTERS) catch { e => {
+        finish_stmt(move r_ch, mut db); finish_stmt(move r_fld, mut db)
+        finish_stmt(move r_col, mut db); finish_stmt(move r_cont, mut db); finish_stmt(move r_sid, mut db)
+        finish_stmt(move r_tit, mut db); finish_stmt(move r_sum, mut db)
+        finish_stmt(move s8, mut db); finish_stmt(move s7, mut db); finish_stmt(move s6, mut db)
+        finish_stmt(move s_it, mut db); finish_stmt(move s_dt, mut db); finish_stmt(move s_ru, mut db)
+        finish_stmt(move s_rs, mut db); finish_stmt(move s_cs, mut db); finish_stmt(move s5, mut db)
+        finish_stmt(move s4, mut db); finish_stmt(move s3, mut db); finish_stmt(move s2, mut db)
+        finish_stmt(move s1, mut db); db.close(); fail e
+    } }
+    let s_dc = db.prepare(SQL_DELETE_CHAPTER) catch { e => {
+        finish_stmt(move s_csc, mut db); finish_stmt(move r_ch, mut db); finish_stmt(move r_fld, mut db)
+        finish_stmt(move r_col, mut db); finish_stmt(move r_cont, mut db); finish_stmt(move r_sid, mut db)
+        finish_stmt(move r_tit, mut db); finish_stmt(move r_sum, mut db)
+        finish_stmt(move s8, mut db); finish_stmt(move s7, mut db); finish_stmt(move s6, mut db)
+        finish_stmt(move s_it, mut db); finish_stmt(move s_dt, mut db); finish_stmt(move s_ru, mut db)
+        finish_stmt(move s_rs, mut db); finish_stmt(move s_cs, mut db); finish_stmt(move s5, mut db)
+        finish_stmt(move s4, mut db); finish_stmt(move s3, mut db); finish_stmt(move s2, mut db)
+        finish_stmt(move s1, mut db); db.close(); fail e
+    } }
+    let s_ds = db.prepare(SQL_DELETE_SERIES) catch { e => {
+        finish_stmt(move s_dc, mut db); finish_stmt(move s_csc, mut db); finish_stmt(move r_ch, mut db)
+        finish_stmt(move r_fld, mut db)
+        finish_stmt(move r_col, mut db); finish_stmt(move r_cont, mut db); finish_stmt(move r_sid, mut db)
+        finish_stmt(move r_tit, mut db); finish_stmt(move r_sum, mut db)
+        finish_stmt(move s8, mut db); finish_stmt(move s7, mut db); finish_stmt(move s6, mut db)
+        finish_stmt(move s_it, mut db); finish_stmt(move s_dt, mut db); finish_stmt(move s_ru, mut db)
+        finish_stmt(move s_rs, mut db); finish_stmt(move s_cs, mut db); finish_stmt(move s5, mut db)
+        finish_stmt(move s4, mut db); finish_stmt(move s3, mut db); finish_stmt(move s2, mut db)
+        finish_stmt(move s1, mut db); db.close(); fail e
+    } }
+    let g_ta = db.prepare(SQL_GRID_ALL_TITLE_ASC) catch { e => {
+        finish_stmt(move s_ds, mut db); finish_stmt(move s_dc, mut db); finish_stmt(move s_csc, mut db)
+        finish_stmt(move r_ch, mut db); finish_stmt(move r_fld, mut db); finish_stmt(move r_col, mut db)
+        finish_stmt(move r_cont, mut db); finish_stmt(move r_sid, mut db); finish_stmt(move r_tit, mut db)
+        finish_stmt(move r_sum, mut db); finish_stmt(move s8, mut db); finish_stmt(move s7, mut db)
+        finish_stmt(move s6, mut db); finish_stmt(move s_it, mut db); finish_stmt(move s_dt, mut db)
+        finish_stmt(move s_ru, mut db); finish_stmt(move s_rs, mut db); finish_stmt(move s_cs, mut db)
+        finish_stmt(move s5, mut db); finish_stmt(move s4, mut db); finish_stmt(move s3, mut db)
+        finish_stmt(move s2, mut db); finish_stmt(move s1, mut db); db.close(); fail e
+    } }
+    let g_td = db.prepare(SQL_GRID_ALL_TITLE_DESC) catch { e => {
+        finish_stmt(move g_ta, mut db)
+        finish_stmt(move s_ds, mut db); finish_stmt(move s_dc, mut db); finish_stmt(move s_csc, mut db)
+        finish_stmt(move r_ch, mut db); finish_stmt(move r_fld, mut db); finish_stmt(move r_col, mut db)
+        finish_stmt(move r_cont, mut db); finish_stmt(move r_sid, mut db); finish_stmt(move r_tit, mut db)
+        finish_stmt(move r_sum, mut db); finish_stmt(move s8, mut db); finish_stmt(move s7, mut db)
+        finish_stmt(move s6, mut db); finish_stmt(move s_it, mut db); finish_stmt(move s_dt, mut db)
+        finish_stmt(move s_ru, mut db); finish_stmt(move s_rs, mut db); finish_stmt(move s_cs, mut db)
+        finish_stmt(move s5, mut db); finish_stmt(move s4, mut db); finish_stmt(move s3, mut db)
+        finish_stmt(move s2, mut db); finish_stmt(move s1, mut db); db.close(); fail e
+    } }
+    let g_rc = db.prepare(SQL_GRID_ALL_RECENT) catch { e => {
+        finish_stmt(move g_td, mut db); finish_stmt(move g_ta, mut db)
+        finish_stmt(move s_ds, mut db); finish_stmt(move s_dc, mut db); finish_stmt(move s_csc, mut db)
+        finish_stmt(move r_ch, mut db); finish_stmt(move r_fld, mut db); finish_stmt(move r_col, mut db)
+        finish_stmt(move r_cont, mut db); finish_stmt(move r_sid, mut db); finish_stmt(move r_tit, mut db)
+        finish_stmt(move r_sum, mut db); finish_stmt(move s8, mut db); finish_stmt(move s7, mut db)
+        finish_stmt(move s6, mut db); finish_stmt(move s_it, mut db); finish_stmt(move s_dt, mut db)
+        finish_stmt(move s_ru, mut db); finish_stmt(move s_rs, mut db); finish_stmt(move s_cs, mut db)
+        finish_stmt(move s5, mut db); finish_stmt(move s4, mut db); finish_stmt(move s3, mut db)
+        finish_stmt(move s2, mut db); finish_stmt(move s1, mut db); db.close(); fail e
+    } }
+    let g_ad = db.prepare(SQL_GRID_ALL_ADDED) catch { e => {
+        finish_stmt(move g_rc, mut db); finish_stmt(move g_td, mut db); finish_stmt(move g_ta, mut db)
+        finish_stmt(move s_ds, mut db); finish_stmt(move s_dc, mut db); finish_stmt(move s_csc, mut db)
+        finish_stmt(move r_ch, mut db); finish_stmt(move r_fld, mut db); finish_stmt(move r_col, mut db)
+        finish_stmt(move r_cont, mut db); finish_stmt(move r_sid, mut db); finish_stmt(move r_tit, mut db)
+        finish_stmt(move r_sum, mut db); finish_stmt(move s8, mut db); finish_stmt(move s7, mut db)
+        finish_stmt(move s6, mut db); finish_stmt(move s_it, mut db); finish_stmt(move s_dt, mut db)
+        finish_stmt(move s_ru, mut db); finish_stmt(move s_rs, mut db); finish_stmt(move s_cs, mut db)
+        finish_stmt(move s5, mut db); finish_stmt(move s4, mut db); finish_stmt(move s3, mut db)
+        finish_stmt(move s2, mut db); finish_stmt(move s1, mut db); db.close(); fail e
+    } }
+    let g_un = db.prepare(SQL_GRID_ALL_UNREAD) catch { e => {
+        finish_stmt(move g_ad, mut db); finish_stmt(move g_rc, mut db); finish_stmt(move g_td, mut db)
+        finish_stmt(move g_ta, mut db)
+        finish_stmt(move s_ds, mut db); finish_stmt(move s_dc, mut db); finish_stmt(move s_csc, mut db)
+        finish_stmt(move r_ch, mut db); finish_stmt(move r_fld, mut db); finish_stmt(move r_col, mut db)
+        finish_stmt(move r_cont, mut db); finish_stmt(move r_sid, mut db); finish_stmt(move r_tit, mut db)
+        finish_stmt(move r_sum, mut db); finish_stmt(move s8, mut db); finish_stmt(move s7, mut db)
+        finish_stmt(move s6, mut db); finish_stmt(move s_it, mut db); finish_stmt(move s_dt, mut db)
+        finish_stmt(move s_ru, mut db); finish_stmt(move s_rs, mut db); finish_stmt(move s_cs, mut db)
+        finish_stmt(move s5, mut db); finish_stmt(move s4, mut db); finish_stmt(move s3, mut db)
+        finish_stmt(move s2, mut db); finish_stmt(move s1, mut db); db.close(); fail e
+    } }
     LibraryDb {
         db: move db,
         stmt_upsert_series: move s1,
@@ -508,6 +631,15 @@ pub fn LibraryDb.open(path: str) -> LibraryDb needs { std.sys.Fs } fails { bsqli
         stmt_continue_reading: move r_cont,
         stmt_list_collections: move r_col,
         stmt_list_folders_counts: move r_fld,
+        stmt_chapters_for_series: move r_ch,
+        stmt_count_series_chapters: move s_csc,
+        stmt_delete_chapter: move s_dc,
+        stmt_delete_series: move s_ds,
+        stmt_grid_all_title_asc: move g_ta,
+        stmt_grid_all_title_desc: move g_td,
+        stmt_grid_all_recent: move g_rc,
+        stmt_grid_all_added: move g_ad,
+        stmt_grid_all_unread: move g_un,
     }
 }
 
@@ -534,7 +666,25 @@ pub fn LibraryDb.close(move ldb: LibraryDb) needs { std.sys.Fs } {
         stmt_continue_reading,
         stmt_list_collections,
         stmt_list_folders_counts,
+        stmt_chapters_for_series,
+        stmt_count_series_chapters,
+        stmt_delete_chapter,
+        stmt_delete_series,
+        stmt_grid_all_title_asc,
+        stmt_grid_all_title_desc,
+        stmt_grid_all_recent,
+        stmt_grid_all_added,
+        stmt_grid_all_unread,
     } = move ldb
+    finish_stmt(move stmt_grid_all_unread, mut db)
+    finish_stmt(move stmt_grid_all_added, mut db)
+    finish_stmt(move stmt_grid_all_recent, mut db)
+    finish_stmt(move stmt_grid_all_title_desc, mut db)
+    finish_stmt(move stmt_grid_all_title_asc, mut db)
+    finish_stmt(move stmt_delete_series, mut db)
+    finish_stmt(move stmt_delete_chapter, mut db)
+    finish_stmt(move stmt_count_series_chapters, mut db)
+    finish_stmt(move stmt_chapters_for_series, mut db)
     finish_stmt(move stmt_list_folders_counts, mut db)
     finish_stmt(move stmt_list_collections, mut db)
     finish_stmt(move stmt_continue_reading, mut db)
@@ -777,10 +927,31 @@ pub fn LibraryDb.reset_all_progress(mut ldb: LibraryDb) needs { std.sys.Fs } fai
 
 /// Removes a series and its dependent chapters/tags/collection links (`ON DELETE CASCADE`).
 pub fn LibraryDb.remove_series(mut ldb: LibraryDb, series_id: i64) needs { std.sys.Fs } fails { bsqlite.Error } {
-    let _ = ldb.db.exec_params(
-        "DELETE FROM series WHERE id = ?1",
-        [.Int(series_id)],
-    )?
+    ldb.stmt_delete_series.clear_bindings()?
+    ldb.stmt_delete_series.bind(1u32, .Int(series_id))?
+    run_stmt_done(mut ldb.stmt_delete_series, mut ldb.db)?
+}
+
+/// Deletes a single chapter by primary key using a cached prepared statement.
+pub fn LibraryDb.delete_chapter_by_id(mut ldb: LibraryDb, chapter_id: i64) needs { std.sys.Fs } fails { bsqlite.Error } {
+    ldb.stmt_delete_chapter.clear_bindings()?
+    ldb.stmt_delete_chapter.bind(1u32, .Int(chapter_id))?
+    run_stmt_done(mut ldb.stmt_delete_chapter, mut ldb.db)?
+}
+
+/// Counts chapters belonging to `series_id` using a cached prepared statement.
+pub fn LibraryDb.count_chapters_for_series(mut ldb: LibraryDb, series_id: i64) -> i64 needs { std.sys.Fs } fails { bsqlite.Error } {
+    let cnt: i64 = 0
+    ldb.stmt_count_series_chapters.clear_bindings()?
+    ldb.stmt_count_series_chapters.bind(1u32, .Int(series_id))?
+    {
+        errdefer { reset_stmt_clean(mut ldb.stmt_count_series_chapters, mut ldb.db) }
+        if ldb.stmt_count_series_chapters.step(mut ldb.db)? is .Row {
+            cnt = val_as_i64(ldb.stmt_count_series_chapters.column(0u32)?)
+        }
+        reset_stmt_clean(mut ldb.stmt_count_series_chapters, mut ldb.db)
+    }
+    cnt
 }
 
 pub fn LibraryDb.set_series_accents(mut ldb: LibraryDb, series_id: i64, accent_top: Option<str>, accent_bottom: Option<str>) needs { std.sys.Fs } fails { bsqlite.Error } {
