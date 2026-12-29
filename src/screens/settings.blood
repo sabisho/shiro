@@ -877,7 +877,7 @@ pub fn settings_view<Msg>(
         match props.open_menu {
             .Theme => if props.active_tab is .Appearance {
                 let warn_h: f32 = if theme_warnings.is_empty() { 0.0 } else { 44.0 }
-                let reload_w: f32 = 72.0
+                let reload_w: f32 = SETTINGS_RELOAD_BTN_W
                 let place = clamp_popover_anchor(PopoverAnchorInput {
                     anchor_top: props.menu_anchor_top,
                     anchor_left: props.menu_anchor_left,
