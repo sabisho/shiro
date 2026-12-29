@@ -457,59 +457,6 @@ pub fn reload_custom_themes(mut s: AppState) needs { std.sys.Fs } {
     s.switcher_index_loaded = false
 }
 
-/// Human-friendly label for `FitMode`.
-@budget(max_heap_allocs: 0)
-pub fn fit_mode_label(f: FitMode) -> str {
-    match f {
-        .FitScreen => "Fit Screen",
-        .FitWidth => "Fit Width",
-        .FitHeight => "Fit Height",
-        .Original => "Original",
-    }
-}
-
-/// Cycles reader `FitMode`.
-@budget(max_heap_allocs: 0)
-pub fn next_fit_mode(f: FitMode) -> FitMode {
-    match f {
-        .FitScreen => .FitWidth,
-        .FitWidth => .FitHeight,
-        .FitHeight => .Original,
-        .Original => .FitScreen,
-    }
-}
-
-/// Serializes `FitMode` for SQLite settings storage.
-@budget(max_heap_allocs: 0)
-pub fn fit_mode_to_key(f: FitMode) -> str {
-    match f {
-        .FitScreen => "screen",
-        .FitWidth => "width",
-        .FitHeight => "height",
-        .Original => "original",
-    }
-}
-
-/// Parses a stored `FitMode` setting key.
-@budget(max_heap_allocs: 0)
-pub fn fit_mode_from_key(k: str) -> FitMode {
-    if k == "width" { .FitWidth }
-    else if k == "height" { .FitHeight }
-    else if k == "original" { .Original }
-    else { .FitScreen }
-}
-
-/// Cycles prefetch window size between 1, 3, and 5 pages ahead.
-@budget(max_heap_allocs: 0)
-pub fn next_prefetch_ahead(n: u64) -> u64 {
-    if n <= 1u64 { 3u64 } else if n <= 3u64 { 5u64 } else { 1u64 }
-}
-
-/// Formats the prefetch window readout for Settings.
-pub fn format_prefetch_label(n: u64) -> str {
-    if n == 1u64 { "1 page ahead" } else { "$n pages ahead" }
-}
-
 /// Computes local thumbnail cache size label without blocking render paths.
 pub fn format_thumb_cache_label(dir: str) -> str needs { std.sys.Fs } {
     if !(std.sys.Fs.exists(dir) catch { _ => false }) {
@@ -536,14 +483,12 @@ fn append_switcher_commands(mut out: Vec<SwitcherItem>, mut titles: Vec<str>, cu
     titles.push("Collections & Folders")
     out.push(SwitcherItem { id: -3i64, title: "Settings", meta_label: "", kind_label: "View" })
     titles.push("Settings")
-    out.push(SwitcherItem { id: -101i64, title: "Blood", meta_label: "Dark", kind_label: "Theme" })
-    titles.push("Blood")
-    out.push(SwitcherItem { id: -102i64, title: "Gruvbox", meta_label: "Dark", kind_label: "Theme" })
-    titles.push("Gruvbox")
-    out.push(SwitcherItem { id: -103i64, title: "Tokyo Night", meta_label: "Dark", kind_label: "Theme" })
-    titles.push("Tokyo Night")
-    out.push(SwitcherItem { id: -104i64, title: "Pink Bliss", meta_label: "Light", kind_label: "Theme" })
-    titles.push("Pink Bliss")
+    for bt in BUILTIN_THEMES {
+        let name = preset_name(bt.id)
+        let polarity = if ThemePalette.for_preset(bt.id).is_light { "Light" } else { "Dark" }
+        out.push(SwitcherItem { id: bt.switcher_id, title: name.clone(), meta_label: polarity, kind_label: "Theme" })
+        titles.push(name)
+    }
     loop (ci: u64 = 0u64) {
         if ci >= customs.len() { break }
         let ct = customs[ci]
@@ -1975,21 +1920,8 @@ pub fn draw_app(mut s: AppState, mut v: ui.View<AppMsg>) {
             match s.route {
                 .Library => {
                     let active_filter_lbl = active_filter_display_label(s)
-                    let f_ix: Option<u64> = match s.filter {
-                        .All => .Some(0u64),
-                        .Unread => .Some(1u64),
-                        .Reading => .Some(2u64),
-                        .Completed => .Some(3u64),
-                        .OnHold => .Some(4u64),
-                        _ => .None,
-                    }
-                    let s_ix: u64 = match s.sort {
-                        .TitleAsc => 0u64,
-                        .RecentlyRead => 1u64,
-                        .RecentlyAdded => 2u64,
-                        .UnreadFirst => 3u64,
-                        .TitleDesc => 4u64,
-                    }
+                    let f_ix = filter_index(s.filter)
+                    let s_ix = sort_index(s.sort)
                     let lib_props = LibraryViewProps {
                         total_count: s.total_series,
                         filter_label: active_filter_lbl,
@@ -2069,18 +2001,9 @@ pub fn draw_app(mut s: AppState, mut v: ui.View<AppMsg>) {
                     )
                 }
                 .Settings => {
-                    let read_mode_ix: u64 = match s.default_read_mode {
-                        .Single => 0u64,
-                        .Spread => 1u64,
-                        .Webtoon => 2u64,
-                    }
-                    let fit_ix: u64 = match s.image_scaling {
-                        .FitScreen => 0u64,
-                        .FitWidth => 1u64,
-                        .FitHeight => 2u64,
-                        .Original => 3u64,
-                    }
-                    let prefetch_ix: u64 = if s.prefetch_ahead <= 1u64 { 0u64 } else if s.prefetch_ahead <= 3u64 { 1u64 } else { 2u64 }
+                    let read_mode_ix = read_mode_index(s.default_read_mode)
+                    let fit_ix = fit_mode_index(s.image_scaling)
+                    let prefetch_ix = prefetch_index(s.prefetch_ahead)
                     let set_props = SettingsViewProps {
                         active_tab: s.settings_tab,
                         viewport_w: s.viewport_w,
@@ -2197,60 +2120,27 @@ pub fn draw_app(mut s: AppState, mut v: ui.View<AppMsg>) {
         if s.route is .Library {
             match s.library_open_menu {
                 .Filter => {
-                    let f_ix: Option<u64> = match s.filter {
-                        .All => .Some(0u64),
-                        .Unread => .Some(1u64),
-                        .Reading => .Some(2u64),
-                        .Completed => .Some(3u64),
-                        .OnHold => .Some(4u64),
-                        _ => .None,
-                    }
                     themed_select_sheet(
                         mut v,
                         "lib-filter",
                         s.palette,
                         "Filter Library",
                         FILTER_LABELS,
-                        f_ix,
+                        filter_index(s.filter),
                         || AppMsg.LibraryToggleMenu { menu: .Filter },
-                        |ix| {
-                            let f: SeriesFilter = match ix {
-                                1u64 => .Unread,
-                                2u64 => .Reading,
-                                3u64 => .Completed,
-                                4u64 => .OnHold,
-                                _ => .All,
-                            }
-                            AppMsg.LibrarySelectFilter { filter: f }
-                        },
+                        |ix| AppMsg.LibrarySelectFilter { filter: filter_at(ix) },
                     )
                 }
                 .Sort => {
-                    let s_ix: u64 = match s.sort {
-                        .TitleAsc => 0u64,
-                        .RecentlyRead => 1u64,
-                        .RecentlyAdded => 2u64,
-                        .UnreadFirst => 3u64,
-                        .TitleDesc => 4u64,
-                    }
                     themed_select_sheet(
                         mut v,
                         "lib-sort",
                         s.palette,
                         "Sort Library",
                         SORT_LABELS,
-                        .Some(s_ix),
+                        .Some(sort_index(s.sort)),
                         || AppMsg.LibraryToggleMenu { menu: .Sort },
-                        |ix| {
-                            let st: SeriesSort = match ix {
-                                1u64 => .RecentlyRead,
-                                2u64 => .RecentlyAdded,
-                                3u64 => .UnreadFirst,
-                                4u64 => .TitleDesc,
-                                _ => .TitleAsc,
-                            }
-                            AppMsg.LibrarySelectSort { sort: st }
-                        },
+                        |ix| AppMsg.LibrarySelectSort { sort: sort_at(ix) },
                     )
                 }
                 .None => (),
@@ -2290,54 +2180,36 @@ pub fn draw_app(mut s: AppState, mut v: ui.View<AppMsg>) {
                         AppMsg.SettingsSelectTheme { key: k }
                     },
                 ),
-                .DefaultLayout => {
-                    let mode_ix: u64 = match s.default_read_mode {
-                        .Single => 0u64,
-                        .Spread => 1u64,
-                        .Webtoon => 2u64,
-                    }
-                    themed_select_sheet(
-                        mut v,
-                        "mode-pop",
-                        s.palette,
-                        "Default Layout",
-                        MODE_LABELS,
-                        .Some(mode_ix),
-                        || AppMsg.SettingsToggleMenu { menu: .DefaultLayout },
-                        |ix| AppMsg.SettingsSelectReadMode { mode: if ix == 1u64 { .Spread } else if ix == 2u64 { .Webtoon } else { .Single } },
-                    )
-                }
-                .ImageScaling => {
-                    let fit_ix: u64 = match s.image_scaling {
-                        .FitScreen => 0u64,
-                        .FitWidth => 1u64,
-                        .FitHeight => 2u64,
-                        .Original => 3u64,
-                    }
-                    themed_select_sheet(
-                        mut v,
-                        "fit-pop",
-                        s.palette,
-                        "Image Scaling",
-                        FIT_LABELS,
-                        .Some(fit_ix),
-                        || AppMsg.SettingsToggleMenu { menu: .ImageScaling },
-                        |ix| AppMsg.SettingsSelectFit { fit: if ix == 1u64 { .FitWidth } else if ix == 2u64 { .FitHeight } else if ix == 3u64 { .Original } else { .FitScreen } },
-                    )
-                }
-                .Prefetch => {
-                    let pf_ix: u64 = if s.prefetch_ahead <= 1u64 { 0u64 } else if s.prefetch_ahead <= 3u64 { 1u64 } else { 2u64 }
-                    themed_select_sheet(
-                        mut v,
-                        "prefetch-pop",
-                        s.palette,
-                        "Page Turn & Prefetch",
-                        PREFETCH_LABELS,
-                        .Some(pf_ix),
-                        || AppMsg.SettingsToggleMenu { menu: .Prefetch },
-                        |ix| AppMsg.SettingsSelectPrefetch { ahead: if ix == 0u64 { 1u64 } else if ix == 2u64 { 5u64 } else { 3u64 } },
-                    )
-                }
+                .DefaultLayout => themed_select_sheet(
+                    mut v,
+                    "mode-pop",
+                    s.palette,
+                    "Default Layout",
+                    MODE_LABELS,
+                    .Some(read_mode_index(s.default_read_mode)),
+                    || AppMsg.SettingsToggleMenu { menu: .DefaultLayout },
+                    |ix| AppMsg.SettingsSelectReadMode { mode: read_mode_at(ix) },
+                ),
+                .ImageScaling => themed_select_sheet(
+                    mut v,
+                    "fit-pop",
+                    s.palette,
+                    "Image Scaling",
+                    FIT_LABELS,
+                    .Some(fit_mode_index(s.image_scaling)),
+                    || AppMsg.SettingsToggleMenu { menu: .ImageScaling },
+                    |ix| AppMsg.SettingsSelectFit { fit: fit_mode_at(ix) },
+                ),
+                .Prefetch => themed_select_sheet(
+                    mut v,
+                    "prefetch-pop",
+                    s.palette,
+                    "Page Turn & Prefetch",
+                    PREFETCH_LABELS,
+                    .Some(prefetch_index(s.prefetch_ahead)),
+                    || AppMsg.SettingsToggleMenu { menu: .Prefetch },
+                    |ix| AppMsg.SettingsSelectPrefetch { ahead: prefetch_at(ix) },
+                ),
                 .None => (),
             }
         }
@@ -2514,11 +2386,7 @@ pub fn handle_app_msg(
             } else if id == -3i64 {
                 s.nav = .Settings
                 s.route = .Settings
-            } else if id <= -101i64 && id >= -104i64 {
-                let tkey = if id == -102i64 { "gruvbox" }
-                    else if id == -103i64 { "tokyo-night" }
-                    else if id == -104i64 { "pink-bliss" }
-                    else { "blood" }
+            } else if builtin_theme_key_for_switcher_id(id) is .Some(tkey) {
                 apply_theme(mut s, mut ldb, mut sh, tkey, true)
             } else if id <= SWITCHER_FOLDER_BASE {
                 let fid = SWITCHER_FOLDER_BASE - id

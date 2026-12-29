@@ -8,8 +8,6 @@ pub const COVER_MIN_DESKTOP: f32 = 168.0
 pub const COVER_MIN_TABLET: f32 = 148.0
 pub const COVER_MIN_PHONE: f32 = 124.0
 pub const GRID_OVERSCAN_ROWS: u64 = 2u64
-pub const FILTER_LABELS: [str; 5] = ["All", "Unread", "Reading", "Completed", "On Hold"]
-pub const SORT_LABELS: [str; 5] = ["Title A–Z", "Recent", "Added", "Unread First", "Title Z–A"]
 
 /// Lightweight display item for the virtualized Library cover grid.
 pub struct LibraryItem {
@@ -458,16 +456,7 @@ pub fn library_view<Msg>(
                     FILTER_LABELS,
                     props.filter_ix,
                     || on_toggle_menu(.Filter),
-                    |ix| {
-                        let f: SeriesFilter = match ix {
-                            1u64 => .Unread,
-                            2u64 => .Reading,
-                            3u64 => .Completed,
-                            4u64 => .OnHold,
-                            _ => .All,
-                        }
-                        on_select_filter(f)
-                    },
+                    |ix| on_select_filter(filter_at(ix)),
                 )
             } else {
                 let place = clamp_popover_anchor(PopoverAnchorInput {
@@ -493,16 +482,7 @@ pub fn library_view<Msg>(
                     place.side_pt,
                     place.align_left,
                     || on_toggle_menu(.Filter),
-                    |ix| {
-                        let f: SeriesFilter = match ix {
-                            1u64 => .Unread,
-                            2u64 => .Reading,
-                            3u64 => .Completed,
-                            4u64 => .OnHold,
-                            _ => .All,
-                        }
-                        on_select_filter(f)
-                    },
+                    |ix| on_select_filter(filter_at(ix)),
                 )
             }
         }
@@ -516,16 +496,7 @@ pub fn library_view<Msg>(
                     SORT_LABELS,
                     props.sort_ix,
                     || on_toggle_menu(.Sort),
-                    |ix| {
-                        let st: SeriesSort = match ix {
-                            1u64 => .RecentlyRead,
-                            2u64 => .RecentlyAdded,
-                            3u64 => .UnreadFirst,
-                            4u64 => .TitleDesc,
-                            _ => .TitleAsc,
-                        }
-                        on_select_sort(st)
-                    },
+                    |ix| on_select_sort(sort_at(ix)),
                 )
             } else {
                 let place = clamp_popover_anchor(PopoverAnchorInput {
@@ -551,16 +522,7 @@ pub fn library_view<Msg>(
                     place.side_pt,
                     place.align_left,
                     || on_toggle_menu(.Sort),
-                    |ix| {
-                        let st: SeriesSort = match ix {
-                            1u64 => .RecentlyRead,
-                            2u64 => .RecentlyAdded,
-                            3u64 => .UnreadFirst,
-                            4u64 => .TitleDesc,
-                            _ => .TitleAsc,
-                        }
-                        on_select_sort(st)
-                    },
+                    |ix| on_select_sort(sort_at(ix)),
                 )
             }
         }

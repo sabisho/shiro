@@ -27,21 +27,10 @@ pub struct HairlineRowStyles {
 
 /// Interns shared hairline-row and divider styles once per list frame.
 pub fn intern_hairline_row_styles<Msg>(mut v: ui.View<Msg>, p: ThemePalette) -> HairlineRowStyles {
-    let sel_hov = selected_hover_bg(p)
     HairlineRowStyles {
         idle_st: v.style(flat_ghost_row_style(p)),
         selected_st: v.style(active_pill_style(p)),
-        focus_ring_st: v.style(ui.Style {
-            bg: .Some(p.surface_active),
-            hover_bg: .Some(sel_hov),
-            pressed_bg: .Some(sel_hov),
-            border: .Some(p.focus_ring),
-            hover_border: .Some(p.focus_ring),
-            pressed_border: .Some(p.focus_ring),
-            border_w: 1.5,
-            radius: RADIUS_CARD,
-            corners: .Squircle,
-        }),
+        focus_ring_st: v.style(selected_item_style(p, RADIUS_CARD, 1.5, true)),
         rule_st: v.style(hairline_divider_style(p)),
     }
 }

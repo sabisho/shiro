@@ -230,8 +230,7 @@ priv fn shell_main_nav_list<Msg>(
     let target = if main_active { nav_dest_index(props.active).to_f32() } else { 0.0 }
     let lead = v.spring("${key}-lead", target, motion.LEAD)
     let trail = v.spring("${key}-trail", target, motion.TRAIL)
-    let top_ix = if lead < trail { lead } else { trail }
-    let bot_ix = if lead > trail { lead } else { trail }
+    let (top_ix, bot_ix) = sliding_plate_span(lead, trail, RAIL_MAIN_COUNT)
     let top_pad = ui.nonneg_f32(top_ix * step)
     let plate_h = ui.nonneg_f32((bot_ix - top_ix + 1.0) * step - gap)
     let plate_st = v.style(sliding_plate_style(p, RADIUS_CARD, .Squircle))

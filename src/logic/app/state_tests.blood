@@ -776,3 +776,33 @@ test "Shortcuts list Ctrl+K and / once each; / only skips palette on Library (F2
         std.r#test.TempDir.close(move td) catch { _ => () }
     }
 }
+
+test "single-source option labels, indices, and shortcut groups stay aligned" {
+    for i in 0u64..FILTER_LABELS.len() {
+        assert filter_index(filter_at(i)) == .Some(i)
+        assert FILTER_LABELS[i] == filter_label(filter_at(i))
+    }
+    for i in 0u64..SORT_LABELS.len() {
+        assert sort_index(sort_at(i)) == i
+        assert SORT_LABELS[i] == sort_label(sort_at(i))
+    }
+    for i in 0u64..MODE_LABELS.len() {
+        assert read_mode_index(read_mode_at(i)) == i
+        assert MODE_LABELS[i] == read_mode_label(read_mode_at(i))
+    }
+    for i in 0u64..FIT_LABELS.len() {
+        assert fit_mode_index(fit_mode_at(i)) == i
+        assert FIT_LABELS[i] == fit_mode_label(fit_mode_at(i))
+    }
+    for i in 0u64..PREFETCH_LABELS.len() {
+        assert prefetch_index(prefetch_at(i)) == i
+        assert PREFETCH_LABELS[i] == format_prefetch_label(prefetch_at(i))
+    }
+    for bt in BUILTIN_THEMES {
+        assert builtin_theme_key_for_switcher_id(bt.switcher_id) == .Some(bt.key.clone())
+    }
+    let groups = shortcut_groups(shortcuts_registry())
+    assert groups.len() == 2u64
+    assert groups[0u64] == "Navigation"
+    assert groups[1u64] == "Reader"
+}

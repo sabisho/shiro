@@ -166,6 +166,24 @@ pub fn shortcut_table() -> Vec<ShortcutTableRow> {
     ]
 }
 
+/// Returns unique shortcut group names in first-seen order from `defs`.
+pub fn shortcut_groups(defs: [ShortcutDef]) -> Vec<str> {
+    let out: Vec<str> = []
+    for d in defs {
+        let seen = false
+        for g in out {
+            if g == d.group {
+                seen = true
+                break
+            }
+        }
+        if !seen && !d.group.is_empty() {
+            out.push(d.group.clone())
+        }
+    }
+    out
+}
+
 /// Returns the canonical single-source shortcut registry shared by Settings and Help,
 /// derived strictly from `shortcut_table()`.
 pub fn shortcuts_registry() -> Vec<ShortcutDef> {

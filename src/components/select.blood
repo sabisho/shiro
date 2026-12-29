@@ -74,18 +74,7 @@ pub fn themed_select_popover<Msg>(
         blocks_input: true,
         ..p.menu_surface_style()
     })
-    let sel_hov = selected_hover_bg(p)
-    let item_active_st = v.style(ui.Style {
-        bg: .Some(p.surface_active),
-        hover_bg: .Some(sel_hov),
-        pressed_bg: .Some(sel_hov),
-        border: .Some(p.active_rim),
-        hover_border: .Some(p.focus_ring),
-        pressed_border: .Some(p.focus_ring),
-        border_w: 1.0,
-        radius: RADIUS_KEYCAP + 2.0,
-        corners: .Squircle,
-    })
+    let item_active_st = v.style(selected_item_style(p, RADIUS_KEYCAP + 2.0, 1.0, false))
     let item_idle_st = v.style(menu_item_style(p, RADIUS_KEYCAP + 2.0))
     let g_pos = v.open_col("${key}-pos", ui.Box {
         w: .Fill,
@@ -152,18 +141,7 @@ pub fn themed_select_sheet<Msg>(
     on_select: |u64| -> Msg,
 ) {
     let title_st = v.style(text_style(p, FONT_SECTION_TITLE, ui.FACE_SEMIBOLD, FONT_SECTION_TITLE * 1.25, p.ink_primary))
-    let sel_hov = selected_hover_bg(p)
-    let item_active_st = v.style(ui.Style {
-        bg: .Some(p.surface_active),
-        hover_bg: .Some(sel_hov),
-        pressed_bg: .Some(sel_hov),
-        border: .Some(p.active_rim),
-        hover_border: .Some(p.focus_ring),
-        pressed_border: .Some(p.focus_ring),
-        border_w: 1.0,
-        radius: RADIUS_CARD,
-        corners: .Squircle,
-    })
+    let item_active_st = v.style(selected_item_style(p, RADIUS_CARD, 1.0, false))
     let item_idle_st = v.style(menu_item_style(p, RADIUS_CARD))
     let ghost_st = v.style(ghost_btn_style(p))
     let rule_st = v.style(hairline_divider_style(p))

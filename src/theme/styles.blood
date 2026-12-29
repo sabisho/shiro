@@ -43,6 +43,23 @@ pub fn active_pill_style(p: ThemePalette) -> ui.Style {
     }
 }
 
+/// Shared selected/hovered/pressed accent style for dropdown options, sheet items, and hairline rows.
+@budget(max_heap_allocs: 0)
+pub fn selected_item_style(p: ThemePalette, radius: f32, border_w: f32, use_focus_border: bool) -> ui.Style {
+    let sel_hov = selected_hover_bg(p)
+    ui.Style {
+        bg: .Some(p.surface_active),
+        hover_bg: .Some(sel_hov),
+        pressed_bg: .Some(sel_hov),
+        border: .Some(if use_focus_border { p.focus_ring } else { p.active_rim }),
+        hover_border: .Some(p.focus_ring),
+        pressed_border: .Some(p.focus_ring),
+        border_w,
+        radius,
+        corners: .Squircle,
+    }
+}
+
 /// Shared sliding selection plate moved strictly by `v.spring` (`LEAD` + `TRAIL`).
 /// Intentionally omits `Style.transition` and `Style.animate` so Blood never double-slides.
 @budget(max_heap_allocs: 0)

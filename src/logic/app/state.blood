@@ -82,13 +82,40 @@ pub fn resolve_app_paths() -> AppPaths needs { std.sys.Env } {
     }
 }
 
+/// Single-source metadata for built-in theme presets.
+pub struct BuiltinThemeSpec {
+    pub id: PresetId
+    pub key: str
+    pub switcher_id: i64
+}
+
+pub const BUILTIN_THEMES: [BuiltinThemeSpec; 4] = [
+    BuiltinThemeSpec { id: .Blood, key: "blood", switcher_id: -101i64 },
+    BuiltinThemeSpec { id: .Gruvbox, key: "gruvbox", switcher_id: -102i64 },
+    BuiltinThemeSpec { id: .TokyoNight, key: "tokyo-night", switcher_id: -103i64 },
+    BuiltinThemeSpec { id: .PinkBliss, key: "pink-bliss", switcher_id: -104i64 },
+]
+
+/// Returns the built-in theme key for a Command Palette item id, if it matches one.
+pub fn builtin_theme_key_for_switcher_id(id: i64) -> Option<str> {
+    for bt in BUILTIN_THEMES {
+        if bt.switcher_id == id {
+            return .Some(bt.key.clone())
+        }
+    }
+    .None
+}
+
 /// Builds the full list of theme options (4 built-in presets + loaded custom TOML themes).
 pub fn build_theme_options(customs: [CustomThemeEntry]) -> Vec<SettingsThemeOption> {
-    let opts: Vec<SettingsThemeOption> = Vec.with_capacity(4u64 + customs.len())
-    opts.push(SettingsThemeOption { id_key: "blood", label: preset_name(.Blood), is_custom: false })
-    opts.push(SettingsThemeOption { id_key: "gruvbox", label: preset_name(.Gruvbox), is_custom: false })
-    opts.push(SettingsThemeOption { id_key: "tokyo-night", label: preset_name(.TokyoNight), is_custom: false })
-    opts.push(SettingsThemeOption { id_key: "pink-bliss", label: preset_name(.PinkBliss), is_custom: false })
+    let opts: Vec<SettingsThemeOption> = Vec.with_capacity(BUILTIN_THEMES.len() + customs.len())
+    for bt in BUILTIN_THEMES {
+        opts.push(SettingsThemeOption {
+            id_key: bt.key.clone(),
+            label: preset_name(bt.id),
+            is_custom: false,
+        })
+    }
     for c in customs {
         opts.push(SettingsThemeOption {
             id_key: "custom:${c.file}",
@@ -101,14 +128,10 @@ pub fn build_theme_options(customs: [CustomThemeEntry]) -> Vec<SettingsThemeOpti
 
 /// Resolves a theme key into a concrete `ThemePalette` (defaults cleanly to Blood).
 pub fn resolve_palette(key: str, customs: [CustomThemeEntry]) -> ThemePalette {
-    if key == "gruvbox" {
-        return ThemePalette.gruvbox()
-    }
-    if key == "tokyo-night" {
-        return ThemePalette.tokyo_night()
-    }
-    if key == "pink-bliss" {
-        return ThemePalette.pink_bliss()
+    for bt in BUILTIN_THEMES {
+        if bt.key == key {
+            return ThemePalette.for_preset(bt.id)
+        }
     }
     if key.starts_with("custom:") {
         let fname = key[7..key.len()]
@@ -135,6 +158,168 @@ pub fn series_status_label(raw: str) -> str {
     } else {
         ""
     }
+}
+
+pub const FILTER_LABELS: [str; 5] = ["All", "Unread", "Reading", "Completed", "On Hold"]
+pub const SORT_LABELS: [str; 5] = ["Title A–Z", "Recent", "Added", "Unread First", "Title Z–A"]
+pub const MODE_LABELS: [str; 3] = ["Single Page", "Double Spread", "Scroll"]
+pub const FIT_LABELS: [str; 4] = ["Fit Screen", "Fit Width", "Fit Height", "Original"]
+pub const PREFETCH_LABELS: [str; 3] = ["1 page ahead", "3 pages ahead", "5 pages ahead"]
+
+/// Maps a primary `SeriesFilter` to its canonical `FILTER_LABELS` index.
+@budget(max_heap_allocs: 0)
+pub fn filter_index(f: SeriesFilter) -> Option<u64> {
+    match f {
+        .All => .Some(0u64),
+        .Unread => .Some(1u64),
+        .Reading => .Some(2u64),
+        .Completed => .Some(3u64),
+        .OnHold => .Some(4u64),
+        _ => .None,
+    }
+}
+
+/// Maps a `FILTER_LABELS` index back to its primary `SeriesFilter`.
+@budget(max_heap_allocs: 0)
+pub fn filter_at(ix: u64) -> SeriesFilter {
+    match ix {
+        1u64 => .Unread,
+        2u64 => .Reading,
+        3u64 => .Completed,
+        4u64 => .OnHold,
+        _ => .All,
+    }
+}
+
+/// Maps `SeriesSort` to its canonical `SORT_LABELS` index.
+@budget(max_heap_allocs: 0)
+pub fn sort_index(s: SeriesSort) -> u64 {
+    match s {
+        .TitleAsc => 0u64,
+        .RecentlyRead => 1u64,
+        .RecentlyAdded => 2u64,
+        .UnreadFirst => 3u64,
+        .TitleDesc => 4u64,
+    }
+}
+
+/// Maps a `SORT_LABELS` index back to `SeriesSort`.
+@budget(max_heap_allocs: 0)
+pub fn sort_at(ix: u64) -> SeriesSort {
+    match ix {
+        1u64 => .RecentlyRead,
+        2u64 => .RecentlyAdded,
+        3u64 => .UnreadFirst,
+        4u64 => .TitleDesc,
+        _ => .TitleAsc,
+    }
+}
+
+/// Maps `ReadMode` to its canonical `MODE_LABELS` index.
+@budget(max_heap_allocs: 0)
+pub fn read_mode_index(m: ReadMode) -> u64 {
+    match m {
+        .Single => 0u64,
+        .Spread => 1u64,
+        .Webtoon => 2u64,
+    }
+}
+
+/// Maps a `MODE_LABELS` index back to `ReadMode`.
+@budget(max_heap_allocs: 0)
+pub fn read_mode_at(ix: u64) -> ReadMode {
+    match ix {
+        1u64 => .Spread,
+        2u64 => .Webtoon,
+        _ => .Single,
+    }
+}
+
+/// Human-friendly label for `FitMode`.
+@budget(max_heap_allocs: 0)
+pub fn fit_mode_label(f: FitMode) -> str {
+    match f {
+        .FitScreen => "Fit Screen",
+        .FitWidth => "Fit Width",
+        .FitHeight => "Fit Height",
+        .Original => "Original",
+    }
+}
+
+/// Maps `FitMode` to its canonical `FIT_LABELS` index.
+@budget(max_heap_allocs: 0)
+pub fn fit_mode_index(f: FitMode) -> u64 {
+    match f {
+        .FitScreen => 0u64,
+        .FitWidth => 1u64,
+        .FitHeight => 2u64,
+        .Original => 3u64,
+    }
+}
+
+/// Maps a `FIT_LABELS` index back to `FitMode`.
+@budget(max_heap_allocs: 0)
+pub fn fit_mode_at(ix: u64) -> FitMode {
+    match ix {
+        1u64 => .FitWidth,
+        2u64 => .FitHeight,
+        3u64 => .Original,
+        _ => .FitScreen,
+    }
+}
+
+/// Cycles `FitMode` options in Settings → Reader.
+@budget(max_heap_allocs: 0)
+pub fn next_fit_mode(f: FitMode) -> FitMode {
+    match f {
+        .FitScreen => .FitWidth,
+        .FitWidth => .FitHeight,
+        .FitHeight => .Original,
+        .Original => .FitScreen,
+    }
+}
+
+/// Serializes `FitMode` for SQLite settings persistence.
+@budget(max_heap_allocs: 0)
+pub fn fit_mode_to_key(f: FitMode) -> str {
+    match f {
+        .FitScreen => "screen",
+        .FitWidth => "width",
+        .FitHeight => "height",
+        .Original => "original",
+    }
+}
+
+/// Deserializes `FitMode` from SQLite settings persistence.
+@budget(max_heap_allocs: 0)
+pub fn fit_mode_from_key(k: str) -> FitMode {
+    if k == "width" { .FitWidth }
+    else if k == "height" { .FitHeight }
+    else if k == "original" { .Original }
+    else { .FitScreen }
+}
+
+/// Cycles Reader page prefetch ahead window (`1 -> 3 -> 5 -> 1`).
+@budget(max_heap_allocs: 0)
+pub fn next_prefetch_ahead(n: u64) -> u64 {
+    if n <= 1u64 { 3u64 } else if n <= 3u64 { 5u64 } else { 1u64 }
+}
+
+/// Maps prefetch page count to its canonical `PREFETCH_LABELS` index.
+@budget(max_heap_allocs: 0)
+pub fn prefetch_index(n: u64) -> u64 {
+    if n <= 1u64 { 0u64 } else if n <= 3u64 { 1u64 } else { 2u64 }
+}
+
+/// Maps a `PREFETCH_LABELS` index back to prefetch page count.
+@budget(max_heap_allocs: 0)
+pub fn prefetch_at(ix: u64) -> u64 {
+    if ix == 0u64 { 1u64 } else if ix == 2u64 { 5u64 } else { 3u64 }
+}
+
+/// Human-friendly prefetch label (`"1 page ahead"`, `"3 pages ahead"`).
+pub fn format_prefetch_label(n: u64) -> str {
+    if n == 1u64 { "1 page ahead" } else { "$n pages ahead" }
 }
 
 /// Human-friendly label for `SeriesFilter`.
