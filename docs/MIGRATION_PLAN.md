@@ -1,7 +1,7 @@
 # shiro — Playbook B Migration Plan
 
 > **Branch:** `refactor/app-architecture` (branched from `main` at `5d22751`).
-> **Status:** Phase 1 complete (audit & documentation only — **zero source-code edits**).
+> **Status:** **Complete** — Phases 1–5 implemented, verified, and committed.
 
 ---
 

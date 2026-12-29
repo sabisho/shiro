@@ -1,7 +1,10 @@
 namespace shiro
 
 // Built-in WCAG AA theme presets (DESIGN.md v2 Unified Glass & Control Token Matrix).
-// Zero hardcoded hex literals should appear outside `src/theme/theme.blood` and `src/theme/presets.blood`.
+// Zero hardcoded hex literals should appear outside `src/ui/tokens/` and `src/ui/theme/presets.blood`.
+
+/// Sample custom `.toml` theme template displayed in Settings → Appearance and copied to clipboard.
+pub const TOML_SAMPLE_TEXT: str = "name = \"My Theme\"\nis_light = false\nbg_top = \"#0D0D0D\"\nbg_bottom = \"#141012\"\naccent_a = \"#C01933\"\naccent_b = \"#D92640\"\naccent_highlight = \"#D8C496\"\nink_primary = \"#E6E4E0\"\nreader_backdrop = \"#0A0A0A\"\nfrost_strength = 0.84"
 
 /// Returns the human-readable display name for a built-in theme preset.
 @budget(max_heap_allocs: 0)

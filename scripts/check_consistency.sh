@@ -1,0 +1,94 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Whole-app architecture consistency gate (docs/APP_ARCHITECTURE.md, Playbook B Phase 5).
+# Enforces 5-module dependency boundaries and zero raw styling in Layer 6 screens/shell.
+
+failed=0
+
+fail_check() {
+  echo "error: $1" >&2
+  failed=1
+}
+
+# Strip single-line // comments before matching code patterns.
+strip_comments() {
+  sed 's|//.*$||' "$1"
+}
+
+check_dir_forbidden() {
+  local label="$1"
+  local pattern="$2"
+  local exclude_tests="$3"
+  shift 3
+  local matches=""
+  local find_args=("$@" -type f -name '*.blood')
+  if [[ "$exclude_tests" == "no-tests" ]]; then
+    find_args+=(! -name '*_tests.blood')
+  fi
+  for file in $(find "${find_args[@]}" | sort); do
+    local hit
+    hit=$(strip_comments "$file" | grep -nE "$pattern" || true)
+    if [[ -n "$hit" ]]; then
+      matches+="${file}:\n${hit}\n"
+    fi
+  done
+  if [[ -n "$matches" ]]; then
+    fail_check "$label"
+    printf '%b' "$matches" >&2
+  fi
+}
+
+# 1. Existing Layer 6 inline style lint (screens/ and shell/)
+./scripts/check_screen_styles.sh || failed=1
+
+# 2. Extra Layer 6 forbidden raw color / SVG / CSS literal checks
+check_dir_forbidden \
+  "raw color or SVG literal found in src/screens/ or src/shell/" \
+  '#[0-9A-Fa-f]{6}\b|\brgba?\(|\bhsla?\(|<svg\b|</svg>|ui\.Color\.' \
+  no-tests \
+  src/screens src/shell
+
+# 3. app-core firewall: zero UI and zero OS/FS/Env/Clock imports (including tests)
+check_dir_forbidden \
+  "ui.* or std.sys.* reference found in src/core/ (app-core must stay pure)" \
+  '\bui\.|\bstd\.sys\.' \
+  all \
+  src/core
+
+# 4. app-host firewall: zero UI imports (including tests)
+check_dir_forbidden \
+  "ui.* reference found in src/host/ (app-host must stay UI-free)" \
+  '\bui\.' \
+  all \
+  src/host
+
+# 5. app-ui firewall: zero domain symbols in src/ui/ (including widget tests)
+check_dir_forbidden \
+  "domain symbol found in src/ui/widgets/, src/ui/icons/, src/ui/shells/, or src/ui/tokens/" \
+  '\b(NavDest|SettingsTab|SeriesCard|SeriesRow|ChapterRow|FolderRow|CollectionRow|AppState|AppMsg|brand_mark)\b' \
+  all \
+  src/ui/widgets src/ui/icons src/ui/shells src/ui/tokens
+
+# 6. Layer 3 widgets must use centralized style helpers (no raw ui.Style/Color/Gradient/Font structs)
+check_dir_forbidden \
+  "raw ui.Style/Color/Gradient/Font struct found in src/ui/widgets/" \
+  'ui\.Style \{|ui\.Color\.|ui\.Gradient \{|ui\.GlassRim \{|ui\.Font \{' \
+  no-tests \
+  src/ui/widgets
+
+# 7. Pure TOML parser must stay free of host filesystem I/O
+if strip_comments src/ui/theme/toml_loader.blood | grep -nE '\bstd\.sys\.'; then
+  fail_check "std.sys.* reference found in pure src/ui/theme/toml_loader.blood"
+fi
+
+# 8. Worker pool must stay free of ui.* and ThemePalette
+if strip_comments src/link/workers.blood | grep -nE '\bui\.|ThemePalette'; then
+  fail_check "ui.* or ThemePalette reference found in src/link/workers.blood"
+fi
+
+if [[ "$failed" -ne 0 ]]; then
+  exit 1
+fi
+
+echo "ok: all architecture, module-boundary, and style consistency checks passed"

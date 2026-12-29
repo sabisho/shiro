@@ -7,7 +7,7 @@ namespace shiro
 // All destructive actions use the shared `open_modal_shell` confirmation dialog.
 
 pub const SETTINGS_TAB_COUNT: u64 = 4u64
-pub const TOML_SAMPLE_TEXT: str = "name = \"My Theme\"\nis_light = false\nbg_top = \"#0D0D0D\"\nbg_bottom = \"#141012\"\naccent_a = \"#C01933\"\naccent_b = \"#D92640\"\naccent_highlight = \"#D8C496\"\nink_primary = \"#E6E4E0\"\nreader_backdrop = \"#0A0A0A\"\nfrost_strength = 0.84"
+// Custom theme TOML sample template lives in `src/ui/theme/presets.blood` (`TOML_SAMPLE_TEXT`).
 
 /// Canonical 4 Settings tabs (strictly NO `All` tab).
 @derive(Copy, Eq, Hash, Show)
