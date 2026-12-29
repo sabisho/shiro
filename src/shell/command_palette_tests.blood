@@ -11,6 +11,7 @@ priv enum SwitcherTestMsg {
 
 priv fn sw_close() -> SwitcherTestMsg { .Close }
 priv fn sw_query(move _q: str) -> SwitcherTestMsg { .Query }
+priv fn sw_focus(_id: ui.Id) -> SwitcherTestMsg { .Query }
 priv fn sw_select(id: i64) -> SwitcherTestMsg { .Select { id } }
 
 test "rank_switcher_items ranks fuzzy matches and enforces max 10 cap" {
@@ -62,7 +63,7 @@ test "switcher_modal emits zero nodes when closed and renders results when open"
         viewport_w: 1280.0,
         viewport_h: 800.0,
     }
-    switcher_modal(mut closed_scene.draft, "sw", p, closed_props, [], sw_close, .Up, .Down, sw_query, sw_select)
+    switcher_modal(mut closed_scene.draft, "sw", p, closed_props, [], sw_close, .Up, .Down, sw_query, sw_focus, sw_select)
     assert closed_scene.draft.node_count() == 0u64
 
     let open_items: Vec<SwitcherItem> = [
@@ -77,7 +78,7 @@ test "switcher_modal emits zero nodes when closed and renders results when open"
         viewport_w: 1280.0,
         viewport_h: 800.0,
     }
-    switcher_modal(mut open_scene.draft, "sw", p, open_props, open_items, sw_close, .Up, .Down, sw_query, sw_select)
+    switcher_modal(mut open_scene.draft, "sw", p, open_props, open_items, sw_close, .Up, .Down, sw_query, sw_focus, sw_select)
     assert open_scene.draft.node_count() > 10u64
 
     let empty_scene = ui.Scene.new<SwitcherTestMsg>(390.0, 844.0)
@@ -88,7 +89,7 @@ test "switcher_modal emits zero nodes when closed and renders results when open"
         viewport_w: 390.0,
         viewport_h: 844.0,
     }
-    switcher_modal(mut empty_scene.draft, "sw-p", ThemePalette.pink_bliss(), empty_props, [], sw_close, .Up, .Down, sw_query, sw_select)
+    switcher_modal(mut empty_scene.draft, "sw-p", ThemePalette.pink_bliss(), empty_props, [], sw_close, .Up, .Down, sw_query, sw_focus, sw_select)
     assert empty_scene.draft.node_count() > 6u64
 
     let _ = sh.is_open()

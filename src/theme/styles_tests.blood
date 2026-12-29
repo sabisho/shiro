@@ -102,18 +102,37 @@ test "interactive styles use surface_hover, react when selected, and expose focu
         assert circ_act.frost >= FROST_MIN && circ_act.frost <= FROST_MAX
         assert circ_act.pad.left == 0.0 && circ_act.pad.right == 0.0 && circ_act.pad.top == 0.0 && circ_act.pad.bottom == 0.0
 
-        // Primary CTA, danger, inputs, and clickable toast expose focus rings.
+        // Primary CTA, danger, shared search/input bars, and clickable toast expose focus rings.
         let cta = primary_cta_style(p)
         let danger = danger_btn_style(p)
-        let pfield = palette_field_style(p)
-        let sbox = search_capsule_style(p)
+        let dummy_id = ui.key("input")
+        let sbar_rest = search_input_bar_style(p, true, false, dummy_id)
+        let sbar_hov = search_input_bar_style(p, true, true, dummy_id)
+        let pbar_rest = search_input_bar_style(p, false, false, dummy_id)
+        let pbar_hov = search_input_bar_style(p, false, true, dummy_id)
+        let sfield = search_field_style(p)
         let toast = interactive_toast_pill_style(p)
         assert cta.pressed_border == .Some(p.focus_ring) && cta.border_w > 0.0
         assert danger.glass == .Pill && danger.frost == 0.0 && !danger.overlay
         assert danger.pressed_border == .Some(p.danger_ink) && danger.border_w == 1.0
-        assert pfield.hover_border == .Some(p.active_rim) && pfield.pressed_border == .Some(p.focus_ring)
-        assert pfield.caret_ink == .Some(p.focus_ring)
-        assert sbox.hover_border == .Some(p.active_rim) && sbox.pressed_border == .Some(p.focus_ring)
+        let pill_rest = surface_pill(p)
+        let pill_bg = pill_rest.bg ?? p.glass_fallback
+        let pill_hov_bg = ui.Color.over_srgb(pill_bg, p.surface_hover, p.surface_hover.a)
+        let pill_prs_bg = ui.Color.over_srgb(pill_bg, p.surface_active, p.surface_active.a)
+        assert sbar_rest.overlay && !sbar_rest.blocks_input && sbar_rest.glass == .Pill
+        assert sbar_rest.hover_bg == .Some(pill_hov_bg) && sbar_rest.hover_border == .Some(p.active_rim)
+        assert sbar_rest.pressed_bg == .Some(pill_prs_bg) && sbar_rest.pressed_border == .Some(p.focus_ring)
+        assert sbar_rest.bg != sbar_rest.pressed_bg && sbar_rest.border == .Some(p.glass_rim)
+        assert sbar_rest.focus_for == dummy_id
+        assert sbar_hov.bg == sbar_rest.hover_bg && sbar_hov.border == .Some(p.active_rim)
+        assert !pbar_rest.overlay && pbar_rest.frost == 0.0 && pbar_rest.glass == .Pill
+        assert pbar_rest.hover_bg == .Some(p.surface_hover) && pbar_rest.hover_border == .Some(p.active_rim)
+        assert pbar_rest.pressed_bg == .Some(p.surface_active) && pbar_rest.pressed_border == .Some(p.focus_ring)
+        assert pbar_rest.bg == .Some(p.hairline) && pbar_rest.border == .Some(p.glass_rim)
+        assert pbar_rest.focus_for == dummy_id
+        assert pbar_hov.bg == .Some(p.surface_hover) && pbar_hov.border == .Some(p.active_rim)
+        assert sfield.bg == .Some(ui.Color.clear()) && sfield.border.is_none()
+        assert sfield.caret_ink == .Some(p.focus_ring)
         assert toast.hover_border == .Some(p.active_rim) && toast.pressed_border == .Some(p.focus_ring)
 
         // Non-interactive sliding plate carries zero hover/pressed states.

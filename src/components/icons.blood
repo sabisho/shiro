@@ -173,6 +173,21 @@ pub fn icon_close<Msg>(mut v: ui.View<Msg>, key: str, size_pt: f32, ink: ui.Colo
     }
 }
 
+/// Magnifying glass search icon shared by the shell search bar and Command Palette field.
+pub fn icon_search<Msg>(mut v: ui.View<Msg>, key: str, size_pt: f32, ink: ui.Color) {
+    v.canvas_static(key, ui.Size { w: size_pt, h: size_pt }) { mut c =>
+        let st = ui.canvas.StrokeStyle { width: 1.6, ink }
+        let cx = size_pt * 0.425
+        let r = size_pt * 0.30
+        c.arc(ui.canvas.Pt { x: cx, y: cx }, r, 0.0, 6.2831853, st)
+        c.line(
+            ui.canvas.Pt { x: size_pt * 0.65, y: size_pt * 0.65 },
+            ui.canvas.Pt { x: size_pt * 0.89, y: size_pt * 0.89 },
+            st,
+        )
+    }
+}
+
 /// Palette swatch icon for Settings → Appearance.
 pub fn icon_palette<Msg>(mut v: ui.View<Msg>, key: str, size_pt: f32, ink: ui.Color) {
     v.canvas_static(key, ui.Size { w: size_pt, h: size_pt }) { mut c =>

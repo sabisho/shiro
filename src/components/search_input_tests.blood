@@ -1,0 +1,105 @@
+namespace shiro
+
+@derive(Copy, Eq)
+priv enum SearchTestMsg {
+    Changed
+    Focused { id: ui.Id }
+}
+
+@derive(Copy)
+priv struct SearchTestApp {
+    pub last_focus: ui.Id = ui.Id.none()
+    pub focus_clicks: u64 = 0u64
+}
+
+priv fn s_change(move _q: str) -> SearchTestMsg { .Changed }
+priv fn s_focus(id: ui.Id) -> SearchTestMsg { .Focused { id } }
+
+priv fn s_draw(s: SearchTestApp, mut v: ui.View<SearchTestMsg>) {
+    let _ = s.focus_clicks
+    v.col("wrap", ui.Box { w: .Fill, h: .Fill, align: .Start, justify: .Start }) { mut v =>
+        let spec = SearchInputSpec {
+            key: "search-capsule",
+            field_key: "search-input",
+            placeholder: "Search series, authors…",
+            a11y_label: "Search library",
+            width: .Fixed { pt: 360.0 },
+            height_pt: TOPBAR_H,
+            pad_x: 16.0,
+            is_overlay: true,
+        }
+        search_input_bar(mut v, ThemePalette.blood(), spec, "", s_change, s_focus)
+    }
+}
+
+priv fn s_on(mut s: SearchTestApp, move msg: SearchTestMsg, move cmds: ui.Cmds<SearchTestMsg>) -> ui.Cmds<SearchTestMsg> {
+    match msg {
+        .Changed => (),
+        .Focused { id } => {
+            s.last_focus = id
+            s.focus_clicks += 1u64
+            cmds.focus(id)
+        }
+    }
+    cmds
+}
+
+test "search_input_bar highlights whole bar on hover_within, focuses field on outer click, and binds focus_for" {
+    let p = ThemePalette.blood()
+    let sh = ui.Window.headless(p.ui_theme())
+    let text = ui.OutlineText {}
+    let app = SearchTestApp {}
+    let w = ui.Scene.new<SearchTestMsg>(480.0, 200.0)
+    let _ = w.step_outline_with(app, mut sh, text, s_draw)
+
+    let bar_id = ui.key("wrap").child("search-capsule")
+    let input_id = bar_id.child("search-input")
+    let .Some(bar_ix) = w.slab.v.decl.find(bar_id) else { assert false; return }
+    let bar_st_rest = w.slab.shown.style[bar_ix.to_u64()]
+    assert bar_st_rest.focus_for == input_id
+    assert bar_st_rest.border == .Some(p.glass_rim)
+    assert bar_st_rest.bg == surface_pill(p).bg
+
+    // Hovering the icon area (left side of outer bar) lights up the whole bar with hover tint and rim.
+    w.input_with(mut app, .Move { x: 20.0, y: 24.0 }, s_draw, s_on)
+    let _ = w.step_outline_with(app, mut sh, text, s_draw)
+    let .Some(bar_ix_hov) = w.slab.v.decl.find(bar_id) else { assert false; return }
+    let bar_st_hov = w.slab.shown.style[bar_ix_hov.to_u64()]
+    assert bar_st_hov.border == .Some(p.active_rim)
+    assert bar_st_hov.bg == bar_st_rest.hover_bg
+
+    // Hovering inside the text field area keeps the whole outer bar hovered.
+    w.input_with(mut app, .Move { x: 180.0, y: 24.0 }, s_draw, s_on)
+    let _ = w.step_outline_with(app, mut sh, text, s_draw)
+    let .Some(bar_ix_field_hov) = w.slab.v.decl.find(bar_id) else { assert false; return }
+    assert w.slab.shown.style[bar_ix_field_hov.to_u64()].border == .Some(p.active_rim)
+
+    // Clicking the icon/padding area focuses the inner field and binds focus_anchor to the outer bar.
+    w.input_with(mut app, .Down { x: 20.0, y: 24.0 }, s_draw, s_on)
+    w.input_with(mut app, .Up { x: 20.0, y: 24.0 }, s_draw, s_on)
+    let _ = w.step_outline_with(app, mut sh, text, s_draw)
+    assert app.focus_clicks == 1u64
+    assert app.last_focus == input_id
+    assert w.eph.focus == input_id && w.focus_visible()
+    let .Some(bar_ix_foc) = w.slab.v.decl.find(bar_id) else { assert false; return }
+    assert w.slab.shown.focus_anchor == bar_ix_foc
+
+    // Moving pointer away restores exact rest border/fill (no permanent active state).
+    w.input_with(mut app, .Move { x: 450.0, y: 180.0 }, s_draw, s_on)
+    let _ = w.step_outline_with(app, mut sh, text, s_draw)
+    let .Some(bar_ix_after) = w.slab.v.decl.find(bar_id) else { assert false; return }
+    let bar_st_after = w.slab.shown.style[bar_ix_after.to_u64()]
+    assert w.eph.hover.is_none()
+    assert bar_st_after.border == .Some(p.glass_rim)
+    assert bar_st_after.bg == bar_st_rest.bg
+
+    // Clicking directly inside the text field focuses it with visible focus ring on outer bar.
+    w.input_with(mut app, .Down { x: 450.0, y: 180.0 }, s_draw, s_on)
+    w.input_with(mut app, .Up { x: 450.0, y: 180.0 }, s_draw, s_on)
+    w.input_with(mut app, .Down { x: 180.0, y: 24.0 }, s_draw, s_on)
+    w.input_with(mut app, .Up { x: 180.0, y: 24.0 }, s_draw, s_on)
+    let _ = w.step_outline_with(app, mut sh, text, s_draw)
+    assert w.eph.focus == input_id && w.focus_visible()
+    let .Some(bar_ix_click_field) = w.slab.v.decl.find(bar_id) else { assert false; return }
+    assert w.slab.shown.focus_anchor == bar_ix_click_field
+}

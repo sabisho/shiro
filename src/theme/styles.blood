@@ -641,17 +641,54 @@ pub fn reader_scrubber_thumb_style(p: ThemePalette) -> ui.Style {
     }
 }
 
-/// Interactive search capsule wrapper style with hover/focus rims.
+/// Shared outer capsule style for all search/text inputs (Desktop/Tablet/Phone search bar + Command Palette).
+/// Reuses `glassy_button_style` so hover tint (`p.surface_hover`), pressed tint (`p.surface_active`),
+/// hover rim (`p.active_rim`), pressed rim (`p.focus_ring`), and optical pill rim match glass buttons.
+/// - `is_overlay == true` (shell search bar): floating smoked-glass pill (`surface_pill`).
+/// - `is_overlay == false` (Command Palette inside frosted modal): non-overlay hairline pill (`frost: 0.0`).
+/// When `hovered` is true (driven by `v.hover_within(bar_id)`), promotes rest fill/gradient and rim to
+/// the hover tokens so hovering the icon, padding, or inner text field highlights the entire bar.
+/// `focus_for` binds `pkg/ui`'s outset focus ring to the outer capsule while the inner `v.field` has focus.
 @budget(max_heap_allocs: 0)
-pub fn search_capsule_style(p: ThemePalette) -> ui.Style {
-    ui.Style {
-        hover_border: .Some(p.active_rim),
-        pressed_border: .Some(p.focus_ring),
-        ..surface_pill(p)
+pub fn search_input_bar_style(p: ThemePalette, is_overlay: bool, hovered: bool, focus_for: ui.Id) -> ui.Style {
+    let base = if is_overlay {
+        surface_pill(p)
+    } else {
+        ui.Style {
+            bg: .Some(p.hairline),
+            border: .Some(p.glass_rim),
+            border_w: 1.0,
+            radius: RADIUS_PILL,
+            corners: .Capsule,
+            color: .Some(p.ink_primary),
+        }
+    }
+    let styled = glassy_button_style(base, p, p.surface_hover, p.surface_active, p.active_rim, p.focus_ring)
+    if hovered {
+        let hov_grad: Option<ui.Gradient> = match styled.gradient {
+            .Some(g) => .Some(ui.Gradient {
+                from: ui.Color.over_srgb(g.from, p.surface_hover, p.surface_hover.a),
+                to: ui.Color.over_srgb(g.to, p.surface_hover, p.surface_hover.a),
+                ..g
+            })
+            .None => .None
+        }
+        ui.Style {
+            bg: styled.hover_bg,
+            gradient: hov_grad,
+            border: styled.hover_border,
+            focus_for,
+            ..styled
+        }
+    } else {
+        ui.Style {
+            focus_for,
+            ..styled
+        }
     }
 }
 
-/// Borderless inline search text-field style inside the shell search capsule.
+/// Borderless transparent text-field style rendered inside `search_input_bar`.
 @budget(max_heap_allocs: 0)
 pub fn search_field_style(p: ThemePalette) -> ui.Style {
     ui.Style {
@@ -669,28 +706,5 @@ pub fn search_field_style(p: ThemePalette) -> ui.Style {
             ..ui.Font.body()
         },
         pad: ui.Insets.xy(0.0, 8.0),
-    }
-}
-
-/// Command Palette search input field style.
-@budget(max_heap_allocs: 0)
-pub fn palette_field_style(p: ThemePalette) -> ui.Style {
-    ui.Style {
-        bg: .Some(p.hairline),
-        border: .Some(p.glass_rim),
-        hover_border: .Some(p.active_rim),
-        pressed_border: .Some(p.focus_ring),
-        border_w: 1.0,
-        radius: RADIUS_PILL,
-        corners: .Capsule,
-        color: .Some(p.ink_primary),
-        caret_ink: .Some(p.focus_ring),
-        pad: ui.Insets.xy(14.0, 8.0),
-        font: ui.Font {
-            size_pt: FONT_BODY,
-            face: ui.FACE_REGULAR,
-            explicit_face: true,
-            ..ui.Font.body()
-        },
     }
 }

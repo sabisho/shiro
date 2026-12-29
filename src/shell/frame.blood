@@ -460,44 +460,26 @@ priv fn shell_rail_contents<Msg>(
     v.end(move g_foot)
 }
 
-/// Renders the pure full-width inline editable search capsule (`TOPBAR_H = 48pt`, `blocks_input: false`).
+/// Renders the full-width inline editable search bar via the shared `search_input_bar` component.
 priv fn shell_search_capsule<Msg>(
     mut v: ui.View<Msg>,
     key: str,
     p: ThemePalette,
     query: str,
-    tier: ViewportTier,
     on_search_change: |move str| -> Msg,
-    on_open_switcher: || -> Msg from {},
+    on_focus_input: |ui.Id| -> Msg from {},
 ) {
-    let icon_ink = p.ink_secondary
-    let pill_st = v.style(search_capsule_style(p))
-    let field_st = v.style(search_field_style(p))
-
-    let g = v.open_row(key, ui.Box {
-        w: .Fill,
-        h: .Fixed { pt: TOPBAR_H },
-        style: pill_st,
-        pad: ui.Insets.xy(16.0, 0.0),
-        gap: 10.0,
-        align: .Center,
-        justify: .SpaceBetween,
-    })
-    v.describe_click_label("Search library")
-    let g_left = v.open_row("left", ui.Box { w: .Fill, h: .Hug, gap: 10.0, align: .Center })
-    v.canvas_static("search-icon", ui.Size { w: 16.0, h: 16.0 }) { mut c =>
-        let stroke = ui.canvas.StrokeStyle { width: 1.6, ink: icon_ink }
-        c.arc(ui.canvas.Pt { x: 6.8, y: 6.8 }, 4.8, 0.0, 6.2831853, stroke)
-        c.line(ui.canvas.Pt { x: 10.4, y: 10.4 }, ui.canvas.Pt { x: 14.2, y: 14.2 }, stroke)
+    let spec = SearchInputSpec {
+        key: key.clone(),
+        field_key: "search-input",
+        placeholder: "Search series, authors…",
+        a11y_label: "Search library",
+        width: .Fill,
+        height_pt: TOPBAR_H,
+        pad_x: 16.0,
+        is_overlay: true,
     }
-    let spec = ui.FieldSpec {
-        w: .Fill,
-        h: .Fixed { pt: TOPBAR_H - 8.0 },
-        style: field_st,
-    }
-    v.field("search-input", "Search series, authors…", query, spec, on_search_change)
-    v.end(move g_left)
-    v.end(move g)
+    search_input_bar(mut v, p, spec, query, on_search_change, on_focus_input)
 }
 
 /// Renders the circular glossy Menu trigger button for Tablet.
@@ -537,6 +519,7 @@ pub fn shell_frame<Msg>(
     on_toggle_rail: || -> Msg from {},
     on_toggle_drawer: || -> Msg from {},
     on_search_change: |move str| -> Msg,
+    on_focus_input: |ui.Id| -> Msg from {},
     on_open_switcher: || -> Msg from {},
     body: |mut ui.View<Msg>| -> (),
 ) {
@@ -654,7 +637,7 @@ pub fn shell_frame<Msg>(
                     shell_expand_rail_button(mut v, "expand-rail", p, on_toggle_rail())
                 }
                 if props.show_search_bar {
-                    shell_search_capsule(mut v, "search-capsule", p, props.search_query, tier, on_search_change, on_open_switcher)
+                    shell_search_capsule(mut v, "search-capsule", p, props.search_query, on_search_change, on_focus_input)
                 }
                 v.end(move g_tb)
             }
@@ -669,7 +652,7 @@ pub fn shell_frame<Msg>(
             })
             shell_menu_button(mut v, "menu-btn", p, on_toggle_drawer())
             if props.show_search_bar {
-                shell_search_capsule(mut v, "search-capsule", p, props.search_query, tier, on_search_change, on_open_switcher)
+                shell_search_capsule(mut v, "search-capsule", p, props.search_query, on_search_change, on_focus_input)
             }
             v.end(move g_tb)
 
@@ -739,7 +722,7 @@ pub fn shell_frame<Msg>(
                     pad: ui.Insets { left: DOCK_INSET, top: DOCK_INSET, right: DOCK_INSET, bottom: 0.0 },
                     align: .Center,
                 })
-                shell_search_capsule(mut v, "search-capsule", p, props.search_query, tier, on_search_change, on_open_switcher)
+                shell_search_capsule(mut v, "search-capsule", p, props.search_query, on_search_change, on_focus_input)
                 v.end(move g_tb)
             }
 

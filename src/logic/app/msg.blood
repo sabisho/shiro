@@ -8,6 +8,7 @@ pub enum AppMsg {
     ToggleDrawer
     OpenSearch
     SearchQuery { query: str }
+    FocusField { id: ui.Id }
     FilterBy { filter: SeriesFilter }
     OpenSeries { id: i64 }
     ResumeSeries { id: i64 }

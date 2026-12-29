@@ -15,6 +15,7 @@ priv fn sh_filter_status(filter: SeriesFilter) -> ShellTestMsg { .FilterStatus {
 priv fn sh_toggle_rail() -> ShellTestMsg { .ToggleRail }
 priv fn sh_toggle_drawer() -> ShellTestMsg { .ToggleDrawer }
 priv fn sh_search_change(move _q: str) -> ShellTestMsg { .OpenSearch }
+priv fn sh_focus_input(_id: ui.Id) -> ShellTestMsg { .OpenSearch }
 priv fn sh_open_switcher() -> ShellTestMsg { .OpenSwitcher }
 
 test "NavDest exposes exactly 4 canonical destinations" {
@@ -73,7 +74,7 @@ test "shell_frame renders cleanly on Desktop, collapsed rail, Tablet drawer, and
         viewport_h: 900.0,
         library_count_label: "42",
     }
-    shell_frame(mut sd.draft, p, pd, [], [], sh_nav, sh_filter_status, sh_toggle_rail, sh_toggle_drawer, sh_search_change, sh_open_switcher) { mut v =>
+    shell_frame(mut sd.draft, p, pd, [], [], sh_nav, sh_filter_status, sh_toggle_rail, sh_toggle_drawer, sh_search_change, sh_focus_input, sh_open_switcher) { mut v =>
         v.label(body_st_txt)
     }
     assert sd.draft.node_count() > 12u64
@@ -87,7 +88,7 @@ test "shell_frame renders cleanly on Desktop, collapsed rail, Tablet drawer, and
         rail_collapsed: true,
         show_search_bar: false,
     }
-    shell_frame(mut sc.draft, p, pc, [], [], sh_nav, sh_filter_status, sh_toggle_rail, sh_toggle_drawer, sh_search_change, sh_open_switcher) { mut v =>
+    shell_frame(mut sc.draft, p, pc, [], [], sh_nav, sh_filter_status, sh_toggle_rail, sh_toggle_drawer, sh_search_change, sh_focus_input, sh_open_switcher) { mut v =>
         v.label(body_st_txt)
     }
     // Desktop collapsed hides the rail completely (0pt) leaving only content + floating top-bar expand pill.
@@ -101,7 +102,7 @@ test "shell_frame renders cleanly on Desktop, collapsed rail, Tablet drawer, and
         viewport_h: 1024.0,
         drawer_open: true,
     }
-    shell_frame(mut st.draft, ThemePalette.tokyo_night(), pt, [], [], sh_nav, sh_filter_status, sh_toggle_rail, sh_toggle_drawer, sh_search_change, sh_open_switcher) { mut v =>
+    shell_frame(mut st.draft, ThemePalette.tokyo_night(), pt, [], [], sh_nav, sh_filter_status, sh_toggle_rail, sh_toggle_drawer, sh_search_change, sh_focus_input, sh_open_switcher) { mut v =>
         v.label(body_st_txt)
     }
     assert st.draft.node_count() > 12u64
@@ -114,7 +115,7 @@ test "shell_frame renders cleanly on Desktop, collapsed rail, Tablet drawer, and
         viewport_h: 844.0,
         show_search_bar: false,
     }
-    shell_frame(mut sp.draft, ThemePalette.pink_bliss(), pp, [], [], sh_nav, sh_filter_status, sh_toggle_rail, sh_toggle_drawer, sh_search_change, sh_open_switcher) { mut v =>
+    shell_frame(mut sp.draft, ThemePalette.pink_bliss(), pp, [], [], sh_nav, sh_filter_status, sh_toggle_rail, sh_toggle_drawer, sh_search_change, sh_focus_input, sh_open_switcher) { mut v =>
         v.label(body_st_txt)
     }
     assert sp.draft.node_count() > 10u64
@@ -153,7 +154,7 @@ test "phone bottom dock active plate matches hover pill at every phone width" {
                 viewport_h: 844.0,
                 show_search_bar: false,
             }
-            shell_frame(mut scene.draft, p, props, [], [], sh_nav, sh_filter_status, sh_toggle_rail, sh_toggle_drawer, sh_search_change, sh_open_switcher) { mut v =>
+            shell_frame(mut scene.draft, p, props, [], [], sh_nav, sh_filter_status, sh_toggle_rail, sh_toggle_drawer, sh_search_change, sh_focus_input, sh_open_switcher) { mut v =>
                 v.label("body")
             }
             let laid = ui.engine.Laid.new(scene.draft.decl.len())
@@ -197,7 +198,7 @@ priv fn sh_focus_draw(s: ShellFocusApp, mut v: ui.View<ShellTestMsg>) {
         drawer_open: s.drawer_open,
         show_search_bar: false,
     }
-    shell_frame(mut v, ThemePalette.blood(), props, [], [], sh_nav, sh_filter_status, sh_toggle_rail, sh_toggle_drawer, sh_search_change, sh_open_switcher) { mut v =>
+    shell_frame(mut v, ThemePalette.blood(), props, [], [], sh_nav, sh_filter_status, sh_toggle_rail, sh_toggle_drawer, sh_search_change, sh_focus_input, sh_open_switcher) { mut v =>
         v.label("body")
     }
 }

@@ -1,0 +1,59 @@
+namespace shiro
+
+// Shared clickable, hover-reactive capsule search/text input bar used by:
+// - Desktop, Tablet, and Phone shell search bar (`is_overlay: true`)
+// - Command Palette search field (`is_overlay: false`, no nested frosted blur)
+// Reuses `glassy_button_style` tokens via `search_input_bar_style` so rest, hover, and pressed
+// match glass buttons. Binds `focus_for` to the inner `v.field` so `pkg/ui` draws its outset
+// focus ring around the whole outer bar while typing (see UPSTREAM_TODOS.md UT-11 for current
+// `pkg/ui` limits on focus-within rim/fill color and non-Tabbable outer click targets).
+
+/// Configuration for `search_input_bar`.
+pub struct SearchInputSpec {
+    pub key: str
+    pub field_key: str
+    pub placeholder: str
+    pub a11y_label: str
+    pub width: ui.Sizing = .Fill
+    pub height_pt: f32 = TOPBAR_H
+    pub pad_x: f32 = 16.0
+    pub is_overlay: bool = true
+}
+
+/// Renders a unified capsule search input whose entire surface reacts to hover (`v.hover_within`),
+/// focuses the inner `v.field` when clicked anywhere (`on_focus`), and draws `pkg/ui`'s outset
+/// focus ring around the outer bar while typing (`focus_for`).
+pub fn search_input_bar<Msg>(
+    mut v: ui.View<Msg>,
+    p: ThemePalette,
+    spec: SearchInputSpec,
+    query: str,
+    on_change: |move str| -> Msg,
+    on_focus: |ui.Id| -> Msg from {},
+) {
+    let bar_id = v.scope_id().child(spec.key)
+    let input_id = bar_id.child(spec.field_key)
+    let is_hovered = v.hover_within(bar_id)
+    let bar_st = v.style(search_input_bar_style(p, spec.is_overlay, is_hovered, input_id))
+    let field_st = v.style(search_field_style(p))
+    let icon_ink = if is_hovered { p.ink_primary } else { p.ink_secondary }
+
+    let g = v.open_row(spec.key, ui.Box {
+        w: spec.width,
+        h: .Fixed { pt: spec.height_pt },
+        style: bar_st,
+        pad: ui.Insets.xy(spec.pad_x, 0.0),
+        gap: 10.0,
+        align: .Center,
+    })
+    v.describe_click_label(spec.a11y_label)
+    v.on_click(on_focus(input_id))
+    icon_search(mut v, "search-icon", 16.0, icon_ink)
+    let field_spec = ui.FieldSpec {
+        w: .Fill,
+        h: .Fixed { pt: ui.nonneg_f32(spec.height_pt - 8.0) },
+        style: field_st,
+    }
+    v.field(spec.field_key, spec.placeholder, query, field_spec, on_change)
+    v.end(move g)
+}

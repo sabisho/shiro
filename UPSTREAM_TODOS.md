@@ -163,3 +163,19 @@ This file tracks temporary workarounds where Blood `0.0.25`'s vendored `pkg/ui` 
 - **How to migrate:**
   1. Bump Blood / `pkg/ui`.
   2. Enable the official scrollbar API on scroll containers across `src/screens/*.blood` and `src/shell/*.blood`.
+
+---
+
+## UT-11: Focus-Within Outer Bar Styling, Themed `focus_for` Ring Color, & Non-Tabbable Click Target (`pkg/ui`)
+
+- **Why it exists today:**
+  - **No focus-within state or query in `View` / `Style`:** `pkg/ui/routing/projection.blood:399` explicitly documents `FOCUS` is never inherited across containers, `Style.inherit_hover` only propagates `HOVER`/`PRESS` downward to descendants (not upward to an outer bar), `Style` has no separate `focus_bg` / `focus_border` fields (folds `PRESS | FOCUS` into `pressed_*` in `pkg/ui/gpu/encode.blood:29`), and `View` exposes no `is_focused(id)` / `focus_within(id)` query (only `View.hovered`, `View.is_hovered`, `View.hover_within`). An outer search capsule therefore cannot swap its own themed fill/rim color while an inner `v.field` holds focus without coupling to `Scene.focused()` outside `View`.
+  - **Hardcoded `focus_for` ring color:** `emit_surface` (`pkg/ui/gpu/encode.blood:990-1002`) paints the outset `1.5pt` focus ring (`FOCUS_OUTSET = 3.5pt`) using `theme_palette(theme).text` at `0.80` alpha (white on Dark, black on Light) instead of accepting a themed focus-ring color token (e.g. `ThemePalette.focus_ring`).
+  - **No non-Tabbable click target flag:** `collect_hits` (`pkg/ui/routing/projection.blood:1203`) maps every clickable container (`View.on_click`) to `Hit.kind = .Button`, which `routes.blood:365` unconditionally pushes onto `tabs`. Making an outer search bar clickable via `v.on_click` so clicking its icon or padding focuses the inner `v.field` therefore adds an outer Tab stop right before the inner `v.field`.
+- **Current status in `shiro`:**
+  - `src/components/search_input.blood` uses official `v.hover_within(bar_id)` for full-bar hover tint/rim matching `glassy_button_style`, `v.on_click` dispatching `cmds.focus(input_id)` so clicking anywhere on the bar focuses the field, and `focus_for: input_id` on the outer bar so `pkg/ui` natively draws its outset focus ring around the whole bar while typing. No workaround threading `Scene.focused()` into `View` styles was added.
+- **Replacement trigger:**
+  - Upstream `pkg/ui` adds `View.focus_within(id)` / `Style.focus_bg` + `Style.focus_border` (or upward focus-within inheritance), a configurable `focus_for` ring color token, and a way to make a wrapper delegate click-to-focus without adding a duplicate Tab stop.
+- **How to migrate:**
+  1. Bump Blood / `pkg/ui`.
+  2. Update `search_input_bar_style` (`src/theme/styles.blood`) and `search_input_bar` (`src/components/search_input.blood`) to apply `p.focus_ring` to the outer bar rim/ring directly while `v.field` has focus and remove the extra outer Tab stop.

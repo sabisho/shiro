@@ -1631,6 +1631,7 @@ priv fn render_global_modals(mut v: ui.View<AppMsg>, mut s: AppState) {
             AppMsg.SwitcherUp,
             AppMsg.SwitcherDown,
             |move query| AppMsg.SwitcherQuery { query },
+            |id| AppMsg.FocusField { id },
             |id| AppMsg.SwitcherSelect { id },
         )
     }
@@ -1842,6 +1843,7 @@ pub fn draw_app(mut s: AppState, mut v: ui.View<AppMsg>) {
         || AppMsg.ToggleRail,
         || AppMsg.ToggleDrawer,
         |move query| AppMsg.SearchQuery { query },
+        |id| AppMsg.FocusField { id },
         || AppMsg.OpenSwitcher,
         |mut v| {
             match s.route {
@@ -2235,6 +2237,7 @@ pub fn handle_app_msg(
 ) needs { std.sys.Clock, std.sys.Fs, ui.WindowHost } {
     match move msg {
         .Noop => (),
+        .FocusField { .. } => (),
         .Nav { dest } => {
             s.nav = dest
             s.drawer_open = false
@@ -3018,6 +3021,7 @@ pub fn handle_app_msg_async(
     move msg: AppMsg,
 ) needs { std.sys.Clock, std.sys.Fs, ui.WindowHost, ui.desktop.Host } {
     match move msg {
+        .FocusField { .. } => (),
         .SearchQuery { query } => {
             if query == s.search_query && s.route is .Library {
                 return
@@ -3411,7 +3415,10 @@ pub fn run_shiro() -> u8 needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys
                 }
                 .On { msg } => {
                     let sink = ui.dispatch_prepare(mut scene)
-                    handle_app_msg_async(mut state, mut ldb, mut sh, pool, move msg)
+                    match move msg {
+                        .FocusField { id } => sink.focus(id),
+                        other => handle_app_msg_async(mut state, mut ldb, mut sh, pool, move other),
+                    }
                     ui.dispatch_commit(mut scene, move sink)
                     pump = .Draw
                 }
