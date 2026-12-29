@@ -280,6 +280,8 @@ pub fn handle_app_msg(
         }
         .ReaderExit => {
             persist_reader_progress(mut s, mut ldb)
+            s.reader_page_images.clear()
+            s.wt_height_cache.invalidate()
             s.tex_cache.clear_pages(mut sh)
             s.pending_page_uploads.clear()
             s.route = .Detail { series_id: s.reader_series_id }
@@ -602,9 +604,8 @@ pub fn sync_webtoon_scroll(mut s: AppState, new_scroll_y: f32, now_ms: u64) {
         }
     }
     if s.reader_page_count == 0u64 { return }
-    let (heights, _total_h) = take_filled_webtoon_heights(mut s)
-    let target_pg = webtoon_page_at_scroll(heights, y, s.viewport_h)
-    s.wt_heights_buf = move heights
+    let _ = ensure_webtoon_height_cache(mut s)
+    let target_pg = webtoon_page_at_scroll_prefix(s.wt_height_cache.prefix, y, s.viewport_h)
     if target_pg != s.reader_page_idx {
         s.reader_page_idx = target_pg
         s.reader_prefetch.active_page = target_pg
@@ -695,6 +696,8 @@ pub fn apply_input_action(
                 }
                 .Reader => {
                     persist_reader_progress(mut s, mut ldb)
+                    s.reader_page_images.clear()
+                    s.wt_height_cache.invalidate()
                     s.tex_cache.clear_pages(mut sh)
                     s.pending_page_uploads.clear()
                     s.page_inflight.clear()

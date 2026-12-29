@@ -113,22 +113,54 @@ pub fn probe_dimensions(bytes: [u8]) -> Option<(u32, u32)> {
     .Some((hdr.w, hdr.h))
 }
 
-/// Decodes a full manga page (PNG, JPEG, or WebP) into RGBA8, checking header caps first.
-pub fn decode_page(bytes: [u8], max_px: u64) -> DecodedImage fails { MediaError } {
-    if is_avif_magic(bytes) || is_jxl_magic(bytes) {
+/// O(1) zero-allocation signature check for v1 supported page formats (PNG, JPEG, WebP).
+@budget(max_heap_allocs: 0)
+pub fn is_supported_image_magic(bytes: [u8]) -> bool {
+    if bytes.len() >= 8
+        && bytes[0] == 0x89u8 && bytes[1] == 0x50u8 && bytes[2] == 0x4Eu8 && bytes[3] == 0x47u8
+        && bytes[4] == 0x0Du8 && bytes[5] == 0x0Au8 && bytes[6] == 0x1Au8 && bytes[7] == 0x0Au8
+    {
+        return true
+    }
+    if bytes.len() >= 2 && bytes[0] == 0xFFu8 && bytes[1] == 0xD8u8 {
+        return true
+    }
+    if bytes.len() >= 12
+        && bytes[0] == 0x52u8 && bytes[1] == 0x49u8 && bytes[2] == 0x46u8 && bytes[3] == 0x46u8
+        && bytes[8] == 0x57u8 && bytes[9] == 0x45u8 && bytes[10] == 0x42u8 && bytes[11] == 0x50u8
+    {
+        return true
+    }
+    false
+}
+
+/// Decodes a full manga page (PNG, JPEG, or WebP) into caller-owned RGBA8 buffer `out`
+/// using O(1) magic-byte filtering and a single `image.decode_into` pass (no double parse).
+/// Still validates `hdr.format` after decode as a defense-in-depth check.
+pub fn decode_page_into(bytes: [u8], max_px: u64, mut out: Vec<u8>) -> (u32, u32) fails { MediaError } {
+    if is_avif_magic(bytes) || is_jxl_magic(bytes) || !is_supported_image_magic(bytes) {
         fail .UnsupportedCodec
     }
     let caps = make_caps(max_px)
-    let hdr = image.inspect(bytes, caps) catch { e => fail map_image_error(e) }
+    out.clear()
+    let hdr = image.decode_into(bytes, caps, mut out) catch { e => fail map_image_error(e) }
     if !is_allowed_format(hdr.format) {
+        out.clear()
         fail .UnsupportedCodec
     }
     let px = hdr.w.to_u64() * hdr.h.to_u64()
     if px == 0 || px > caps.max_pixels {
+        out.clear()
         fail .TooLarge { w: hdr.w, h: hdr.h }
     }
-    let img = image.decode(bytes, caps) catch { e => fail map_image_error(e) }
-    DecodedImage { w: img.w, h: img.h, rgba: move img.pixels }
+    (hdr.w, hdr.h)
+}
+
+/// Decodes a full manga page (PNG, JPEG, or WebP) into RGBA8, checking magic bytes and caps.
+pub fn decode_page(bytes: [u8], max_px: u64) -> DecodedImage fails { MediaError } {
+    let out: Vec<u8> = []
+    let (w, h) = decode_page_into(bytes, max_px, mut out)?
+    DecodedImage { w, h, rgba: move out }
 }
 
 /// Computes aspect-preserving fit dimensions within `(max_w, max_h)` without upscaling.

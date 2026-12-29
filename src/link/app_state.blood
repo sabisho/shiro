@@ -134,7 +134,8 @@ pub struct AppState {
     pub reader_prefetch: PrefetchPlanner
     pub prefetch_buf: Vec<PrefetchJob>
     pub page_inflight: Set<u64>
-    pub wt_heights_buf: Vec<f32>
+    pub reader_page_images: Map<u64, ui.ImageId>
+    pub wt_height_cache: WebtoonHeightCache
     pub webtoon_has_scrolled: bool
     pub reader_warning: str
     // Settings state
@@ -290,7 +291,8 @@ pub fn AppState.new(move paths: AppPaths) -> AppState {
         reader_prefetch: PrefetchPlanner.new(0u64, .Single),
         prefetch_buf: Vec.with_capacity(8u64),
         page_inflight: Set.new(),
-        wt_heights_buf: Vec.with_capacity(64u64),
+        reader_page_images: Map.new(),
+        wt_height_cache: WebtoonHeightCache.new(),
         webtoon_has_scrolled: false,
         reader_warning: "",
         settings_tab: .Appearance,

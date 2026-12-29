@@ -495,6 +495,8 @@ pub fn open_chapter_reader(
     s.chapter_opening = false
     s.reader_pages.clear()
     s.reader_page_sizes.clear()
+    s.reader_page_images.clear()
+    s.wt_height_cache.invalidate()
     s.tex_cache.clear_pages(mut sh)
     let gen = s.tex_cache.advance_generation()
 
@@ -589,6 +591,8 @@ pub fn open_chapter_reader_async(
     s.reader_page_sizes.clear()
     s.reader_slots.clear()
     s.page_inflight.clear()
+    s.reader_page_images.clear()
+    s.wt_height_cache.invalidate()
     s.tex_cache.clear_pages(mut sh)
     let gen = s.tex_cache.advance_generation()
     pool.set_page_gen(gen)
@@ -650,13 +654,22 @@ pub fn ensure_reader_page_texture(
         let prev = s.reader_page_sizes[page_idx]
         if prev.w != decoded.w || prev.h != decoded.h {
             s.reader_page_sizes[page_idx] = PageSize { w: decoded.w, h: decoded.h }
+            s.wt_height_cache.invalidate()
             s.reader_slots = build_spread_layout(s.reader_page_sizes, s.cover_offset)
         }
     }
     let img_id = sh.upload_image(decoded.rgba, decoded.w.to_u64(), decoded.h.to_u64())
     let byte_sz = rgba8_byte_size(decoded.w, decoded.h)
-    let _ = s.tex_cache.put_page_if_current(s.reader_prefetch.gen, key, img_id, decoded.w, decoded.h, byte_sz)
-    s.tex_cache.flush_evictions(mut sh)
+    if s.tex_cache.put_page_if_current(s.reader_prefetch.gen, key, img_id, decoded.w, decoded.h, byte_sz) {
+        s.reader_page_images.insert(page_idx, img_id)
+    }
+    let evicted_pages = s.tex_cache.pages.take_evictions()
+    if !evicted_pages.is_empty() {
+        clear_reader_page_images_by_id(mut s.reader_page_images, evicted_pages.view_of())
+        for eid in evicted_pages {
+            if !eid.is_none() { sh.release_image(eid) }
+        }
+    }
 }
 
 /// Ensures every currently visible reader page is loaded (including `slot.second` in Spread mode).
@@ -676,14 +689,13 @@ pub fn ensure_reader_visible_textures(
             ensure_reader_page_texture(mut s, mut sh, ridx)
         }
     } else if s.reader_mode is .Webtoon {
-        let (heights, _total_h) = take_filled_webtoon_heights(mut s)
-        let (vis_start, vis_end) = webtoon_visible_range(
-            heights,
+        let _ = ensure_webtoon_height_cache(mut s)
+        let (vis_start, vis_end) = webtoon_visible_range_prefix(
+            s.wt_height_cache.prefix,
             s.reader_vp.scroll_y,
             s.viewport_h,
             s.viewport_h * 0.75,
         )
-        s.wt_heights_buf = move heights
         let end = if vis_end > vis_start { vis_end } else { std.num.min<u64>(s.reader_page_idx + 2u64, s.reader_page_count) }
         let start = if vis_end > vis_start { vis_start } else { s.reader_page_idx }
         loop (pi: u64 = start) {

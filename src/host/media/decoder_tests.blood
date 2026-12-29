@@ -42,6 +42,15 @@ test "decode_page decodes PNG and WebP and enforces pixel caps" {
     } }
     assert d2.w == 16u32 && d2.h == 24u32
 
+    assert is_supported_image_magic(png_bytes.view_of())
+    assert is_supported_image_magic(webp_bytes.view_of())
+    let reusable: Vec<u8> = []
+    let (rw, rh) = decode_page_into(png_bytes.view_of(), 1000, mut reusable) catch { _ => {
+        assert false
+        return
+    } }
+    assert rw == 16u32 && rh == 24u32 && reusable.len() == 16 * 24 * 4
+
     let too_big = try {
         let _ = decode_page(png_bytes.view_of(), 100)?
         false

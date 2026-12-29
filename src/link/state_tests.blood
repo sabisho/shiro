@@ -325,7 +325,9 @@ test "dispatch_reader_page_jobs loads visible webtoon pages instead of active_pa
 
         let (pool, rx) = WorkerPool.channels()
         let WorkerReceivers {
-            page_ch, page_res_tx,
+            page_wake_a, page_res_tx_a,
+            page_wake_b, page_res_tx_b,
+            page_queue,
             thumb_ch_a, thumb_res_tx_a,
             thumb_ch_b, thumb_res_tx_b,
             io_ch, io_res_tx,
@@ -341,14 +343,36 @@ test "dispatch_reader_page_jobs loads visible webtoon pages instead of active_pa
         assert !s.page_inflight.contains(19u64)
 
         // Regression: directory chapter jobs must pass full joined path, not bare filename.
-        let job0 = page_ch.try_recv()
-        if job0 is .Ok(.LoadPage { source_path, entry_name, is_cbz, .. }) {
+        let job0 = std.sync.Shared.with_mutex(page_queue) { mut q => q.pop_next(s.reader_prefetch.gen) }
+        if job0 is .Some(.LoadPage { source_path, entry_name, is_cbz, .. }) {
             assert !is_cbz
             assert entry_name == "p0.png"
             assert source_path == "/tmp/shiro-wt-prefetch/ch1/p0.png"
         } else {
             assert false
         }
+
+        // Priority queue check: drain earlier items, then verify visible pops ahead of prefetch & stale gen is dropped.
+        let _ = std.sync.Shared.with_mutex(page_queue) { mut q =>
+            q.prune_stale(999u64)
+            let _ = q.push_pref(.LoadPage { gen: 99u64, chapter_id: 1i64, page_idx: 8u64, is_cbz: false, source_path: "stale", entry_name: "stale" })
+            let _ = q.push_pref(.LoadPage { gen: 1u64, chapter_id: 1i64, page_idx: 7u64, is_cbz: false, source_path: "pref", entry_name: "pref" })
+            let _ = q.push_vis(.LoadPage { gen: 1u64, chapter_id: 1i64, page_idx: 6u64, is_cbz: false, source_path: "vis", entry_name: "vis" })
+        }
+        let first_pop = std.sync.Shared.with_mutex(page_queue) { mut q => q.pop_next(1u64) }
+        if first_pop is .Some(.LoadPage { page_idx, .. }) {
+            assert page_idx == 6u64
+        } else {
+            assert false
+        }
+        let second_pop = std.sync.Shared.with_mutex(page_queue) { mut q => q.pop_next(1u64) }
+        if second_pop is .Some(.LoadPage { page_idx, .. }) {
+            assert page_idx == 7u64
+        } else {
+            assert false
+        }
+        let third_pop = std.sync.Shared.with_mutex(page_queue) { mut q => q.pop_next(1u64) }
+        assert third_pop is .None
 
         // Scrolling down to y = 10000 must queue pages around page 10.
         s.reader_vp.scroll_y = 10000.0
@@ -358,8 +382,11 @@ test "dispatch_reader_page_jobs loads visible webtoon pages instead of active_pa
 
         pool.signal_shutdown()
         pool.close()
-        page_ch.release()
-        page_res_tx.release()
+        page_wake_a.release()
+        page_res_tx_a.release()
+        page_wake_b.release()
+        page_res_tx_b.release()
+        std.sync.Shared.release_mutex(move page_queue)
         thumb_ch_a.release()
         thumb_res_tx_a.release()
         thumb_ch_b.release()
@@ -446,7 +473,9 @@ test "rapid keyboard reader turns and mode toggles stay async and reject stale j
 
         let (pool, rx) = WorkerPool.channels()
         let WorkerReceivers {
-            page_ch, page_res_tx,
+            page_wake_a, page_res_tx_a,
+            page_wake_b, page_res_tx_b,
+            page_queue,
             thumb_ch_a, thumb_res_tx_a,
             thumb_ch_b, thumb_res_tx_b,
             io_ch, io_res_tx,
@@ -491,10 +520,10 @@ test "rapid keyboard reader turns and mode toggles stay async and reject stale j
         assert gen_final > gen_wt
 
         // Push stale PageReady from earlier page/mode generations AND a stale wrong-chapter result.
-        let _ = page_res_tx.try_send(.PageReady { gen: gen0, chapter_id: 42i64, page_idx: 2u64, w: 1u32, h: 1u32, rgba: [0u8, 0u8, 0u8, 255u8] })
-        let _ = page_res_tx.try_send(.PageReady { gen: gen1, chapter_id: 42i64, page_idx: 2u64, w: 1u32, h: 1u32, rgba: [0u8, 0u8, 0u8, 255u8] })
-        let _ = page_res_tx.try_send(.PageReady { gen: gen_wt, chapter_id: 42i64, page_idx: 2u64, w: 1u32, h: 1u32, rgba: [0u8, 0u8, 0u8, 255u8] })
-        let _ = page_res_tx.try_send(.PageReady { gen: gen_final, chapter_id: 99i64, page_idx: 2u64, w: 1u32, h: 1u32, rgba: [0u8, 0u8, 0u8, 255u8] })
+        let _ = page_res_tx_a.try_send(.PageReady { gen: gen0, chapter_id: 42i64, page_idx: 2u64, w: 1u32, h: 1u32, rgba: [0u8, 0u8, 0u8, 255u8] })
+        let _ = page_res_tx_a.try_send(.PageReady { gen: gen1, chapter_id: 42i64, page_idx: 2u64, w: 1u32, h: 1u32, rgba: [0u8, 0u8, 0u8, 255u8] })
+        let _ = page_res_tx_a.try_send(.PageReady { gen: gen_wt, chapter_id: 42i64, page_idx: 2u64, w: 1u32, h: 1u32, rgba: [0u8, 0u8, 0u8, 255u8] })
+        let _ = page_res_tx_a.try_send(.PageReady { gen: gen_final, chapter_id: 99i64, page_idx: 2u64, w: 1u32, h: 1u32, rgba: [0u8, 0u8, 0u8, 255u8] })
         let _ = s.page_inflight.insert(2u64)
 
         drain_worker_results(mut s, mut ldb, mut sh, pool)
@@ -557,8 +586,8 @@ test "rapid keyboard reader turns and mode toggles stay async and reject stale j
 
         // Verify ThumbDeferred clears inflight without retry penalty, and ScanDone deferred sets scan_deferred.
         let _ = s.thumb_inflight.insert(77i64)
-        let _ = page_res_tx.try_send(.ThumbDeferred { series_id: 77i64 })
-        let _ = page_res_tx.try_send(.ScanDone { warnings: [], added_total: 0u64, cancelled: false, deferred: true })
+        let _ = page_res_tx_a.try_send(.ThumbDeferred { series_id: 77i64 })
+        let _ = page_res_tx_a.try_send(.ScanDone { warnings: [], added_total: 0u64, cancelled: false, deferred: true })
         drain_worker_results(mut s, mut ldb, mut sh, pool)
         assert !s.thumb_inflight.contains(77i64)
         assert (s.thumb_retries.lookup(77i64) ?? 0u8) == 0u8
@@ -590,8 +619,11 @@ test "rapid keyboard reader turns and mode toggles stay async and reject stale j
 
         pool.signal_shutdown()
         pool.close()
-        page_ch.release()
-        page_res_tx.release()
+        page_wake_a.release()
+        page_res_tx_a.release()
+        page_wake_b.release()
+        page_res_tx_b.release()
+        std.sync.Shared.release_mutex(move page_queue)
         thumb_ch_a.release()
         thumb_res_tx_a.release()
         thumb_ch_b.release()

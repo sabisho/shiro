@@ -95,26 +95,32 @@ pub fn dispatch_cover_jobs(mut s: AppState, pool: WorkerPool) {
     }
 }
 
-/// Reuses `s.wt_heights_buf` to compute fitted webtoon page heights and total strip height.
-/// Caller returns the buffer to `s.wt_heights_buf` after reading.
-fn take_filled_webtoon_heights(mut s: AppState) -> (Vec<f32>, f32) {
+/// Ensures `s.wt_height_cache` matches the current viewport width, page count, and page sizes.
+/// Returns total strip height in O(1) when clean.
+pub fn ensure_webtoon_height_cache(mut s: AppState) -> f32 {
     let max_w = if s.viewport_w > WEBTOON_MAX_W { WEBTOON_MAX_W } else { nonneg_f32(s.viewport_w) }
-    let heights = std.mem.take(mut s.wt_heights_buf)
-    heights.clear()
-    let total_h: f32 = 0.0
-    loop (hi: u64 = 0u64) {
-        if hi >= s.reader_page_count { break }
-        let hsz = if hi < s.reader_page_sizes.len() {
-            s.reader_page_sizes[hi]
-        } else {
-            PageSize { w: 1200u32, h: 1800u32 }
+    s.wt_height_cache.ensure(s.reader_page_sizes, s.reader_page_count, max_w)
+    s.wt_height_cache.total_h()
+}
+
+/// Removes evicted GPU `ui.ImageId` handles from the zero-alloc integer-keyed page map.
+pub fn clear_reader_page_images_by_id(mut page_images: Map<u64, ui.ImageId>, evicted: [ui.ImageId]) {
+    if evicted.is_empty() || page_images.is_empty() { return }
+    let to_remove: Vec<u64> = []
+    let keys = page_images.keys_view()
+    for k in keys {
+        if page_images.lookup(k) is .Some(id) {
+            for eid in evicted {
+                if id == eid {
+                    to_remove.push(k)
+                    break
+                }
+            }
         }
-        let fsz = fit_page_size(hsz.w.to_f32(), hsz.h.to_f32(), max_w, 10000.0, 1.0)
-        heights.push(fsz.h)
-        total_h += fsz.h
-        continue(hi + 1u64)
     }
-    (heights, total_h)
+    for k in to_remove {
+        let _ = page_images.remove(k)
+    }
 }
 
 /// Returns `false` only when the page worker queue is full; skips already-cached or inflight pages.
@@ -124,10 +130,10 @@ priv fn enqueue_reader_page_job(
     gen: u64,
     pi: u64,
     is_cbz: bool,
+    is_visible: bool,
 ) -> bool {
     if pi >= s.reader_pages.len() || s.page_inflight.contains(pi) { return true }
-    let key = "page:${s.reader_chapter_id}:$pi"
-    if s.tex_cache.pages.contains(key) { return true }
+    if s.reader_page_images.contains(pi) { return true }
     let entry = s.reader_pages[pi]
     if !(entry.support is .Supported) { return true }
     let wjob = PageJob.LoadPage {
@@ -138,7 +144,12 @@ priv fn enqueue_reader_page_job(
         source_path: if is_cbz { s.reader_source_path.clone() } else { std.path.join(s.reader_source_path, entry.name) },
         entry_name: entry.name.clone(),
     }
-    if pool.submit_page(move wjob) {
+    let ok = if is_visible {
+        pool.submit_page(move wjob)
+    } else {
+        pool.submit_page_prefetch(move wjob)
+    }
+    if ok {
         let _ = s.page_inflight.insert(pi)
         true
     } else {
@@ -146,31 +157,37 @@ priv fn enqueue_reader_page_job(
     }
 }
 
-/// Queues active + sliding-window reader pages onto the dedicated Page Worker lane (non-blocking).
-/// In Webtoon mode, queues the visible scroll range (plus overscan and prefetch ahead) rather than
-/// `active_page`, so scrolling past page 3 loads subsequent pages seamlessly.
+/// Queues active + sliding-window reader pages onto the priority `PageQueue` (non-blocking).
+/// Visible pages go to the high-priority queue ahead of prefetch pages.
+/// In Webtoon mode, uses the cached prefix sums with O(log N) binary search.
 pub fn dispatch_reader_page_jobs(mut s: AppState, pool: WorkerPool) {
     if !(s.route is .Reader { .. }) || s.chapter_opening || s.reader_page_count == 0u64 { return }
     let is_cbz = s.reader_source_kind is .Cbz
     if s.reader_mode is .Webtoon {
-        let (heights, _total_h) = take_filled_webtoon_heights(mut s)
-        let (vis_start, vis_end) = webtoon_visible_range(
-            heights,
+        let _ = ensure_webtoon_height_cache(mut s)
+        let (vis_start, vis_end) = webtoon_visible_range_prefix(
+            s.wt_height_cache.prefix,
             s.reader_vp.scroll_y,
             s.viewport_h,
             s.viewport_h * 0.75,
         )
-        s.wt_heights_buf = move heights
         let ahead_end = vis_end.saturating_add(s.prefetch_ahead)
         let clamped_end = if ahead_end > s.reader_page_count { s.reader_page_count } else { ahead_end }
         let cur_gen = s.reader_prefetch.gen
+        // Visible strip first (high priority).
         loop (pi: u64 = vis_start) {
+            if pi >= vis_end { break }
+            if !enqueue_reader_page_job(mut s, pool, cur_gen, pi, is_cbz, true) { return }
+            continue(pi + 1u64)
+        }
+        // Ahead/behind pages next (prefetch priority).
+        loop (pi: u64 = vis_end) {
             if pi >= clamped_end { break }
-            if !enqueue_reader_page_job(mut s, pool, cur_gen, pi, is_cbz) { return }
+            if !enqueue_reader_page_job(mut s, pool, cur_gen, pi, is_cbz, false) { return }
             continue(pi + 1u64)
         }
         if vis_start > 0u64 {
-            let _ = enqueue_reader_page_job(mut s, pool, cur_gen, vis_start - 1u64, is_cbz)
+            let _ = enqueue_reader_page_job(mut s, pool, cur_gen, vis_start - 1u64, is_cbz, false)
         }
         return
     }
@@ -180,9 +197,15 @@ pub fn dispatch_reader_page_jobs(mut s: AppState, pool: WorkerPool) {
     s.reader_prefetch.mode = eff_mode
     s.reader_prefetch.plan_window(mut s.prefetch_buf)
     s.reader_prefetch.mode = prev_mode
+    let active_slot_second: Option<u64> = if eff_mode is .Spread && !s.reader_slots.is_empty() {
+        s.reader_slots[slot_index_for_page(s.reader_slots, s.reader_page_idx)].second
+    } else {
+        .None
+    }
     for job in s.prefetch_buf {
         if !s.reader_prefetch.is_current(job.gen) { return }
-        if !enqueue_reader_page_job(mut s, pool, job.gen, job.page_idx, is_cbz) { break }
+        let is_vis = job.page_idx == s.reader_page_idx || (active_slot_second is .Some(sec) && sec == job.page_idx)
+        if !enqueue_reader_page_job(mut s, pool, job.gen, job.page_idx, is_cbz, is_vis) { break }
     }
 }
 
@@ -270,6 +293,7 @@ priv fn upload_pending_textures(
                 let prev_land = is_landscape(prev)
                 let next_sz = PageSize { w, h }
                 s.reader_page_sizes[page_idx] = next_sz
+                s.wt_height_cache.invalidate()
                 if is_landscape(next_sz) != prev_land {
                     s.reader_slots = build_spread_layout(s.reader_page_sizes, s.cover_offset)
                 }
@@ -278,7 +302,9 @@ priv fn upload_pending_textures(
         let key = "page:$chapter_id:$page_idx"
         let img_id = sh.upload_image(rgba, w.to_u64(), h.to_u64())
         let byte_sz = rgba8_byte_size(w, h)
-        let _ = s.tex_cache.put_page_if_current(gen, key, img_id, w, h, byte_sz)
+        if s.tex_cache.put_page_if_current(gen, key, img_id, w, h, byte_sz) {
+            s.reader_page_images.insert(page_idx, img_id)
+        }
         uploaded_pages += 1u64
     }
     s.pending_page_uploads = move kept_pages
@@ -338,7 +364,16 @@ priv fn upload_pending_textures(
     }
     s.pending_thumb_uploads = move kept_thumbs
     if uploaded_pages > 0u64 || uploaded_thumbs > 0u64 {
-        s.tex_cache.flush_evictions(mut sh)
+        let evicted_pages = s.tex_cache.pages.take_evictions()
+        if !evicted_pages.is_empty() {
+            clear_reader_page_images_by_id(mut s.reader_page_images, evicted_pages.view_of())
+            for eid in evicted_pages {
+                if !eid.is_none() {
+                    sh.release_image(eid)
+                }
+            }
+        }
+        s.tex_cache.thumbs.flush_evictions(mut sh)
     }
 }
 
@@ -373,6 +408,7 @@ pub fn drain_worker_results(
                 for _i in 0u64..n {
                     s.reader_page_sizes.push(PageSize { w: 1200u32, h: 1800u32 })
                 }
+                s.wt_height_cache.invalidate()
                 s.reader_slots = build_spread_layout(s.reader_page_sizes, s.cover_offset)
                 s.reader_prefetch = PrefetchPlanner.new(n, s.reader_mode)
                 s.reader_prefetch.prefetch_ahead = s.prefetch_ahead

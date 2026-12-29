@@ -178,3 +178,143 @@ pub fn webtoon_page_at_scroll(page_heights: [f32], scroll_y: f32, viewport_h: f3
     }
     n - 1u64
 }
+
+/// Cached fitted Webtoon page heights and prefix sums (`prefix.len() == page_count + 1`).
+/// Avoids recomputing `fit_page_size` and scanning all pages multiple times per draw frame.
+pub struct WebtoonHeightCache {
+    pub heights: Vec<f32>,
+    pub prefix: Vec<f32>,
+    pub max_w: f32,
+    pub page_count: u64,
+    pub dirty: bool,
+}
+
+pub fn WebtoonHeightCache.new() -> WebtoonHeightCache {
+    WebtoonHeightCache {
+        heights: Vec.with_capacity(64u64),
+        prefix: Vec.with_capacity(65u64),
+        max_w: -1.0,
+        page_count: 0u64,
+        dirty: true,
+    }
+}
+
+/// Marks cached Webtoon heights stale (call when `reader_page_sizes` or chapter changes).
+@budget(max_heap_allocs: 0)
+pub fn WebtoonHeightCache.invalidate(mut c: WebtoonHeightCache) {
+    c.dirty = true
+}
+
+/// Returns total vertical height of the cached Webtoon strip in O(1).
+@budget(max_heap_allocs: 0)
+pub fn WebtoonHeightCache.total_h(c: WebtoonHeightCache) -> f32 {
+    if c.prefix.is_empty() { 0.0 } else { c.prefix[c.prefix.len() - 1u64] }
+}
+
+/// Rebuilds fitted heights and prefix sums only when dirty or when `max_w` / `page_count` changed.
+pub fn WebtoonHeightCache.ensure(mut c: WebtoonHeightCache, sizes: [PageSize], page_count: u64, max_w: f32) {
+    if !c.dirty && c.page_count == page_count && c.max_w == max_w && c.prefix.len() == page_count + 1u64 {
+        return
+    }
+    c.heights.clear()
+    c.prefix.clear()
+    c.prefix.push(0.0)
+    let acc: f32 = 0.0
+    let safe_w = nonneg_f32(max_w)
+    let max_h: f32 = 10000.0
+    loop (i: u64 = 0u64) {
+        if i >= page_count { break }
+        let sz = if i < sizes.len() { sizes[i] } else { PageSize { w: 1200u32, h: 1800u32 } }
+        let sw = sz.w.to_f32()
+        let sh = sz.h.to_f32()
+        let h: f32 = if sw <= 0.0 || sh <= 0.0 || safe_w <= 0.0 {
+            if safe_w <= 0.0 { 0.0 } else { max_h }
+        } else {
+            let sx = safe_w / sw
+            let sy = max_h / sh
+            let sc = if sx < sy { sx } else { sy }
+            sh * sc
+        }
+        let nonneg_h = nonneg_f32(h)
+        c.heights.push(nonneg_h)
+        acc += nonneg_h
+        c.prefix.push(acc)
+        continue(i + 1u64)
+    }
+    c.max_w = max_w
+    c.page_count = page_count
+    c.dirty = false
+}
+
+/// Finds the largest index `i` in `0..prefix.len()-1` where `prefix[i + 1] <= target`
+/// (i.e. first page whose bottom is strictly greater than `target`).
+@budget(max_heap_allocs: 0)
+fn prefix_first_page_ending_after(prefix: [f32], n: u64, target: f32) -> u64 {
+    let lo: u64 = 0u64
+    let hi: u64 = n
+    while lo < hi {
+        let mid = lo + (hi - lo) / 2u64
+        if prefix[mid + 1u64] <= target {
+            lo = mid + 1u64
+        } else {
+            hi = mid
+        }
+    }
+    lo
+}
+
+/// Returns the half-open page index range `(start, end)` intersecting
+/// `[scroll_y - overscan_px, scroll_y + viewport_h + overscan_px]` in O(log N).
+@budget(max_heap_allocs: 0)
+pub fn webtoon_visible_range_prefix(prefix: [f32], scroll_y: f32, viewport_h: f32, overscan_px: f32) -> (u64, u64) {
+    if prefix.len() <= 1u64 {
+        return (0u64, 0u64)
+    }
+    let n = prefix.len() - 1u64
+    let pad = if overscan_px > 0.0 { overscan_px } else { 0.0 }
+    let vis_top = if scroll_y > pad { scroll_y - pad } else { 0.0 }
+    let raw_bot = scroll_y + viewport_h + pad
+    let vis_bot = if raw_bot > 0.0 { raw_bot } else { 0.0 }
+    if vis_bot <= vis_top {
+        return (0u64, 0u64)
+    }
+    let first = prefix_first_page_ending_after(prefix, n, vis_top)
+    if first >= n || prefix[first] >= vis_bot {
+        return (0u64, 0u64)
+    }
+    // Find first index `j` in `first..n` where `prefix[j] >= vis_bot`.
+    let lo = first + 1u64
+    let hi = n
+    while lo < hi {
+        let mid = lo + (hi - lo) / 2u64
+        if prefix[mid] < vis_bot {
+            lo = mid + 1u64
+        } else {
+            hi = mid
+        }
+    }
+    (first, lo)
+}
+
+/// Computes the 0-indexed page corresponding to `scroll_y` in O(log N) using prefix sums.
+@budget(max_heap_allocs: 0)
+pub fn webtoon_page_at_scroll_prefix(prefix: [f32], scroll_y: f32, viewport_h: f32) -> u64 {
+    if prefix.len() <= 1u64 {
+        return 0u64
+    }
+    let n = prefix.len() - 1u64
+    if n == 1u64 || !std.f32.is_finite(scroll_y) || scroll_y <= 0.5 {
+        return 0u64
+    }
+    let total_h = prefix[n]
+    if total_h <= 0.0 {
+        return 0u64
+    }
+    let safe_vh = if viewport_h > 0.0 && std.f32.is_finite(viewport_h) { viewport_h } else { 0.0 }
+    if scroll_y + safe_vh >= total_h - 1.0 {
+        return n - 1u64
+    }
+    let target_y = scroll_y + safe_vh * 0.5
+    let idx = prefix_first_page_ending_after(prefix, n, target_y)
+    if idx >= n { n - 1u64 } else { idx }
+}

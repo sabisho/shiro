@@ -97,3 +97,53 @@ test "webtoon_page_at_scroll maps scroll offset to active page accurately" {
     assert webtoon_page_at_scroll(varied, 200.0, 800.0) == 1u64
     assert webtoon_page_at_scroll(varied, 2400.0, 800.0) == 2u64
 }
+
+test "webtoon prefix binary search matches linear range and page lookups" {
+    let empty_prefix: Vec<f32> = []
+    assert webtoon_visible_range_prefix(empty_prefix, 0.0, 800.0, 200.0) == (0u64, 0u64)
+    assert webtoon_page_at_scroll_prefix(empty_prefix, 500.0, 800.0) == 0u64
+
+    let single_prefix: Vec<f32> = [0.0, 1200.0]
+    assert webtoon_page_at_scroll_prefix(single_prefix, 400.0, 800.0) == 0u64
+    assert webtoon_visible_range_prefix(single_prefix, 0.0, 800.0, 0.0) == (0u64, 1u64)
+
+    let heights: Vec<f32> = [1000.0, 1000.0, 1000.0, 1000.0, 1000.0]
+    let prefix: Vec<f32> = [0.0, 1000.0, 2000.0, 3000.0, 4000.0, 5000.0]
+    assert webtoon_visible_range_prefix(prefix, 0.0, 800.0, 0.0) == webtoon_visible_range(heights, 0.0, 800.0, 0.0)
+    assert webtoon_visible_range_prefix(prefix, 0.0, 800.0, 300.0) == webtoon_visible_range(heights, 0.0, 800.0, 300.0)
+    assert webtoon_visible_range_prefix(prefix, 1500.0, 1000.0, 0.0) == webtoon_visible_range(heights, 1500.0, 1000.0, 0.0)
+    assert webtoon_visible_range_prefix(prefix, 1500.0, 1000.0, 600.0) == webtoon_visible_range(heights, 1500.0, 1000.0, 600.0)
+    assert webtoon_visible_range_prefix(prefix, 4200.0, 1000.0, 0.0) == webtoon_visible_range(heights, 4200.0, 1000.0, 0.0)
+    assert webtoon_visible_range_prefix(prefix, 6000.0, 800.0, 0.0) == webtoon_visible_range(heights, 6000.0, 800.0, 0.0)
+
+    assert webtoon_page_at_scroll_prefix(prefix, 0.0, 800.0) == webtoon_page_at_scroll(heights, 0.0, 800.0)
+    assert webtoon_page_at_scroll_prefix(prefix, 200.0, 800.0) == webtoon_page_at_scroll(heights, 200.0, 800.0)
+    assert webtoon_page_at_scroll_prefix(prefix, 700.0, 800.0) == webtoon_page_at_scroll(heights, 700.0, 800.0)
+    assert webtoon_page_at_scroll_prefix(prefix, 2100.0, 800.0) == webtoon_page_at_scroll(heights, 2100.0, 800.0)
+    assert webtoon_page_at_scroll_prefix(prefix, 4200.0, 800.0) == webtoon_page_at_scroll(heights, 4200.0, 800.0)
+    assert webtoon_page_at_scroll_prefix(prefix, 9999.0, 800.0) == webtoon_page_at_scroll(heights, 9999.0, 800.0)
+
+    // Variable page heights via WebtoonHeightCache.
+    let sizes: Vec<PageSize> = [
+        PageSize { w: 1000u32, h: 500u32 },
+        PageSize { w: 1000u32, h: 2000u32 },
+        PageSize { w: 1000u32, h: 700u32 },
+    ]
+    let cache = WebtoonHeightCache.new()
+    cache.ensure(sizes, 3u64, 1000.0)
+    assert !cache.dirty
+    assert approx_eq(cache.total_h(), 3200.0, 0.01)
+    assert webtoon_page_at_scroll_prefix(cache.prefix, 0.0, 800.0) == 0u64
+    assert webtoon_page_at_scroll_prefix(cache.prefix, 200.0, 800.0) == 1u64
+    assert webtoon_page_at_scroll_prefix(cache.prefix, 2400.0, 800.0) == 2u64
+
+    // Changing max_w rebuilds cached heights and prefix sums.
+    cache.ensure(sizes, 3u64, 500.0)
+    assert approx_eq(cache.total_h(), 1600.0, 0.01)
+
+    // Invalidating rebuilds after size change.
+    sizes[0] = PageSize { w: 1000u32, h: 1500u32 }
+    cache.invalidate()
+    cache.ensure(sizes, 3u64, 1000.0)
+    assert approx_eq(cache.total_h(), 4200.0, 0.01)
+}

@@ -479,6 +479,73 @@ pub fn OpenCbz.read_zip_index(mut cbz: OpenCbz, zip_index: u64) -> Vec<u8> fails
     out
 }
 
+/// Copies only raw compressed bytes and metadata of `zip_index` into caller-owned `out`.
+/// Holds `archive_slot` only for a fast memcpy; inflate, CRC32, and image decode run lock-free.
+pub fn OpenCbz.copy_raw_entry_into(
+    cbz: OpenCbz,
+    zip_index: u64,
+    mut out: Vec<u8>,
+) -> (zip.Method, u32, u64) fails { SourceReadError } {
+    let entries = cbz.archive.entries()
+    if zip_index >= entries.len() {
+        fail .Zip(.Missing)
+    }
+    let ent = entries[zip_index]
+    let plain_size = ent.uncompressed_size
+    if plain_size > CBZ_MAX_ENTRY_BYTES || plain_size > CBZ_MAX_INFLATE_BYTES {
+        fail .Zip(.EntryTooLarge { size: plain_size, limit: CBZ_MAX_ENTRY_BYTES })
+    }
+    out.clear()
+    let raw_slice = ent.raw_compressed.view_of()
+    if !raw_slice.is_empty() {
+        out.push_bytes(raw_slice)
+    }
+    (ent.method, ent.crc32, plain_size)
+}
+
+/// Inflates (or copies stored) raw ZIP entry bytes and verifies CRC32 outside the archive mutex.
+pub fn inflate_raw_entry_into(
+    method: zip.Method,
+    crc32: u32,
+    plain_size: u64,
+    raw: [u8],
+    mut scratch: std.compress.deflate.InflateScratch,
+    mut out: Vec<u8>,
+) -> u64 fails { SourceReadError } {
+    out.clear()
+    match method {
+        .Stored => {
+            if raw.len() != plain_size { fail .Zip(.SizeMismatch) }
+            if std.hash.crc32(raw) != crc32 { fail .Zip(.CrcMismatch) }
+            if plain_size > 0u64 {
+                out.push_bytes(raw)
+            }
+            plain_size
+        }
+        .Deflated => {
+            if plain_size > CBZ_MAX_INFLATE_BYTES {
+                fail .Zip(.InflatedTooLarge { limit: CBZ_MAX_INFLATE_BYTES })
+            }
+            let opts = std.compress.deflate.Options { max_out: plain_size, size_hint: plain_size }
+            let inflated = std.compress.deflate.inflate_consumed_with_scratch_into(
+                raw,
+                opts,
+                std.compress.deflate.WINDOW,
+                mut scratch,
+                mut out,
+            ) catch {
+                std.compress.deflate.Error.OutputTooLarge => fail .Zip(.InflatedTooLarge { limit: plain_size }),
+                std.compress.deflate.Error.Truncated => fail .Zip(.Truncated),
+                _ => fail .Zip(.Malformed),
+            }
+            if inflated.consumed != raw.len() { fail .Zip(.Malformed) }
+            if inflated.written != plain_size { fail .Zip(.SizeMismatch) }
+            if std.hash.crc32(out.view_of()) != crc32 { fail .Zip(.CrcMismatch) }
+            plain_size
+        }
+    }
+}
+
 /// Decodes a specific ZIP entry index into caller-owned `out`, reusing `cbz.scratch` and `out`.
 pub fn OpenCbz.read_zip_index_into(mut cbz: OpenCbz, zip_index: u64, mut out: Vec<u8>) -> u64 fails { SourceReadError } {
     cbz.archive.bytes_at_into(zip_index, cbz_zip_options(), mut cbz.scratch, mut out) catch { e => fail .Zip(e) }

@@ -74,8 +74,7 @@ pub fn draw_app(mut s: AppState, mut v: ui.View<AppMsg>) {
         } else {
             SpreadSlot { first: s.reader_page_idx, second: .None, is_solo_wide: false }
         }
-        let left_key = "page:${s.reader_chapter_id}:${slot.first}"
-        let left_img = s.tex_cache.pages.peek(left_key) ?? ui.ImageId.none()
+        let left_img = s.reader_page_images.lookup(slot.first) ?? ui.ImageId.none()
         let left_sz = if slot.first < s.reader_page_sizes.len() {
             s.reader_page_sizes[slot.first]
         } else {
@@ -91,8 +90,7 @@ pub fn draw_app(mut s: AppState, mut v: ui.View<AppMsg>) {
         let right_slot: Option<ReaderPageSlot> = if eff_mode is .Spread {
             match slot.second {
                 .Some(ridx) => {
-                    let rk = "page:${s.reader_chapter_id}:$ridx"
-                    let rimg = s.tex_cache.pages.peek(rk) ?? ui.ImageId.none()
+                    let rimg = s.reader_page_images.lookup(ridx) ?? ui.ImageId.none()
                     let rsz = if ridx < s.reader_page_sizes.len() {
                         s.reader_page_sizes[ridx]
                     } else {
@@ -116,24 +114,19 @@ pub fn draw_app(mut s: AppState, mut v: ui.View<AppMsg>) {
         let wt_total_h: f32 = 0.0
         let wt_top_pad: f32 = 0.0
         if eff_mode is .Webtoon && s.reader_page_count > 0u64 {
-            let (heights, total_h) = take_filled_webtoon_heights(mut s)
-            wt_total_h = total_h
-            let (start_i, end_i) = webtoon_visible_range(
-                heights,
+            wt_total_h = ensure_webtoon_height_cache(mut s)
+            let (start_i, end_i) = webtoon_visible_range_prefix(
+                s.wt_height_cache.prefix,
                 s.reader_vp.scroll_y,
                 s.viewport_h,
                 s.viewport_h * 0.75,
             )
-            loop (ti: u64 = 0u64) {
-                if ti >= start_i { break }
-                wt_top_pad += heights[ti]
-                continue(ti + 1u64)
+            if start_i < s.wt_height_cache.prefix.len() {
+                wt_top_pad = s.wt_height_cache.prefix[start_i]
             }
-            s.wt_heights_buf = move heights
             loop (wi: u64 = start_i) {
                 if wi >= end_i { break }
-                let wk = "page:${s.reader_chapter_id}:$wi"
-                let wimg = s.tex_cache.pages.peek(wk) ?? ui.ImageId.none()
+                let wimg = s.reader_page_images.lookup(wi) ?? ui.ImageId.none()
                 let wsz = if wi < s.reader_page_sizes.len() {
                     s.reader_page_sizes[wi]
                 } else {
