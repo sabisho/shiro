@@ -201,6 +201,16 @@ pub fn to_reader_view_mode(m: ReadMode) -> ReaderViewMode {
     }
 }
 
+/// Maps view `ReaderViewMode` back to domain `ReadMode`.
+@budget(max_heap_allocs: 0)
+pub fn to_domain_read_mode(m: ReaderViewMode) -> ReadMode {
+    match m {
+        .Single => .Single,
+        .Spread => .Spread,
+        .Webtoon => .Webtoon,
+    }
+}
+
 /// Returns the leaf directory name from a filesystem path (zero raw paths in UI).
 pub fn folder_leaf_name(path: str) -> str {
     let trimmed = if path.len() > 1u64 && path.ends_with("/") {

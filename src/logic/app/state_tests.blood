@@ -358,3 +358,39 @@ test "dispatch_reader_page_jobs loads visible webtoon pages instead of active_pa
         std.sync.Shared.release_atomic(move cancel)
     }
 }
+
+test "phone draw_app with Spread mode shows single-page counter and skips right page (F3)" {
+    let paths = AppPaths {
+        data_dir: "/tmp/shiro-f3-test",
+        db_path: "/tmp/shiro-f3-test/library.db",
+        thumb_dir: "/tmp/shiro-f3-test/thumbs",
+        themes_dir: "/tmp/shiro-f3-test/themes",
+        home_dir: "/tmp",
+    }
+    let s = AppState.new(move paths)
+    let sh = ui.Window.headless(s.palette.ui_theme())
+    s.route = .Reader { series_id: 1i64, chapter_id: 102i64 }
+    s.viewport_w = 390.0
+    s.viewport_h = 844.0
+    s.reader_mode = .Spread
+    s.reader_page_idx = 12u64
+    s.reader_page_count = 148u64
+    for pi in 0u64..148u64 {
+        s.reader_page_sizes.push(PageSize { w: 400u32, h: 600u32 })
+        s.reader_pages.push(PageEntry { name: "p$pi.png", index: pi, support: .Supported, zip_index: pi })
+    }
+    s.reader_slots = build_spread_layout(s.reader_page_sizes, true)
+    let sc = ui.Scene.new<AppMsg>(390.0, 844.0)
+    draw_app(mut s, mut sc.draft)
+    let rbase = ui.key("reader-keys").child("reader-root")
+    assert sc.draft.decl.find(rbase.child("page-right")).is_none()
+    assert sc.draft.decl.find(rbase.child("spread-stage-12-0")).is_none()
+    let lbl_id = rbase.child("hud-layer").child("hud-bottom-wrap").child("hud-scrubber-pill").child("page-counter")
+    let .Some(cnt_ix) = sc.draft.decl.find(lbl_id) else { assert false; return }
+    let child_ix = cnt_ix.to_u64() + 1u64
+    let at = sc.draft.decl.text_at[child_ix].to_u64()
+    let len = sc.draft.decl.text_len[child_ix].to_u64()
+    let cnt_text = std.bytes.to_str(sc.draft.decl.bytes[at..(at + len)]) ?? ""
+    assert cnt_text == "13 / 148"
+    let _ = sh.is_open()
+}

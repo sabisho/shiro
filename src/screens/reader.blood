@@ -314,6 +314,13 @@ pub fn reader_view<Msg>(
                 align: .Center,
                 justify: .Start,
             })
+            let g_strip = v.open_col("wt-strip", ui.Box {
+                w: .Fill,
+                h: .Hug,
+                gap: 0.0,
+                align: .Center,
+                justify: .Start,
+            })
             let slot_max_w = if props.viewport_w > 920.0 { 920.0 } else { ui.nonneg_f32(props.viewport_w) }
             let n_slots = webtoon_slots.len()
             if n_slots == 0u64 {
@@ -337,6 +344,7 @@ pub fn reader_view<Msg>(
                     v.spacer("wt-bot-spacer", .Fill, .Fixed { pt: rem_h })
                 }
             }
+            v.end(move g_strip)
             v.end(move g_scroll)
         }
         .Spread => {
@@ -406,7 +414,6 @@ pub fn reader_view<Msg>(
     if props.hud_visible {
         let top_pill_st = v.style(surface_pill(p))
         let bot_pill_st = v.style(surface_pill(p))
-        let icon_btn_st = v.style(glassy_icon_btn_style(p))
         let series_st = v.style(text_style(p, FONT_BODY, ui.FACE_SEMIBOLD, FONT_BODY * 1.2, p.ink_primary))
         let vol_st = v.style(tabular_text_style(p, FONT_BODY, ui.FACE_MEDIUM, FONT_BODY * 1.2, p.ink_muted))
         let page_st = v.style(tabular_text_style(p, FONT_META, ui.FACE_SEMIBOLD, FONT_META * 1.2, p.ink_primary))
@@ -620,24 +627,11 @@ pub fn reader_view<Msg>(
             justify: .SpaceBetween,
         })
         // In RTL, left chevron `‹` advances to Next page and right chevron `›` goes to Prev page.
-        let g_sl = v.open_row("scrub-left", ui.Box {
-            w: .Fixed { pt: chev_size },
-            h: .Fixed { pt: chev_size },
-            style: icon_btn_st,
-            align: .Center,
-            justify: .Center,
-        })
-        if props.hud_visible {
-            if props.rtl {
-                v.describe_click_label("Next page")
-                v.on_click(on_next_page())
-            } else {
-                v.describe_click_label("Previous page")
-                v.on_click(on_prev_page())
-            }
+        let left_label = if props.rtl { "Next page" } else { "Previous page" }
+        let left_msg = if props.rtl { on_next_page() } else { on_prev_page() }
+        glass_icon_button(mut v, "scrub-left", p, chev_size, left_label, glassy_icon_btn_style(p), move left_msg) { mut v =>
+            icon_chevron_left(mut v, "ico", 17.0, p.ink_primary)
         }
-        icon_chevron_left(mut v, "ico", 17.0, p.ink_primary)
-        v.end(move g_sl)
 
         // Wires official `scrubber_fraction` & `page_from_scrubber` for interactive RTL-mirrored drag seeking!
         let scrub_ratio = scrubber_fraction(props.page_idx, props.total_pages, props.rtl)
@@ -712,24 +706,11 @@ pub fn reader_view<Msg>(
         })
         v.label_styled(props.page_label, page_st)
         v.end(move g_counter)
-        let g_sr = v.open_row("scrub-right", ui.Box {
-            w: .Fixed { pt: chev_size },
-            h: .Fixed { pt: chev_size },
-            style: icon_btn_st,
-            align: .Center,
-            justify: .Center,
-        })
-        if props.hud_visible {
-            if props.rtl {
-                v.describe_click_label("Previous page")
-                v.on_click(on_prev_page())
-            } else {
-                v.describe_click_label("Next page")
-                v.on_click(on_next_page())
-            }
+        let right_label = if props.rtl { "Previous page" } else { "Next page" }
+        let right_msg = if props.rtl { on_prev_page() } else { on_next_page() }
+        glass_icon_button(mut v, "scrub-right", p, chev_size, right_label, glassy_icon_btn_style(p), move right_msg) { mut v =>
+            icon_chevron_right(mut v, "ico", 17.0, p.ink_primary)
         }
-        icon_chevron_right(mut v, "ico", 17.0, p.ink_primary)
-        v.end(move g_sr)
         v.end(move g_scrub)
         v.end(move g_bot)
         v.end(move g_hud)

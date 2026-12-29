@@ -982,8 +982,12 @@ pub fn dispatch_reader_page_jobs(mut s: AppState, pool: WorkerPool) {
         }
         return
     }
+    let eff_mode = to_domain_read_mode(reader_effective_mode(to_reader_view_mode(s.reader_mode), s.viewport_w))
     s.prefetch_buf.clear()
+    let prev_mode = s.reader_prefetch.mode
+    s.reader_prefetch.mode = eff_mode
     s.reader_prefetch.plan_window(mut s.prefetch_buf)
+    s.reader_prefetch.mode = prev_mode
     for job in s.prefetch_buf {
         if !s.reader_prefetch.is_current(job.gen) { return }
         if !enqueue_reader_page_job(mut s, pool, job.gen, job.page_idx, is_cbz) { break }
@@ -1571,8 +1575,12 @@ pub fn pump_reader_prefetch(
     if !(s.route is .Reader { .. }) || s.reader_page_count == 0u64 {
         return false
     }
+    let eff_mode = to_domain_read_mode(reader_effective_mode(to_reader_view_mode(s.reader_mode), s.viewport_w))
     s.prefetch_buf.clear()
+    let prev_mode = s.reader_prefetch.mode
+    s.reader_prefetch.mode = eff_mode
     s.reader_prefetch.plan_window(mut s.prefetch_buf)
+    s.reader_prefetch.mode = prev_mode
     for job in s.prefetch_buf {
         if !s.reader_prefetch.is_current(job.gen) { return false }
         let key = "page:${s.reader_chapter_id}:${job.page_idx}"
@@ -1670,7 +1678,8 @@ priv fn resolve_key_input(mut s: AppState, key: str, ctrl: bool, shift: bool) ->
 pub fn draw_app(mut s: AppState, mut v: ui.View<AppMsg>) {
     if s.route is .Reader { .. } {
         let eff_mode = reader_effective_mode(to_reader_view_mode(s.reader_mode), s.viewport_w)
-        let slot = if !s.reader_slots.is_empty() {
+        let eff_domain_mode = to_domain_read_mode(eff_mode)
+        let slot = if eff_mode is .Spread && !s.reader_slots.is_empty() {
             let si = slot_index_for_page(s.reader_slots, s.reader_page_idx)
             s.reader_slots[si]
         } else {
@@ -1690,26 +1699,30 @@ pub fn draw_app(mut s: AppState, mut v: ui.View<AppMsg>) {
             height: left_sz.h.to_f32(),
             is_loading: left_img.is_none(),
         }
-        let right_slot: Option<ReaderPageSlot> = match slot.second {
-            .Some(ridx) => {
-                let rk = "page:${s.reader_chapter_id}:$ridx"
-                let rimg = s.tex_cache.pages.peek(rk) ?? ui.ImageId.none()
-                let rsz = if ridx < s.reader_page_sizes.len() {
-                    s.reader_page_sizes[ridx]
-                } else {
-                    PageSize { w: 1200u32, h: 1800u32 }
+        let right_slot: Option<ReaderPageSlot> = if eff_mode is .Spread {
+            match slot.second {
+                .Some(ridx) => {
+                    let rk = "page:${s.reader_chapter_id}:$ridx"
+                    let rimg = s.tex_cache.pages.peek(rk) ?? ui.ImageId.none()
+                    let rsz = if ridx < s.reader_page_sizes.len() {
+                        s.reader_page_sizes[ridx]
+                    } else {
+                        PageSize { w: 1200u32, h: 1800u32 }
+                    }
+                    .Some(ReaderPageSlot {
+                        page_idx: ridx,
+                        image: rimg,
+                        width: rsz.w.to_f32(),
+                        height: rsz.h.to_f32(),
+                        is_loading: rimg.is_none(),
+                    })
                 }
-                .Some(ReaderPageSlot {
-                    page_idx: ridx,
-                    image: rimg,
-                    width: rsz.w.to_f32(),
-                    height: rsz.h.to_f32(),
-                    is_loading: rimg.is_none(),
-                })
+                .None => .None,
             }
-            .None => .None,
+        } else {
+            .None
         }
-        let page_lbl = format_page_counter(slot, s.reader_page_count, s.reader_mode)
+        let page_lbl = format_page_counter(slot, s.reader_page_count, eff_domain_mode)
         let wt_slots: Vec<ReaderPageSlot> = []
         let wt_total_h: f32 = 0.0
         let wt_top_pad: f32 = 0.0

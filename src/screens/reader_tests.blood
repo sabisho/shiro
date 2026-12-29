@@ -207,6 +207,85 @@ test "reader_view emits valid Webtoon scroll layout" {
     assert scene.draft.decl.msg[root_ix.to_u64()].is_some()
 }
 
+test "webtoon strip centers horizontally on wide viewports (F2)" {
+    let text = ui.TestText.default_fractional().as_outline()
+    let p = ThemePalette.blood()
+    let scene = ui.Scene.new<ReaderTestMsg>(1440.0, 900.0)
+    let slots: Vec<ReaderPageSlot> = [sample_slot(0u64), sample_slot(1u64)]
+    let props = ReaderViewProps {
+        series_name: "Solo Leveling",
+        volume_label: "Ch. 1",
+        mode: .Webtoon,
+        rtl: false,
+        hud_visible: true,
+        viewport_w: 1440.0,
+        viewport_h: 900.0,
+        zoom: 1.0,
+        pan_x: 0.0,
+        pan_y: 0.0,
+        page_label: "1 / 2",
+        page_idx: 0u64,
+        total_pages: 2u64,
+        left_slot: sample_slot(0u64),
+        right_slot: .None,
+        webtoon_total_h: 3000.0,
+        webtoon_scroll_y: 0.0,
+        warning_label: "",
+    }
+    reader_view(mut scene.draft, p, props, slots, .Back, .ToggleHud, .CycleDirection, .ToggleSpread, rd_prev, rd_next, rd_seek)
+    let laid = ui.engine.Laid.new(64u64)
+    ui.engine.place(scene.draft.decl, 1440.0, 900.0, text, mut laid)
+    let wt0_id = ui.key("reader-root").child("webtoon-scroll").child("wt-strip").child("wt-0")
+    let .Some(wt0_ix) = scene.draft.decl.find(wt0_id) else { assert false; return }
+    let r = laid.target[wt0_ix]
+    assert r.w == 920.0
+    // (1440 - 920) / 2 = 260pt symmetric horizontal margins
+    assert r.x > 259.0 && r.x < 261.0
+}
+
+test "scrubber chevrons use glass_icon_button with RTL mirroring (F13)" {
+    let p = ThemePalette.blood()
+    let sc_rtl = ui.Scene.new<ReaderTestMsg>(1280.0, 720.0)
+    let props_rtl = ReaderViewProps {
+        series_name: "Vagabond",
+        volume_label: "Vol. 1",
+        mode: .Single,
+        rtl: true,
+        hud_visible: true,
+        viewport_w: 1280.0,
+        viewport_h: 720.0,
+        zoom: 1.0,
+        pan_x: 0.0,
+        pan_y: 0.0,
+        page_label: "2 / 10",
+        page_idx: 1u64,
+        total_pages: 10u64,
+        left_slot: sample_slot(1u64),
+        right_slot: .None,
+        webtoon_total_h: 0.0,
+        webtoon_scroll_y: 0.0,
+        warning_label: "",
+    }
+    reader_view(mut sc_rtl.draft, p, props_rtl, [], .Back, .ToggleHud, .CycleDirection, .ToggleSpread, rd_prev, rd_next, rd_seek)
+    let base = ui.key("reader-root").child("hud-layer").child("hud-bottom-wrap").child("hud-scrubber-pill")
+    let .Some(sl_act) = sc_rtl.draft.decl.find(base.child("scrub-left").child("action")) else { assert false; return }
+    let .Some(sr_act) = sc_rtl.draft.decl.find(base.child("scrub-right").child("action")) else { assert false; return }
+    let .Some(sl_m) = sc_rtl.draft.decl.msg[sl_act.to_u64()] else { assert false; return }
+    let .Some(sr_m) = sc_rtl.draft.decl.msg[sr_act.to_u64()] else { assert false; return }
+    assert sc_rtl.draft.msgs[sl_m.to_u64()] == .NextPage
+    assert sc_rtl.draft.msgs[sr_m.to_u64()] == .PrevPage
+
+    let sc_ltr = ui.Scene.new<ReaderTestMsg>(1280.0, 720.0)
+    let props_ltr = ReaderViewProps { rtl: false, ..props_rtl }
+    reader_view(mut sc_ltr.draft, p, props_ltr, [], .Back, .ToggleHud, .CycleDirection, .ToggleSpread, rd_prev, rd_next, rd_seek)
+    let .Some(sl_ltr) = sc_ltr.draft.decl.find(base.child("scrub-left").child("action")) else { assert false; return }
+    let .Some(sr_ltr) = sc_ltr.draft.decl.find(base.child("scrub-right").child("action")) else { assert false; return }
+    let .Some(sl_lm) = sc_ltr.draft.decl.msg[sl_ltr.to_u64()] else { assert false; return }
+    let .Some(sr_lm) = sc_ltr.draft.decl.msg[sr_ltr.to_u64()] else { assert false; return }
+    assert sc_ltr.draft.msgs[sl_lm.to_u64()] == .PrevPage
+    assert sc_ltr.draft.msgs[sr_lm.to_u64()] == .NextPage
+}
+
 test "reader_scrubber_layout keeps 3- and 4-digit page counters single-line inside pill bounds" {
     let text = ui.TestText.default_fractional().as_outline()
     let p = ThemePalette.blood()
