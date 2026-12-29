@@ -1,86 +1,9 @@
 namespace shiro
 
-// Ctrl+K Quick Switcher modal overlay powered by official `pkg/fuzzy`.
+// Ctrl+K Quick Switcher modal overlay.
+// Pure fuzzy ranking lives in `src/core/library/switcher_rank.blood`.
 // Uses `RADIUS_MODAL`, unified smoked-glass slab (`motion.MORPH.enter`), blocking scrim (`blocks_input: true`),
 // and flat `1pt` hairline result rows (never nested glass). Maximum 10 visible results; zero raw paths.
-
-pub const SWITCHER_MAX_RESULTS: u64 = 10u64
-
-/// Lightweight searchable item for the Quick Switcher.
-pub struct SwitcherItem {
-    pub id: i64
-    pub title: str
-    /// Short tabular metadata (e.g. `"21 / 41"` or `"Ch. 92"`). Never raw filesystem paths.
-    pub meta_label: str
-    /// Quiet kind tag (e.g. `"Series"` or `"Collection"`).
-    pub kind_label: str
-}
-
-/// Ranked fuzzy result pointing back into the caller's `items` slice.
-@derive(Copy, Eq)
-pub struct SwitcherResult {
-    pub item_index: u64
-    pub score: i64
-}
-
-/// Ranks pre-extracted `titles` against `query` using official `pkg/fuzzy` (`Matcher.rank_lines`, smart case)
-/// without cloning title strings on every keystroke. Caps output at `min(max_results, SWITCHER_MAX_RESULTS)`.
-pub fn rank_switcher_titles(
-    titles: [str],
-    query: str,
-    max_results: u64,
-) -> Vec<SwitcherResult> {
-    let limit = std.num.min<u64>(max_results, SWITCHER_MAX_RESULTS)
-    let out: Vec<SwitcherResult> = Vec.with_capacity(std.num.min<u64>(limit, titles.len()))
-    if limit == 0u64 || titles.len() == 0u64 {
-        return out
-    }
-    if query.trim().is_empty() {
-        let count = std.num.min<u64>(titles.len(), limit)
-        loop (i: u64 = 0u64) {
-            if i >= count { break }
-            out.push(SwitcherResult { item_index: i, score: 0i64 })
-            continue(i + 1u64)
-        }
-        return out
-    }
-    let matcher = fuzzy.Matcher.new(.Smart)
-    let ranked = matcher.rank_lines(query, titles, limit, .Fuzzy)
-    for r in ranked {
-        if r.index < titles.len() && out.len() < limit {
-            out.push(SwitcherResult { item_index: r.index, score: r.score })
-        }
-    }
-    out
-}
-
-/// Ranks `items` against `query` using official `pkg/fuzzy` (`Matcher.rank_lines`, smart case).
-/// Caps output strictly at `min(max_results, SWITCHER_MAX_RESULTS)`.
-pub fn rank_switcher_items(
-    items: [SwitcherItem],
-    query: str,
-    max_results: u64,
-) -> Vec<SwitcherResult> {
-    let limit = std.num.min<u64>(max_results, SWITCHER_MAX_RESULTS)
-    if limit == 0u64 || items.len() == 0u64 {
-        return []
-    }
-    if query.trim().is_empty() {
-        let count = std.num.min<u64>(items.len(), limit)
-        let out: Vec<SwitcherResult> = Vec.with_capacity(count)
-        loop (i: u64 = 0u64) {
-            if i >= count { break }
-            out.push(SwitcherResult { item_index: i, score: 0i64 })
-            continue(i + 1u64)
-        }
-        return out
-    }
-    let titles: Vec<str> = Vec.with_capacity(items.len())
-    for item in items {
-        titles.push(item.title.clone())
-    }
-    rank_switcher_titles(titles.view_of(), query, limit)
-}
 
 /// Props for the pure `switcher_modal` view function (items slice borrowed zero-copy).
 pub struct SwitcherProps {

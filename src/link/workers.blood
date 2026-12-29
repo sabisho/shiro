@@ -58,9 +58,9 @@ pub enum ThumbJob {
         thumb_dir: str
         needs_accent: bool
         palette_is_light: bool
-        bg_top: ui.Color
-        bg_bot: ui.Color
-        ink: ui.Color
+        bg_top: color.Rgb
+        bg_bot: color.Rgb
+        ink: color.Rgb
     }
 }
 
@@ -146,16 +146,6 @@ priv fn push_result(res_tx: std.sync.Sink<WorkerResult>, cancel: std.sync.Shared
     let _ = res_tx.send(move res)
 }
 
-priv fn worker_palette_stub(is_light: bool, bg_top: ui.Color, bg_bot: ui.Color, ink: ui.Color) -> ThemePalette {
-    let base = if is_light { ThemePalette.pink_bliss() } else { ThemePalette.blood() }
-    ThemePalette {
-        bg_top,
-        bg_bottom: bg_bot,
-        ink_primary: ink,
-        ..base
-    }
-}
-
 /// Formats a byte total as a compact human-readable thumbnail cache label.
 pub fn format_thumb_bytes_label(total_bytes: u64) -> str {
     if total_bytes >= 1_048_576u64 {
@@ -200,9 +190,9 @@ priv fn exec_load_thumb(
     thumb_dir: str,
     needs_accent: bool,
     palette_is_light: bool,
-    bg_top: ui.Color,
-    bg_bot: ui.Color,
-    ink: ui.Color,
+    bg_top: color.Rgb,
+    bg_bot: color.Rgb,
+    ink: color.Rgb,
     archive_slot: view std.sync.Shared<std.sync.Mutex<ArchiveSlot>>,
     cancel: std.sync.Shared<std.sync.Atomic<bool>>,
 ) -> Option<WorkerResult> needs { std.sys.Fs, std.tasks.Tasks } {
@@ -268,9 +258,15 @@ priv fn exec_load_thumb(
     let accent_top: Option<str> = .None
     let accent_bot: Option<str> = .None
     if needs_accent {
-        let p_stub = worker_palette_stub(palette_is_light, bg_top, bg_bot, ink)
-        let accent = extract_adaptive_backdrop(decoded.rgba, decoded.w.to_u64(), decoded.h.to_u64(), p_stub)
-        let (th, bh) = accent.to_hex_pair()
+        let (th, bh) = extract_adaptive_backdrop_hex(
+            decoded.rgba,
+            decoded.w.to_u64(),
+            decoded.h.to_u64(),
+            palette_is_light,
+            bg_top,
+            bg_bot,
+            ink,
+        )
         accent_top = .Some(th)
         accent_bot = .Some(bh)
     }

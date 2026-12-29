@@ -75,34 +75,6 @@ test "webtoon_visible_range computes half-open range with overscan" {
     assert webtoon_visible_range(heights, 6000.0, 800.0, 0.0) == (0u64, 0u64)
 }
 
-test "scrubber_fraction and page_from_scrubber round-trip for LTR and RTL" {
-    assert approx_eq(scrubber_fraction(0u64, 10u64, false), 0.0, 0.0001)
-    assert approx_eq(scrubber_fraction(9u64, 10u64, false), 1.0, 0.0001)
-    assert approx_eq(scrubber_fraction(0u64, 10u64, true), 1.0, 0.0001)
-    assert approx_eq(scrubber_fraction(9u64, 10u64, true), 0.0, 0.0001)
-
-    let total: u64 = 25u64
-    let i: u64 = 0u64
-    while i < total {
-        let fl = scrubber_fraction(i, total, false)
-        let fr = scrubber_fraction(i, total, true)
-        assert approx_eq(fl + fr, 1.0, 0.0001)
-        assert page_from_scrubber(fl, total, false) == i
-        assert page_from_scrubber(fr, total, true) == i
-        i += 1u64
-    }
-
-    // Out-of-range clamping and single-page chapter.
-    assert page_from_scrubber(-0.5, 10u64, false) == 0u64
-    assert page_from_scrubber(1.5, 10u64, false) == 9u64
-    assert page_from_scrubber(-0.5, 10u64, true) == 9u64
-    assert page_from_scrubber(1.5, 10u64, true) == 0u64
-    assert page_from_scrubber(0.5, 1u64, false) == 0u64
-    assert page_from_scrubber(0.5, 1u64, true) == 0u64
-    assert scrubber_fraction(0u64, 1u64, false) == 0.0
-    assert scrubber_fraction(0u64, 1u64, true) == 1.0
-}
-
 test "webtoon_page_at_scroll maps scroll offset to active page accurately" {
     let empty: Vec<f32> = []
     assert webtoon_page_at_scroll(empty, 500.0, 800.0) == 0u64

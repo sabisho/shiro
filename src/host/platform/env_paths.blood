@@ -1,0 +1,25 @@
+namespace shiro
+
+// Host OS environment and monotonic clock services (kept out of pure `src/core/`).
+
+/// Resolves XDG-standard offline storage paths (fallback `$HOME/.local/share/shiro`).
+pub fn resolve_app_paths() -> AppPaths needs { std.sys.Env } {
+    let home = std.sys.Env.var("HOME") ?? "."
+    let xdg_data = std.sys.Env.var("XDG_DATA_HOME") ?? ""
+    let data_base = if xdg_data.is_empty() { "${home}/.local/share" } else { xdg_data }
+    let xdg_cfg = std.sys.Env.var("XDG_CONFIG_HOME") ?? ""
+    let cfg_base = if xdg_cfg.is_empty() { "${home}/.config" } else { xdg_cfg }
+    let data_dir = "${data_base}/shiro"
+    AppPaths {
+        data_dir: data_dir.clone(),
+        db_path: "${data_dir}/library.db",
+        thumb_dir: "${data_dir}/thumbs",
+        themes_dir: "${cfg_base}/shiro/themes",
+        home_dir: home,
+    }
+}
+
+/// Current monotonic timestamp in milliseconds.
+pub fn mono_now_ms() -> u64 needs { std.sys.Clock } {
+    std.sys.Clock.now() / 1_000_000u64
+}

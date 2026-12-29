@@ -1,0 +1,29 @@
+namespace shiro
+
+test "discover_custom_themes loads valid files and warns on malformed ones using MemFs" {
+    provide { std.sys.MemFs() } {
+        let dir = "/themes"
+        std.sys.Fs.make_dir_all(dir) catch { _ => { assert false; return } }
+        let ok_src = """
+name = "Alpha"
+bg_top = "#111217"
+bg_bottom = "#181A22"
+accent_a = "#B01E38"
+accent_b = "#CF2A46"
+ink_primary = "#E8E8EC"
+"""
+        std.sys.write_text("/themes/alpha.toml", ok_src) catch { _ => { assert false; return } }
+        std.sys.write_text("/themes/broken.toml", "name = \"oops") catch { _ => { assert false; return } }
+        std.sys.write_text("/themes/readme.txt", "ignored") catch { _ => { assert false; return } }
+
+        let (entries, warnings) = discover_custom_themes(dir)
+        assert entries.len() == 1u64
+        assert entries[0u64].name == "Alpha"
+        assert warnings.len() == 1u64
+        assert warnings[0u64].file == "broken.toml"
+
+        let (empty_e, empty_w) = discover_custom_themes("/does-not-exist")
+        assert empty_e.len() == 0u64
+        assert empty_w.len() == 0u64
+    }
+}

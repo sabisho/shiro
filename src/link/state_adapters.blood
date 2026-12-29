@@ -1,0 +1,85 @@
+namespace shiro
+
+// Bridge adapters mapping pure `app-core` types to `app-ui` / `app` types.
+
+/// Single-source metadata for built-in theme presets.
+pub struct BuiltinThemeSpec {
+    pub id: PresetId
+    pub key: str
+    pub switcher_id: i64
+}
+
+pub const BUILTIN_THEMES: [BuiltinThemeSpec; 4] = [
+    BuiltinThemeSpec { id: .Blood, key: "blood", switcher_id: -101i64 },
+    BuiltinThemeSpec { id: .Gruvbox, key: "gruvbox", switcher_id: -102i64 },
+    BuiltinThemeSpec { id: .TokyoNight, key: "tokyo-night", switcher_id: -103i64 },
+    BuiltinThemeSpec { id: .PinkBliss, key: "pink-bliss", switcher_id: -104i64 },
+]
+
+/// Returns the built-in theme key for a Command Palette item id, if it matches one.
+pub fn builtin_theme_key_for_switcher_id(id: i64) -> Option<str> {
+    for bt in BUILTIN_THEMES {
+        if bt.switcher_id == id {
+            return .Some(bt.key.clone())
+        }
+    }
+    .None
+}
+
+/// Builds the full list of theme options (4 built-in presets + loaded custom TOML themes).
+pub fn build_theme_options(customs: [CustomThemeEntry]) -> Vec<SettingsThemeOption> {
+    let opts: Vec<SettingsThemeOption> = Vec.with_capacity(BUILTIN_THEMES.len() + customs.len())
+    for bt in BUILTIN_THEMES {
+        opts.push(SettingsThemeOption {
+            id_key: bt.key.clone(),
+            label: preset_name(bt.id),
+            is_custom: false,
+        })
+    }
+    for c in customs {
+        opts.push(SettingsThemeOption {
+            id_key: "custom:${c.file}",
+            label: c.name.clone(),
+            is_custom: true,
+        })
+    }
+    opts
+}
+
+/// Resolves a theme key into a concrete `ThemePalette` (defaults cleanly to Blood).
+pub fn resolve_palette(key: str, customs: [CustomThemeEntry]) -> ThemePalette {
+    for bt in BUILTIN_THEMES {
+        if bt.key == key {
+            return ThemePalette.for_preset(bt.id)
+        }
+    }
+    if key.starts_with("custom:") {
+        let fname = key[7..key.len()]
+        for c in customs {
+            if c.file == fname {
+                return c.palette
+            }
+        }
+    }
+    ThemePalette.blood()
+}
+
+/// Maps domain `ReadMode` to view `ReaderViewMode`.
+@budget(max_heap_allocs: 0)
+pub fn to_reader_view_mode(m: ReadMode) -> ReaderViewMode {
+    match m {
+        .Single => .Single,
+        .Spread => .Spread,
+        .Webtoon => .Webtoon,
+    }
+}
+
+/// Maps view `ReaderViewMode` back to domain `ReadMode`.
+@budget(max_heap_allocs: 0)
+pub fn to_domain_read_mode(m: ReaderViewMode) -> ReadMode {
+    match m {
+        .Single => .Single,
+        .Spread => .Spread,
+        .Webtoon => .Webtoon,
+    }
+}

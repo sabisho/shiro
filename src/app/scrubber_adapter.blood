@@ -1,0 +1,53 @@
+namespace shiro
+
+// Official `ui.kit` slider adapter for the Reader scrubber (kept out of pure `src/core/`).
+
+/// Builds the `ui.kit.SliderSpec` backing the Reader scrubber for `total_pages`.
+@budget(max_heap_allocs: 0)
+pub fn scrubber_spec(total_pages: u64, width: f32) -> ui.kit.SliderSpec {
+    let max_idx = if total_pages <= 1u64 { 0u64 } else { total_pages - 1u64 }
+    ui.kit.SliderSpec {
+        min: 0.0,
+        max: max_idx.to_f32(),
+        step: 1.0,
+        width,
+        disabled: total_pages <= 1u64,
+    }
+}
+
+/// Maps `page_idx` in `0..total_pages` to a normalized scrubber position in `0.0..=1.0`
+/// using `ui.kit.slider_ratio`. Mirrors (`1.0 - f`) when `rtl == true`.
+@budget(max_heap_allocs: 0)
+pub fn scrubber_fraction(page_idx: u64, total_pages: u64, rtl: bool) -> f32 {
+    if total_pages <= 1u64 {
+        return if rtl { 1.0 } else { 0.0 }
+    }
+    let spec = scrubber_spec(total_pages, 1.0)
+    let f = ui.kit.slider_ratio(page_idx.to_f32(), spec)
+    if rtl { 1.0 - f } else { f }
+}
+
+/// Maps a normalized scrubber position `ratio` in `0.0..=1.0` back to a page index
+/// in `0..total_pages` using `ui.kit.slider_from_ratio`, honoring RTL mirroring.
+@budget(max_heap_allocs: 0)
+pub fn page_from_scrubber(ratio: f32, total_pages: u64, rtl: bool) -> u64 {
+    if total_pages <= 1u64 {
+        return 0u64
+    }
+    let max_idx = total_pages - 1u64
+    if ratio != ratio {
+        return if rtl { max_idx } else { 0u64 }
+    }
+    let r = clamp_f32(ratio, 0.0, 1.0)
+    let logical = if rtl { 1.0 - r } else { r }
+    let spec = scrubber_spec(total_pages, 1.0)
+    let val = ui.kit.slider_from_ratio(logical, spec)
+    let idx = (val + 0.5).to_i64()
+    if idx <= 0 {
+        0u64
+    } else if idx.to_u64() > max_idx {
+        max_idx
+    } else {
+        idx.to_u64()
+    }
+}

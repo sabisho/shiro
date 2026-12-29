@@ -65,11 +65,27 @@ pub enum InputAction {
     ZoomReset
 }
 
+/// Pure framework-independent key descriptor for `ShortcutTableRow`.
+@derive(Copy, Eq, Hash, Show)
+pub enum ShortcutKey {
+    Escape
+    Enter
+    Backspace
+    Space
+    Up
+    Down
+    Left
+    Right
+    PageUp
+    PageDown
+    Char { ch: u8 }
+}
+
 /// One row of the single canonical shortcut table.
 /// Rows with non-empty `display_keys` populate `shortcuts_registry()` (Settings & Help).
 pub struct ShortcutTableRow {
     pub bind_scope: ShortcutScope
-    pub key: ui.KeyIn
+    pub key: ShortcutKey
     pub ctrl: bool
     pub cmd: bool
     pub shift: bool
@@ -199,44 +215,6 @@ pub fn shortcuts_registry() -> Vec<ShortcutDef> {
         }
     }
     out
-}
-
-/// Registers every `ui.View.key` binding for `scope` directly from `shortcut_table()`.
-/// In `.Modal`, ONLY modal-safe keys are bound so background shortcuts cannot fire.
-pub fn bind_scope_keys<Msg>(
-    mut v: ui.View<Msg>,
-    scope: InputScope,
-    allow_backspace: bool,
-    help_open: bool,
-    make_msg: |str, bool, bool| -> Msg,
-) {
-    let table = shortcut_table()
-    for row in table {
-        let should_bind = match scope {
-            .Modal => row.bind_scope is .Modal,
-            .Reader => row.bind_scope is .Global || row.bind_scope is .Reader,
-            .Library | .Continue | .Collections | .Detail | .Settings => {
-                row.bind_scope is .Global || row.bind_scope is .Shell
-            }
-        }
-        if !should_bind {
-            continue
-        }
-        if row.key_name == "Backspace" && !allow_backspace {
-            continue
-        }
-        // Normalize Cmd+K / Cmd+R to `ctrl: true` so `resolve_key` uses one platform-agnostic chord.
-        let eff_ctrl = row.ctrl || row.cmd
-        v.key(
-            row.key,
-            ui.Mods { cmd: row.cmd, shift: row.shift, ctrl: row.ctrl },
-            make_msg(row.key_name, eff_ctrl, row.shift),
-        )
-    }
-    // Allow `?` to toggle the Help modal closed while it is open (never opens it over another modal).
-    if scope is .Modal && help_open {
-        v.key(.Char { ch: '?' }, ui.Mods {}, make_msg("?", false, false))
-    }
 }
 
 /// Resolves a key press within `scope` using zero heap allocations.

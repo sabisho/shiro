@@ -14,43 +14,6 @@ priv fn sw_query(move _q: str) -> SwitcherTestMsg { .Query }
 priv fn sw_focus(_id: ui.Id) -> SwitcherTestMsg { .Query }
 priv fn sw_select(id: i64) -> SwitcherTestMsg { .Select { id } }
 
-test "rank_switcher_items ranks fuzzy matches and enforces max 10 cap" {
-    let items: Vec<SwitcherItem> = [
-        SwitcherItem { id: 1i64, title: "Berserk", meta_label: "41 / 41", kind_label: "Series" },
-        SwitcherItem { id: 2i64, title: "Blame!", meta_label: "10 / 10", kind_label: "Series" },
-        SwitcherItem { id: 3i64, title: "Vagabond", meta_label: "21 / 37", kind_label: "Series" },
-        SwitcherItem { id: 4i64, title: "Vinland Saga", meta_label: "18 / 27", kind_label: "Series" },
-    ]
-    // Empty query returns input order
-    let all = rank_switcher_items(items, "", 10u64)
-    assert all.len() == 4u64
-    assert all[0u64].item_index == 0u64
-
-    // Fuzzy query ranks matching title first
-    let v_hits = rank_switcher_items(items, "vgbd", 10u64)
-    assert v_hits.len() >= 1u64
-    assert items[v_hits[0u64].item_index].id == 3i64
-
-    // Non-matching query returns empty
-    let none = rank_switcher_items(items, "zzzzqqq", 10u64)
-    assert none.is_empty()
-
-    // Strict cap <= 10 even when caller asks for 50
-    let many: Vec<SwitcherItem> = Vec.with_capacity(30u64)
-    loop (i: u64 = 0u64) {
-        if i >= 30u64 { break }
-        many.push(SwitcherItem {
-            id: i.to_i64(),
-            title: "Manga $i",
-            meta_label: "1 / 1",
-            kind_label: "Series",
-        })
-        continue(i + 1u64)
-    }
-    let capped = rank_switcher_items(many, "", 50u64)
-    assert capped.len() == SWITCHER_MAX_RESULTS
-}
-
 test "switcher_modal emits zero nodes when closed and renders results when open" {
     let p = ThemePalette.tokyo_night()
     let sh = ui.Window.headless(p.ui_theme())

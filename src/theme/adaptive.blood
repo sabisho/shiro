@@ -191,3 +191,23 @@ pub fn extract_adaptive_backdrop(
         bottom: clamp_backdrop_contrast(sec, palette.bg_bottom, palette.ink_primary, palette.is_light),
     }
 }
+
+/// Worker-safe adaptive backdrop extractor using framework-independent `color.Rgb` inputs.
+pub fn extract_adaptive_backdrop_hex(
+    rgba: [u8],
+    width: u64,
+    height: u64,
+    is_light: bool,
+    bg_top: color.Rgb,
+    bg_bot: color.Rgb,
+    ink: color.Rgb,
+) -> (str, str) needs { std.tasks.Tasks } {
+    let base = if is_light { ThemePalette.pink_bliss() } else { ThemePalette.blood() }
+    let p_stub = ThemePalette {
+        bg_top: ui.Color { r: bg_top.r, g: bg_top.g, b: bg_top.b, a: 1.0 },
+        bg_bottom: ui.Color { r: bg_bot.r, g: bg_bot.g, b: bg_bot.b, a: 1.0 },
+        ink_primary: ui.Color { r: ink.r, g: ink.g, b: ink.b, a: 1.0 },
+        ..base
+    }
+    extract_adaptive_backdrop(rgba, width, height, p_stub).to_hex_pair()
+}

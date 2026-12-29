@@ -76,9 +76,9 @@ pub fn dispatch_cover_jobs(mut s: AppState, pool: WorkerPool) {
             thumb_dir: s.paths.thumb_dir.clone(),
             needs_accent: s.cover_sources[i].needs_accent,
             palette_is_light: s.palette.is_light,
-            bg_top: s.palette.bg_top,
-            bg_bot: s.palette.bg_bottom,
-            ink: s.palette.ink_primary,
+            bg_top: color.Rgb.new(s.palette.bg_top.r, s.palette.bg_top.g, s.palette.bg_top.b),
+            bg_bot: color.Rgb.new(s.palette.bg_bottom.r, s.palette.bg_bottom.g, s.palette.bg_bottom.b),
+            ink: color.Rgb.new(s.palette.ink_primary.r, s.palette.ink_primary.g, s.palette.ink_primary.b),
         }
         if pool.submit_thumb(s.thumb_rr, move job) {
             s.thumb_rr = !s.thumb_rr
