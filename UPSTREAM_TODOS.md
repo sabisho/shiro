@@ -1,6 +1,6 @@
 # Upstream `pkg/ui` Tracking TODOs
 
-This file tracks temporary workarounds where Blood `0.0.25`'s vendored `pkg/ui` (identical to `0.0.24` — zero `pkg/` or `std/` changes shipped in `v0.0.25`) does not yet ship an official cross-platform API. When upstream Blood adds each official capability, delete the temporary code and migrate cleanly.
+This file tracks temporary workarounds where Blood `0.0.26`'s vendored `pkg/ui` does not yet ship an official cross-platform API. When upstream Blood adds each official capability, delete the temporary code and migrate cleanly.
 
 ---
 
@@ -9,7 +9,7 @@ This file tracks temporary workarounds where Blood `0.0.25`'s vendored `pkg/ui` 
 - **Why it exists today:**
   - `pkg/ui/desktop/mac/desktop_mac.m` implements real native `NSOpenPanel` (Finder) on macOS.
   - `pkg/ui/desktop/win/desktop_win.c` implements real native `IFileOpenDialog` (Explorer) on Windows (single-type only: cannot mix files + dirs in one dialog).
-  - `pkg/ui/desktop/desktop_stub.c` unconditionally returns `BLOOD_DESKTOP_ERR_UNSUPPORTED` on Linux (no XDG `org.freedesktop.portal.FileChooser` backend in Blood `0.0.25`).
+  - `pkg/ui/desktop/desktop_stub.c` unconditionally returns `BLOOD_DESKTOP_ERR_UNSUPPORTED` on Linux (no XDG `org.freedesktop.portal.FileChooser` backend in Blood `0.0.26`).
   - `pkg/ui/desktop/system.blood` only targets `macos`, `linux`, and `windows` (no Android `ACTION_OPEN_DOCUMENT_TREE` or iOS `UIDocumentPickerViewController` yet).
 - **Temporary code to remove when upstream ships:**
   - `src/platform/linux_portal.blood`
@@ -30,11 +30,13 @@ This file tracks temporary workarounds where Blood `0.0.25`'s vendored `pkg/ui` 
 ## UT-2: Official Cross-Platform Momentum / Inertial Scrolling (`pkg/ui`)
 
 - **Why it exists today:**
-  - Blood `0.0.25`'s `pkg/ui` has **no** app-side momentum/inertial scroll engine. `pkg/ui/routing/ephemera.blood:570-586` implements:
+  - Blood `0.0.26`'s `pkg/ui` has **no** app-side momentum/inertial scroll engine. `pkg/ui/routing/ephemera.blood:602-616` implements:
     - `Ephemera.scroll_by`: immediate snap (`Sprung.rest(to)`), zero velocity/deceleration.
     - `Ephemera.pan`: explicitly documents `"Momentum is the OS's: it sends more pans."`
-  - On Linux Wayland, `pkg/ui/linux/wayland_linux.c:714-725` emits raw `EV_SCROLL` events **without** `phase`, `momentum_phase`, or `precise` bits (and `ptr_stop` / `ptr_discrete` are empty no-ops) — so Wayland neither coasts nor triggers `overscroll: .Stretch`.
-  - Still open on upstream `dev` (post-`v0.0.25`): `#4204` (Linux Wayland touchpad momentum), `#4821` (mouse wheel glide), `#519` (iOS momentum), `#1633` (Android momentum), `#5881` / `#1390` (app-driven `v.scroll`). Merged on `dev` only: `#7590` (binds existing OS-driven fling momentum to its scroll target and absorbs stop tap).
+  - **What shipped in `v0.0.26`:**
+    - Improved OS-driven fling momentum binding, stop-tap absorption, `Scene.absorb_fling`, `fit_scrolls`, touch-scroll hover suppression, and overscroll `Stretch` physics/tests (`scroll_phase_tests.blood`, `scroll_fit_tests.blood`, `touch_scroll_hover_tests.blood`, `overscroll_tests.blood`).
+    - On Linux Wayland, `pkg/ui/linux/wayland_linux.c:898-915` **still** emits raw `EV_SCROLL` events **without** `phase`, `momentum_phase`, or `precise` bits (and `ptr_stop` / `ptr_discrete` remain empty no-ops) — so Wayland neither coasts nor triggers `overscroll: .Stretch`.
+  - Still open on upstream: `#4204` (Linux Wayland touchpad momentum), `#4821` (mouse wheel glide), `#519` (iOS momentum), `#1633` (Android momentum), `#5881` / `#1390` (app-driven `v.scroll`).
 - **Current official API used in `shiro`:**
   - `ui.Style { overscroll: .Stretch }` across scroll views (`src/screens/library.blood`, `src/screens/continue.blood`, `src/screens/collections.blood`, `src/screens/detail.blood`, `src/screens/reader.blood`, `src/screens/settings.blood`, `src/shell/frame.blood`).
 - **Replacement trigger:**
@@ -55,7 +57,7 @@ This file tracks temporary workarounds where Blood `0.0.25`'s vendored `pkg/ui` 
     - `kind == 2` / `kind == 3`: `Glass.Surface` / `Glass.Pill` optical rim, Fresnel glow, top-down wash, and specular catch-light
     - `kind == 4`: radial Gaussian glow
     - `kind == 5`: rounded 2-stop linear gradient
-  - Unlike macOS Metal (`QUAD_FROST` multi-pass blur), Linux WGSL has **no** intra-window backdrop-blur pass over previously rendered app quads.
+  - Unlike macOS Metal (`QUAD_FROST` multi-pass blur, promoted to active capability `UI_CAP_QUAD_FROST` bit 18 in `v0.0.26`), Linux WGSL has **no** intra-window backdrop-blur pass over previously rendered app quads. (`v0.0.26` updated `shaders.wgsl.inc` with `frag_pt` / `sharp_fill_cov` precision fixes only.)
 - **Current mitigation in `shiro`:**
   - Enhanced `ThemePalette.glass_rim_spec()` (`glow`, `sheen`, `corner`, `wash`), crisp `1pt` rims, and deeper Tablet slide-over drawer scrim (`0.58` dark / `0.36` light) for clean floating separation without blur.
 - **Replacement trigger:**
@@ -66,7 +68,7 @@ This file tracks temporary workarounds where Blood `0.0.25`'s vendored `pkg/ui` 
 ## UT-4: Random-Access / Streaming Archive Reader in `pkg/zip`
 
 - **Why it exists today:**
-  - Blood `0.0.25`'s `zip.Archive` only exposes `from_bytes` / `from_bytes_with`, requiring the entire CBZ archive to be read into RAM via `std.sys.Fs.read` just to list pages, read `ComicInfo.xml`, or extract a single cover.
+  - Blood `0.0.26`'s `zip.Archive` still only exposes `from_bytes` / `from_bytes_with`, requiring the entire CBZ archive to be read into RAM via `std.sys.Fs.read` just to list pages, read `ComicInfo.xml`, or extract a single cover. (`v0.0.26` added trailing zero-padding support in `zip/directory.blood`, not streaming I/O.)
   - Inside `Archive.from_bytes_with` (`pkg/zip/zip.blood:241`), every entry's compressed payload is additionally copied via `zip_copy(data[start..entry_end])` into a separate `Vec<u8>`. Opening an archive therefore temporarily holds **~2× the archive size** in heap RAM during parse (e.g., ~1.66 GiB peak for an 832 MiB omnibus volume), and `Archive` holds ~1× the archive size for as long as it stays open.
   - `pkg/zip`'s defaults (`256 MiB` archive, `128 MiB` total uncompressed) are sized for Office documents rather than omnibus CBZ/manga volumes; `shiro` raises `CBZ_MAX_ARCHIVE_BYTES` and `CBZ_MAX_INFLATED_BYTES` to `2 GiB` (`2_147_483_648`) while keeping per-entry caps tight (`32 MiB`). Archives above `2 GiB` (or ZIP64 volumes) cannot be safely read in RAM until upstream ships streaming I/O.
 - **Current mitigation in `shiro`:**
@@ -82,7 +84,7 @@ This file tracks temporary workarounds where Blood `0.0.25`'s vendored `pkg/ui` 
 
 - **Why it exists today:**
   - `pkg/ui/window/caps.blood:23` reserves `CAP_FILE_DROP` (bit 17) as `CapState.Reserved` — no host backend implements file-drop event delivery yet.
-  - On Wayland, `pkg/ui/linux/wayland_linux.c:253-276` passes `NULL` to `wl_data_offer_accept`, and `wl_clip_dd_motion` / `wl_clip_dd_drop` are empty no-ops.
+  - On Wayland, `pkg/ui/linux/wayland_linux.c:415-425` still passes `NULL` to `wl_data_offer_accept`, and `wl_clip_dd_motion` / `wl_clip_dd_drop` remain empty no-ops.
   - `pkg/ui/ui_host_abi.h` defines no `UI_EV_DROP` event kind.
 - **Current status in `shiro`:**
   - Waiting on upstream `anomalyco/blood#166`. No implementation or vendored patch.
@@ -116,8 +118,8 @@ This file tracks temporary workarounds where Blood `0.0.25`'s vendored `pkg/ui` 
 ## UT-8: Native `disabled` Parameter on `View.button_box` / `View.button_styled` (`pkg/ui`)
 
 - **Why it exists today:**
-  - Blood `0.0.25`'s `pkg/ui` has **no** `disabled` parameter on `View.button_box` / `View.button_styled` (so disabled buttons cannot stay `Kind.Button` with message dispatch suppressed by the widget itself).
-  - Blood `0.0.25` **does** expose the official `ui.DISABLED` accessibility flag (used by `ui.kit.button` at `pkg/ui/kit/button.blood:116` on a non-interactive row).
+  - Blood `0.0.26`'s `pkg/ui` has **no** `disabled` parameter on `View.button_box` / `View.button_styled` (so disabled buttons cannot stay `Kind.Button` with message dispatch suppressed by the widget itself).
+  - Blood `0.0.26` **does** expose the official `ui.DISABLED` accessibility flag (used by `ui.kit.button` on a non-interactive row).
 - **Current mitigation in `shiro`:**
   - `action_button` (`src/components/button.blood`) renders busy/disabled buttons (`Rescan`, `Clear`) as a non-clickable `open_row` with `disabled_btn_style` (no `on_click`, no hover/pressed feedback) and marks it with the official `v.describe(ui.DISABLED, "")` accessibility flag.
 - **Replacement trigger:**
@@ -131,8 +133,8 @@ This file tracks temporary workarounds where Blood `0.0.25`'s vendored `pkg/ui` 
 ## UT-9: Official Programmatic Scroll API (`Scene.scroll_by` / `Scene.scroll_to` / `Cmds`)
 
 - **Why it exists today:**
-  - Blood `0.0.25`'s `pkg/ui` provides **no** public API to scroll an `open_scroll` / `View.scroll` container from code:
-    - `Scene` exposes only read-only queries: `Scene.scroll_of` (`step.blood:416`), `Scene.scroll_range`, and `Scene.scroll_range_below` (`routing/routes.blood:893-900`).
+  - Blood `0.0.26`'s `pkg/ui` provides **no** public API to scroll an `open_scroll` / `View.scroll` container from code:
+    - `Scene` exposes only read-only queries: `Scene.scroll_of` (`step.blood:496`), `Scene.scroll_range_of` (`routing/routes.blood:721`, new in `0.0.26`), `Scene.scroll_range`, and `Scene.scroll_range_below` (`routing/routes.blood:1082-1089`).
     - `Cmds` (`app.blood:52-184`) has no scroll command (`send`, `after`, `focus`, `animate`, `quit`, `fullscreen`, `set_enabled`, `revoke`, `retire` only).
     - `View` (`view.blood:723-961`) only declares scroll containers (`open_scroll`, `scroll`, `scroll_ctx`) with no programmatic offset control.
     - `Scene.eph` (`step.blood:138`) and `ui.engine.Ephemera.scroll_by` (`routing/ephemera.blood:530`) are internal engine state/helpers (not public `Scene`/`View` APIs), and `VList.scroll_to`/`scroll_by` (`slab/fenwick.blood:261-272`) apply only to contiguous gapless `VList` rows, not `open_scroll` webtoon canvases.
@@ -153,7 +155,7 @@ This file tracks temporary workarounds where Blood `0.0.25`'s vendored `pkg/ui` 
 ## UT-10: Public Scrollbar Widget / Indicator API (`pkg/ui`) — `anomalyco/blood#485`
 
 - **Why it exists today:**
-  - Blood `0.0.25`'s `pkg/ui` exposes **no** public scrollbar widget, indicator, or scrollbar styling API for `View.scroll` / `View.open_scroll` / `View.open_list` (nothing in `pkg/ui/kit/`).
+  - Blood `0.0.26`'s `pkg/ui` exposes **no** public scrollbar widget, indicator, or scrollbar styling API for `View.scroll` / `View.open_scroll` / `View.open_list` (nothing in `pkg/ui/kit/`).
   - The only scrollbar code in `pkg/ui` is private (`priv`) inside the terminal emulator pane (`pkg/ui/terminal/render.blood:2115-2425`, `pkg/ui/terminal/session.blood:75,108,413-530`).
   - Public scroll APIs are limited to `View.{open_scroll, scroll, scroll_ctx}`, `View.open_list` + `ui.VList`, `Style.overscroll` (`.None | .Stretch`), `Style.scroll_fade_top: u8`, `ui.ScrollPhase`, and read-only `Scene.{scroll_of, scroll_range, scroll_range_below}`.
 - **Current status in `shiro`:**

@@ -61,7 +61,7 @@ test "pick_resume_chapter_id picks most recently read incomplete, else first unr
     assert pick_resume_chapter_id(chs) == .Some(2i64)
 }
 
-test "dispatch_prepare and dispatch_commit keep draw_app node count stable across clicks" {
+test "dispatch_prepare and dispatch_enqueue keep draw_app node count stable across clicks" {
     provide { std.sys.Host, ui.WindowHost } {
         let td = std.r#test.TempDir.with_prefix("shiro-click-") catch { _ => assert false }
         let base = td.path().clone()
@@ -80,10 +80,11 @@ test "dispatch_prepare and dispatch_commit keep draw_app node count stable acros
         draw_app(mut state, mut scene.draft)
         let first_count = scene.draft.node_count()
 
-        // Simulate clicking ToggleRail using the exact dispatch_prepare/dispatch_commit protocol.
+        // Simulate clicking ToggleRail using the exact dispatch_prepare/dispatch_enqueue protocol.
         let sink = ui.dispatch_prepare(mut scene)
         handle_app_msg(mut state, mut ldb, mut sh, .ToggleRail)
-        ui.dispatch_commit(mut scene, move sink)
+        ui.dispatch_enqueue(mut scene, move sink)
+        ui.start_refresh_draft(mut scene)
         assert state.rail_collapsed
         draw_app(mut state, mut scene.draft)
         let collapsed_count = scene.draft.node_count()
@@ -92,7 +93,8 @@ test "dispatch_prepare and dispatch_commit keep draw_app node count stable acros
         // Simulate navigating to Settings and back.
         let sink2 = ui.dispatch_prepare(mut scene)
         handle_app_msg(mut state, mut ldb, mut sh, .Nav { dest: .Settings })
-        ui.dispatch_commit(mut scene, move sink2)
+        ui.dispatch_enqueue(mut scene, move sink2)
+        ui.start_refresh_draft(mut scene)
         assert state.route is .Settings
         draw_app(mut state, mut scene.draft)
         assert scene.draft.node_count() > 20u64
@@ -100,7 +102,8 @@ test "dispatch_prepare and dispatch_commit keep draw_app node count stable acros
         // Simulate help overlay & toast dismiss.
         let sink3 = ui.dispatch_prepare(mut scene)
         handle_app_msg(mut state, mut ldb, mut sh, .ToggleHelp)
-        ui.dispatch_commit(mut scene, move sink3)
+        ui.dispatch_enqueue(mut scene, move sink3)
+        ui.start_refresh_draft(mut scene)
         assert state.help_open
         draw_app(mut state, mut scene.draft)
         assert scene.draft.node_count() > 30u64

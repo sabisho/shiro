@@ -76,7 +76,7 @@ pub fn is_jxl_magic(bytes: [u8]) -> bool {
 fn is_allowed_format(fmt: image.Format) -> bool {
     match fmt {
         .Png | .Jpeg | .Webp => true,
-        .Gif | .Bmp | .Qoi | .Ppm => false,
+        .Gif | .Bmp | .Qoi | .Ppm | .Tga | .Tiff => false,
     }
 }
 
