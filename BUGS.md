@@ -15,4 +15,4 @@ This file tracks bugs and performance follow-ups intentionally **deferred** duri
 - **`refresh_library_from_db(1500×7)` (~6.2 ms)** and **`refresh_grid_window` fuzzy search (~2.5 ms)** on dirty reloads.
 - **Cold `1440×900` Library frame (`38.9 ms`)** in offscreen rendering (`768×1024`: `10.1 ms`, `390×844`: `2.9 ms`).
 - **`MAX_THUMBS_PER_FRAME = 1`** was lowered from `2` after the `27.7 ms` burst measurement and has not yet been re-benchmarked.
-- **Remaining lint warnings (`200` warnings, `16` advice under `src/`):** mostly `silent_catch` (`71`), `empty_catch_swallow` (`70`), and test-referenced `unwired_export` (`33`).
+- **Remaining lint warnings (`173` warnings, `16` advice under `src/`):** mostly `silent_catch` (`71`), `empty_catch_swallow` (`70`), and test-referenced `unwired_export` (`32`).
