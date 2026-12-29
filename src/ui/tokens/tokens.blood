@@ -14,6 +14,7 @@ pub const BP_DESKTOP: f32 = 1180.0
 pub const BP_TABLET: f32 = 640.0
 pub const BP_READER_SPREAD_DEFAULT: f32 = 900.0
 pub const BP_COMPACT_STACK: f32 = 380.0
+pub const BP_ULTRA_NARROW: f32 = 360.0
 
 // --- Tier 1 Primitive Spacing Scale (points) ---
 pub const SPACE_0: f32 = 0.0

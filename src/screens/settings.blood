@@ -463,7 +463,12 @@ pub fn settings_view<Msg>(
             v.label_styled("Theme", row_title_st)
             v.text("sub", "Built-in presets and custom themes in your themes folder", meta_st)
             v.end(move g_ttxt)
-            let g_tctl = v.open_row("ctl", ui.Box { w: .Hug, h: .Hug, gap: SPACE_8, align: .Center })
+            let is_ultra_narrow = props.viewport_w < BP_ULTRA_NARROW
+            let g_tctl = if is_ultra_narrow {
+                v.open_col("ctl", ui.Box { w: .Fill, h: .Hug, gap: SPACE_8, align: .Start })
+            } else {
+                v.open_row("ctl", ui.Box { w: .Hug, h: .Hug, gap: SPACE_8, align: .Center })
+            }
             theme_swatch_dots(mut v, "swatches", p)
             let g_tsel = v.open_col("theme-sel-wrap", ui.Box { w: .Fixed { pt: sel_w }, h: .Hug })
             themed_select_trigger(
