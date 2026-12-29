@@ -80,51 +80,28 @@ pub fn run_shiro() -> u8 needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys
                         if !(state.library_open_menu is .None) {
                             let root_id = library_root_id(mut scene.draft)
                             let trig_id = library_menu_trigger_id(mut scene.draft, state.library_open_menu)
-                            match (scene.rect_of(root_id), scene.rect_of(trig_id)) {
-                                (.Some(rr), .Some(tr)) => {
-                                    state.library_menu_anchor_top = ui.nonneg_f32(tr.y + tr.h + 4.0 - rr.y)
-                                    state.library_menu_anchor_left = ui.nonneg_f32(tr.x - rr.x)
-                                    state.library_menu_anchor_w = tr.w
-                                }
-                                _ => {
-                                    state.library_menu_anchor_top = -1.0
-                                    state.library_menu_anchor_left = -1.0
-                                    state.library_menu_anchor_w = 0.0
-                                }
-                            }
+                            let m = measure_popover_anchor(scene, root_id, trig_id, SPACE_4)
+                            state.library_menu_anchor_top = m.top
+                            state.library_menu_anchor_left = m.left
+                            state.library_menu_anchor_w = m.width
                         }
                         maybe_load_more_series(mut state, mut ldb)
                     } else if state.route is .Detail { .. } {
                         if state.detail_props.menu_open {
                             let root_id = detail_root_id(mut scene.draft)
                             let more_id = detail_more_button_id(mut scene.draft, state.viewport_w < BP_COMPACT_STACK)
-                            match (scene.rect_of(root_id), scene.rect_of(more_id)) {
-                                (.Some(rr), .Some(mr)) => {
-                                    state.detail_props.menu_anchor_top = ui.nonneg_f32(mr.y + mr.h + 6.0 - rr.y)
-                                    state.detail_props.menu_anchor_left = ui.nonneg_f32(mr.x - rr.x)
-                                }
-                                _ => {
-                                    state.detail_props.menu_anchor_top = -1.0
-                                    state.detail_props.menu_anchor_left = -1.0
-                                }
-                            }
+                            let m = measure_popover_anchor(scene, root_id, more_id, 6.0)
+                            state.detail_props.menu_anchor_top = m.top
+                            state.detail_props.menu_anchor_left = m.left
                         }
                     } else if state.route is .Settings {
                         if !(state.open_menu is .None) {
                             let root_id = settings_root_id(mut scene.draft)
                             let trig_id = settings_menu_trigger_id(mut scene.draft, state.open_menu)
-                            match (scene.rect_of(root_id), scene.rect_of(trig_id)) {
-                                (.Some(rr), .Some(tr)) => {
-                                    state.settings_menu_anchor_top = ui.nonneg_f32(tr.y + tr.h + 4.0 - rr.y)
-                                    state.settings_menu_anchor_left = ui.nonneg_f32(tr.x - rr.x)
-                                    state.settings_menu_anchor_w = tr.w
-                                }
-                                _ => {
-                                    state.settings_menu_anchor_top = -1.0
-                                    state.settings_menu_anchor_left = -1.0
-                                    state.settings_menu_anchor_w = 0.0
-                                }
-                            }
+                            let m = measure_popover_anchor(scene, root_id, trig_id, SPACE_4)
+                            state.settings_menu_anchor_top = m.top
+                            state.settings_menu_anchor_left = m.left
+                            state.settings_menu_anchor_w = m.width
                         }
                     }
                     // Debounced progress write via monotonic deadline (no 60fps tick storm while reading).

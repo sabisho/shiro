@@ -25,6 +25,36 @@ pub struct PopoverAnchorInput {
     pub inner_h: f32
 }
 
+/// Raw measured trigger rect relative to its overlay root container (`-1.0` when unmeasured).
+@derive(Copy, Eq, Show)
+pub struct MeasuredPopoverAnchor {
+    pub top: f32
+    pub left: f32
+    pub width: f32
+}
+
+/// Measures `trig_id` relative to `root_id` in `scene` with vertical offset `gap`.
+/// Returns `(-1.0, -1.0, 0.0)` when either node has not yet been laid out.
+pub fn measure_popover_anchor<Msg>(
+    scene: ui.Scene<Msg>,
+    root_id: ui.Id,
+    trig_id: ui.Id,
+    gap: f32,
+) -> MeasuredPopoverAnchor {
+    match (scene.rect_of(root_id), scene.rect_of(trig_id)) {
+        (.Some(rr), .Some(tr)) => MeasuredPopoverAnchor {
+            top: ui.nonneg_f32(tr.y + tr.h + gap - rr.y),
+            left: ui.nonneg_f32(tr.x - rr.x),
+            width: tr.w,
+        },
+        _ => MeasuredPopoverAnchor {
+            top: -1.0,
+            left: -1.0,
+            width: 0.0,
+        },
+    }
+}
+
 /// Clamps an anchored popover placement within `(content_w, inner_h)` while falling back
 /// cleanly when trigger bounds are unmeasured (`anchor_top < 0` or `anchor_left < 0`).
 @budget(max_heap_allocs: 0)

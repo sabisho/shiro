@@ -530,6 +530,7 @@ pub fn idle_pill_tab_style(p: ThemePalette) -> ui.Style {
         corners: .Capsule,
         color: .Some(p.ink_secondary),
         hover_color: .Some(p.ink_primary),
+        text_align: .Some(.Center),
     }
 }
 

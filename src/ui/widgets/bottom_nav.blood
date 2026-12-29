@@ -1,0 +1,69 @@
+namespace shiro
+
+// Shared floating `.glass-pill` bottom navigation bar built on `open_sliding_pill_bar`.
+// Consumes `[ShellNavItem]` (shared with desktop Sidebar and tablet Drawer) with zero domain enums
+// and caller-owned node IDs/prefixes so zero screen-specific selectors live in `app-ui`.
+
+/// Caller-owned IDs and geometry for `bottom_nav`.
+pub struct BottomNavSpec {
+    pub bar_id: str
+    pub plate_prefix: str
+    pub grid_key: str
+    pub spring_prefix: str
+    pub active_ix: u64
+    pub height_pt: f32 = BOTTOM_NAV_H
+    pub icon_size_pt: f32 = 17.0
+}
+
+/// Renders a floating sliding-plate `.glass-pill` bottom navigation bar with `>= TOUCH_MIN` centered slots.
+pub fn bottom_nav<Msg>(
+    mut v: ui.View<Msg>,
+    p: ThemePalette,
+    spec: BottomNavSpec,
+    items: [ShellNavItem],
+    on_nav_ix: |u64| -> Msg,
+) {
+    if items.is_empty() {
+        return
+    }
+    let dock_idle_st = v.style(idle_pill_tab_style(p))
+    let pill_spec = PillBarSpec {
+        key: spec.bar_id.clone(),
+        plate_prefix: spec.plate_prefix.clone(),
+        grid_key: spec.grid_key.clone(),
+        spring_prefix: spec.spring_prefix.clone(),
+        count: items.len(),
+        active_ix: spec.active_ix,
+        height_pt: spec.height_pt,
+        bar_pad: PILL_BAR_PAD,
+        cell_pad_x: PILL_CELL_PAD_X,
+    }
+    let (g_dock, g_ditems) = open_sliding_pill_bar(mut v, p, pill_spec)
+    loop (i: u64 = 0u64) {
+        if i >= items.len() { break }
+        let item = items[i]
+        let active = spec.active_ix == i
+        let ink = if active { p.ink_primary } else { p.ink_muted }
+        let ico_ink = if active { p.accent_highlight } else { p.ink_muted }
+        let lbl_st = v.style(text_style(p, FONT_META, ui.FACE_SEMIBOLD, FONT_META * 1.1, ink))
+        let g_slot = open_pill_slot(mut v, spec.plate_prefix, i, PILL_CELL_PAD_X)
+        let g_item = v.open_col("${spec.plate_prefix}-$i", ui.Box {
+            w: .Fill,
+            h: .Fill,
+            min_w: TOUCH_MIN,
+            min_h: TOUCH_MIN,
+            style: dock_idle_st,
+            gap: SPACE_4,
+            align: .Center,
+            justify: .Center,
+        })
+        v.describe(if active { ui.SELECTABLE | ui.SELECTED } else { ui.SELECTABLE }, "")
+        v.on_click(on_nav_ix(i))
+        shell_nav_icon(mut v, "ico", item.icon, spec.icon_size_pt, ico_ink)
+        v.label_styled(item.label, lbl_st)
+        v.end(move g_item)
+        v.end(move g_slot)
+        continue(i + 1u64)
+    }
+    close_sliding_pill_bar(mut v, move g_dock, move g_ditems)
+}

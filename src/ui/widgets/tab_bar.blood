@@ -1,0 +1,90 @@
+namespace shiro
+
+// Shared full-width `.glass-pill` segmented tab bar built on `open_sliding_pill_bar`.
+// Accepts caller-owned node IDs/prefixes so zero screen-specific selectors live in `app-ui`.
+// Every slot uses `w: .Fill, h: .Fill` centered layout so hover/active pill bounds match 1:1.
+
+/// Generic tab descriptor consumed by `tab_bar` (zero domain knowledge).
+pub struct TabItem {
+    pub label: str
+    pub icon: Option<TabIcon> = .None
+}
+
+/// Caller-owned IDs and geometry for `tab_bar`.
+pub struct TabBarSpec {
+    pub bar_id: str
+    pub plate_prefix: str
+    pub grid_key: str
+    pub spring_prefix: str
+    pub active_ix: u64
+    pub height_pt: f32
+    pub is_phone: bool
+    pub icon_size_pt: f32 = 16.0
+}
+
+/// Renders a full-width sliding-plate `.glass-pill` tab bar with equal-width centered `h: .Fill` slots.
+pub fn tab_bar<Msg>(
+    mut v: ui.View<Msg>,
+    p: ThemePalette,
+    spec: TabBarSpec,
+    items: [TabItem],
+    on_select: |u64| -> Msg,
+) {
+    if items.is_empty() {
+        return
+    }
+    let idle_tab_st = v.style(idle_pill_tab_style(p))
+    let tab_font_pt: f32 = if spec.is_phone { FONT_TAB_MOBILE } else { FONT_BODY }
+    let tab_line_h: f32 = if spec.is_phone { FONT_TAB_MOBILE * 1.2 } else { FONT_BODY * 1.15 }
+    let tab_txt_active = v.style(text_style(p, tab_font_pt, ui.FACE_SEMIBOLD, tab_line_h, p.ink_primary))
+    let tab_txt_idle = v.style(text_style(p, tab_font_pt, ui.FACE_SEMIBOLD, tab_line_h, p.ink_muted))
+    let pill_spec = PillBarSpec {
+        key: spec.bar_id.clone(),
+        plate_prefix: spec.plate_prefix.clone(),
+        grid_key: spec.grid_key.clone(),
+        spring_prefix: spec.spring_prefix.clone(),
+        count: items.len(),
+        active_ix: spec.active_ix,
+        height_pt: spec.height_pt,
+        bar_pad: PILL_BAR_PAD,
+        cell_pad_x: PILL_CELL_PAD_X,
+    }
+    let (g_bar, g_grid) = open_sliding_pill_bar(mut v, p, pill_spec)
+    loop (ix: u64 = 0u64) {
+        if ix >= items.len() { break }
+        let item = items[ix]
+        let is_active = ix == spec.active_ix
+        let txt_st = if is_active { tab_txt_active } else { tab_txt_idle }
+        let ico_ink = if is_active { p.accent_highlight } else { p.ink_muted }
+        let g_slot = open_pill_slot(mut v, spec.plate_prefix, ix, PILL_CELL_PAD_X)
+        let g_t = if spec.is_phone {
+            v.open_col("${spec.plate_prefix}-$ix", ui.Box {
+                w: .Fill,
+                h: .Fill,
+                style: idle_tab_st,
+                gap: SPACE_2,
+                align: .Center,
+                justify: .Center,
+            })
+        } else {
+            v.open_row("${spec.plate_prefix}-$ix", ui.Box {
+                w: .Fill,
+                h: .Fill,
+                style: idle_tab_st,
+                gap: SPACE_8,
+                align: .Center,
+                justify: .Center,
+            })
+        }
+        v.describe(if is_active { ui.SELECTABLE | ui.SELECTED } else { ui.SELECTABLE }, "")
+        v.on_click(on_select(ix))
+        if item.icon is .Some(ico) {
+            tab_icon(mut v, "ico", ico, spec.icon_size_pt, ico_ink)
+        }
+        v.label_styled(item.label, txt_st)
+        v.end(move g_t)
+        v.end(move g_slot)
+        continue(ix + 1u64)
+    }
+    close_sliding_pill_bar(mut v, move g_bar, move g_grid)
+}

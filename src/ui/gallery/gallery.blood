@@ -14,6 +14,7 @@ pub enum GalleryMsg {
     ChooseOption { idx: u64 }
     ToggleModal
     ToggleSheet
+    SelectNav { idx: u64 }
 }
 
 /// Pure state reducer for the interactive `app-ui` gallery.
@@ -39,7 +40,23 @@ pub fn gallery_update(mut props: GalleryProps, msg: GalleryMsg) {
         }
         .ToggleModal => props.modal_open = !props.modal_open
         .ToggleSheet => props.sheet_open = !props.sheet_open
+        .SelectNav { idx } => props.active_nav = idx
     }
+}
+
+/// Returns the `ui.Id` of `gallery-root` for `measure_popover_anchor`.
+pub fn gallery_root_id<Msg>(mut v: ui.View<Msg>) -> ui.Id {
+    v.scope_id().child("gallery-root")
+}
+
+/// Returns the `ui.Id` of `gallery-select` inside the gallery PageShell card.
+pub fn gallery_select_id<Msg>(mut v: ui.View<Msg>) -> ui.Id {
+    gallery_root_id(mut v)
+        .child("gallery-scroll")
+        .child("gallery-page")
+        .child("gallery-card")
+        .child("gallery-ctrls")
+        .child("gallery-select")
 }
 
 /// Lightweight runnable window entrypoint for inspecting `app-ui` widgets, shells, and themes live.
@@ -61,6 +78,15 @@ pub fn run_gallery() -> u8 needs { ui.WindowHost } {
             .Done => break
             .Draw => {
                 props.viewport_w = scene.draft.width()
+                props.viewport_h = scene.draft.height()
+                if props.select_open {
+                    let root_id = gallery_root_id(mut scene.draft)
+                    let trig_id = gallery_select_id(mut scene.draft)
+                    let m = measure_popover_anchor(scene, root_id, trig_id, SPACE_4)
+                    props.select_anchor_top = m.top
+                    props.select_anchor_left = m.left
+                    props.select_anchor_w = m.width
+                }
                 gallery_view(mut scene.draft, props)
                 let (next_d, next_p) = ui.engine.RunDriver.after_draw(move drv, mut sh, mut scene, 16u64)
                 drv = move next_d
@@ -87,13 +113,18 @@ pub fn run_gallery() -> u8 needs { ui.WindowHost } {
 pub struct GalleryProps {
     pub preset: PresetId = .Blood
     pub active_tab: u64 = 0u64
+    pub active_nav: u64 = 0u64
     pub switch_on: bool = true
     pub select_open: bool = false
     pub selected_option: u64 = 0u64
+    pub select_anchor_top: f32 = -1.0
+    pub select_anchor_left: f32 = -1.0
+    pub select_anchor_w: f32 = 0.0
     pub modal_open: bool = false
     pub sheet_open: bool = false
     pub search_query: str = ""
     pub viewport_w: f32 = 1440.0
+    pub viewport_h: f32 = 900.0
 }
 
 priv fn gallery_noop_query(move _q: str) -> GalleryMsg { .Noop }
@@ -129,31 +160,29 @@ pub fn gallery_view(
     }
     let (g_scroll, g_body) = open_page_shell(mut v, p, page_spec, .None)
 
-    // Theme switcher pill bar
+    // Theme switcher via shared `tab_bar` (centered, full-height `h: .Fill` hover pill matching active plate)
     let themes: [PresetId; 4] = [.Blood, .Gruvbox, .TokyoNight, .PinkBliss]
-    let tab_spec = PillBarSpec {
-        key: "gallery-tabs",
-        plate_prefix: "gtab",
-        grid_key: "gallery-tab-grid",
-        spring_prefix: "gallery-tab",
-        count: 4u64,
-        active_ix: props.active_tab,
-        height_pt: if is_phone { SETTINGS_TAB_H_MOBILE } else { SETTINGS_TAB_H },
-        bar_pad: SPACE_4,
-        cell_pad_x: SPACE_2,
-    }
-    let (g_bar, g_items) = open_sliding_pill_bar(mut v, p, tab_spec)
-    loop (i: u64 = 0u64) {
-        if i >= 4u64 { break }
-        let g_slot = open_pill_slot(mut v, "gtab", i, SPACE_2)
-        let lbl = preset_name(themes[i])
-        let tab_st = v.style(idle_pill_tab_style(p))
-        let h_pt = if is_phone { TOUCH_MIN } else { BTN_REGULAR_H }
-        v.button_box("t-$i", lbl, .Fill, .Fixed { pt: h_pt }, tab_st, .SelectTheme { preset: themes[i] })
-        v.end(move g_slot)
-        continue(i + 1u64)
-    }
-    close_sliding_pill_bar(mut v, move g_bar, move g_items)
+    let tab_items: [TabItem; 4] = [
+        TabItem { label: preset_name(.Blood) },
+        TabItem { label: preset_name(.Gruvbox) },
+        TabItem { label: preset_name(.TokyoNight) },
+        TabItem { label: preset_name(.PinkBliss) },
+    ]
+    tab_bar(
+        mut v,
+        p,
+        TabBarSpec {
+            bar_id: "gallery-tabs",
+            plate_prefix: "gtab",
+            grid_key: "gallery-tab-grid",
+            spring_prefix: "gallery-tab",
+            active_ix: props.active_tab,
+            height_pt: if is_phone { SETTINGS_TAB_H_MOBILE } else { SETTINGS_TAB_H },
+            is_phone,
+        },
+        tab_items,
+        |idx| .SelectTheme { preset: themes[idx] },
+    )
 
     // Surface card: Buttons, Icon Buttons & Inputs
     let g_card = v.open_col("gallery-card", ui.Box {
@@ -235,12 +264,44 @@ pub fn gallery_view(
     ui_button(mut v, "open-modal", "Open Modal", p, .Ghost, .Compact, is_phone, false, .ToggleModal)
     ui_button(mut v, "open-sheet", "Open Sheet", p, .Ghost, .Compact, is_phone, false, .ToggleSheet)
     v.end(move g_ov)
+
+    v.label_styled("Bottom Navigation Bar Preview", section_st)
+    let preview_nav: [ShellNavItem; 4] = [
+        ShellNavItem { label: "Library", icon: .Grid },
+        ShellNavItem { label: "Continue", icon: .Clock },
+        ShellNavItem { label: "Collections", icon: .Bookmark },
+        ShellNavItem { label: "Settings", icon: .Sliders },
+    ]
+    bottom_nav(
+        mut v,
+        p,
+        BottomNavSpec {
+            bar_id: "gallery-bottom-nav",
+            plate_prefix: "gnav",
+            grid_key: "gallery-nav-grid",
+            spring_prefix: "gallery-nav",
+            active_ix: props.active_nav,
+        },
+        preview_nav,
+        |idx| .SelectNav { idx },
+    )
     v.end(move g_card)
 
     close_page_shell(mut v, move g_scroll, move g_body)
 
-    if props.select_open && !is_phone {
-        themed_select_popover(mut v, "gallery-sel-pop", p, opt_labels, .Some(props.selected_option), 148.0, ROW_COMPACT_H, 240.0, SPACE_24, true, gallery_toggle_select, gallery_choose_option)
+    if props.select_open && !is_phone && props.select_anchor_top >= 0.0 && props.select_anchor_left >= 0.0 {
+        let place = clamp_popover_anchor(PopoverAnchorInput {
+            anchor_top: props.select_anchor_top,
+            anchor_left: props.select_anchor_left,
+            anchor_w: props.select_anchor_w,
+            default_w: 148.0,
+            est_h: opt_labels.len().to_f32() * (ROW_COMPACT_H + SPACE_2) + SPACE_8,
+            fallback_top: props.select_anchor_top,
+            fallback_side: props.select_anchor_left,
+            content_w: props.viewport_w,
+            inner_h: props.viewport_h,
+        })
+        themed_select_popover(mut v, "gallery-sel-pop", p, opt_labels, .Some(props.selected_option), place.width_pt, ROW_COMPACT_H, place.top_pt, place.side_pt, place.align_left, gallery_toggle_select, gallery_choose_option)
     }
     if props.modal_open {
         let (g_s, g_a, g_d) = open_modal_shell(mut v, "gallery-modal", p, if is_phone { ui.nonneg_f32(props.viewport_w - SPACE_32) } else { DIALOG_SM_MAX_W }, SPACE_24, SPACE_64, true, gallery_close_modal)

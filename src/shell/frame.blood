@@ -14,13 +14,6 @@ pub const DOCK_INSET: f32 = 12.0
 pub const NAV_DEST_COUNT: u64 = 4u64
 priv const RAIL_MAIN_COUNT: u64 = 3u64
 
-/// Generic navigation destination descriptor consumed by `shell_frame` (zero domain `NavDest`).
-pub struct ShellNavItem {
-    pub label: str
-    pub count_label: str = ""
-    pub icon: ShellNavIcon = .Grid
-}
-
 /// Props controlling the 3-tier adaptive shell chrome.
 pub struct ShellProps {
     pub active_nav_ix: u64 = 0u64
@@ -690,8 +683,7 @@ pub fn shell_frame<Msg>(
                 v.end(move g_tb)
             }
 
-            // Floating Phone Bottom Dock via shared `sliding_pill_bar` (`LEAD`/`TRAIL` sliding plate).
-            let dock_idle_st = v.style(idle_pill_tab_style(p))
+            // Floating Phone Bottom Dock via shared `bottom_nav` (`LEAD`/`TRAIL` sliding plate).
             let g_da = v.open_col("dock-anchor", ui.Box {
                 w: .Fill,
                 h: .Fill,
@@ -699,45 +691,19 @@ pub fn shell_frame<Msg>(
                 align: .Center,
                 justify: .End,
             })
-            let dock_spec = PillBarSpec {
-                key: "bottom-dock",
-                plate_prefix: "dock",
-                grid_key: "dock-items",
-                spring_prefix: "dock",
-                count: nav_items.len(),
-                active_ix: props.active_nav_ix,
-                height_pt: BOTTOM_NAV_H,
-                bar_pad: SPACE_4,
-                cell_pad_x: SPACE_2,
-            }
-            let (g_dock, g_ditems) = open_sliding_pill_bar(mut v, p, dock_spec)
-            loop (i: u64 = 0u64) {
-                if i >= nav_items.len() { break }
-                let item = nav_items[i]
-                let active = props.active_nav_ix == i
-                let ink = if active { p.ink_primary } else { p.ink_muted }
-                let ico_ink = if active { p.accent_highlight } else { p.ink_muted }
-                let lbl_st = v.style(text_style(p, FONT_META, ui.FACE_SEMIBOLD, FONT_META * 1.1, ink))
-                let g_slot = open_pill_slot(mut v, "dock", i, SPACE_2)
-                let g_item = v.open_col("dock-$i", ui.Box {
-                    w: .Fill,
-                    h: .Fill,
-                    min_w: TOUCH_MIN,
-                    min_h: TOUCH_MIN,
-                    style: dock_idle_st,
-                    gap: SPACE_4,
-                    align: .Center,
-                    justify: .Center,
-                })
-                v.describe(if active { ui.SELECTABLE | ui.SELECTED } else { ui.SELECTABLE }, "")
-                v.on_click(on_nav_ix(i))
-                shell_nav_icon(mut v, "ico", item.icon, 17.0, ico_ink)
-                v.label_styled(item.label, lbl_st)
-                v.end(move g_item)
-                v.end(move g_slot)
-                continue(i + 1u64)
-            }
-            close_sliding_pill_bar(mut v, move g_dock, move g_ditems)
+            bottom_nav(
+                mut v,
+                p,
+                BottomNavSpec {
+                    bar_id: "bottom-dock",
+                    plate_prefix: "dock",
+                    grid_key: "dock-items",
+                    spring_prefix: "dock",
+                    active_ix: props.active_nav_ix,
+                },
+                nav_items,
+                on_nav_ix,
+            )
             v.end(move g_da)
         }
     }

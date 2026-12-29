@@ -101,6 +101,13 @@ check_dir_forbidden \
   no-tests \
   src/screens src/shell
 
+# 11. One-way dependency: src/ui/ must never reference src/shell/ functions or types
+check_dir_forbidden \
+  "src/shell/ symbol referenced from src/ui/ (dependency direction must be one-way)" \
+  '\b(shell_frame|ShellProps|shell_content_width|shell_content_top_inset|shell_content_bottom_inset|shell_search_input_id|switcher_modal|SwitcherProps)\b' \
+  all \
+  src/ui
+
 if [[ "$failed" -ne 0 ]]; then
   exit 1
 fi

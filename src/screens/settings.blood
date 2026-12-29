@@ -377,55 +377,28 @@ pub fn settings_view<Msg>(
     })
     v.label_styled("Settings", page_title_st)
 
-    // 1. Persistent full-width `.glass-pill` tab bar via shared `sliding_pill_bar`.
-    let tab_cell_pad_x: f32 = if is_phone { 0.0 } else { 2.0 }
-    let tab_spec = PillBarSpec {
-        key: "settings-tab-bar",
-        plate_prefix: "tab",
-        grid_key: "settings-tab-grid",
-        spring_prefix: "set-tab",
-        count: SETTINGS_TAB_COUNT,
-        active_ix: settings_tab_index(props.active_tab),
-        height_pt: tab_bar_h,
-        bar_pad: if is_phone { 3.0 } else { 6.0 },
-        cell_pad_x: tab_cell_pad_x,
-    }
-    let (g_tab_bar, g_tab_grid) = open_sliding_pill_bar(mut v, p, tab_spec)
-    loop (ix: u64 = 0u64) {
-        if ix >= SETTINGS_TAB_COUNT { break }
-        let tab = settings_tab_at(ix)
-        let is_active = tab == props.active_tab
-        let txt_st = if is_active { tab_txt_active } else { tab_txt_idle }
-        let ico_ink = if is_active { p.accent_highlight } else { p.ink_muted }
-        let g_slot = open_pill_slot(mut v, "tab", ix, tab_cell_pad_x)
-        let g_t = if is_phone {
-            v.open_col("tab-$ix", ui.Box {
-                w: .Fill,
-                h: .Fill,
-                style: idle_tab_st,
-                gap: SPACE_2,
-                align: .Center,
-                justify: .Center,
-            })
-        } else {
-            v.open_row("tab-$ix", ui.Box {
-                w: .Fill,
-                h: .Fill,
-                style: idle_tab_st,
-                gap: SPACE_8,
-                align: .Center,
-                justify: .Center,
-            })
-        }
-        v.describe(if is_active { ui.SELECTABLE | ui.SELECTED } else { ui.SELECTABLE }, "")
-        v.on_click(on_select_tab(tab))
-        settings_tab_icon(mut v, "ico", tab, 16.0, ico_ink)
-        v.label_styled(tab.label(), txt_st)
-        v.end(move g_t)
-        v.end(move g_slot)
-        continue(ix + 1u64)
-    }
-    close_sliding_pill_bar(mut v, move g_tab_bar, move g_tab_grid)
+    // 1. Persistent full-width `.glass-pill` tab bar via shared `tab_bar`.
+    let tab_items: [TabItem; 4] = [
+        TabItem { label: SettingsTab.Appearance.label(), icon: .Some(.Palette) },
+        TabItem { label: SettingsTab.Reader.label(), icon: .Some(.Book) },
+        TabItem { label: SettingsTab.Library.label(), icon: .Some(.Folder) },
+        TabItem { label: SettingsTab.Shortcuts.label(), icon: .Some(.Keyboard) },
+    ]
+    tab_bar(
+        mut v,
+        p,
+        TabBarSpec {
+            bar_id: "settings-tab-bar",
+            plate_prefix: "tab",
+            grid_key: "settings-tab-grid",
+            spring_prefix: "set-tab",
+            active_ix: settings_tab_index(props.active_tab),
+            height_pt: tab_bar_h,
+            is_phone,
+        },
+        tab_items,
+        |ix| on_select_tab(settings_tab_at(ix)),
+    )
 
     let (g_scroll, g_body) = open_page_shell(
         mut v,

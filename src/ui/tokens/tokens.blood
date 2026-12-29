@@ -40,6 +40,8 @@ pub const TOPBAR_H: f32 = SPACE_48
 pub const BOTTOM_NAV_H: f32 = SPACE_64
 pub const SETTINGS_TAB_H: f32 = 56.0
 pub const SETTINGS_TAB_H_MOBILE: f32 = 62.0
+pub const PILL_BAR_PAD: f32 = SPACE_4
+pub const PILL_CELL_PAD_X: f32 = SPACE_2
 
 // --- Tier 3 Component Metrics (private to app-ui conventions, points) ---
 pub const BTN_COMPACT_H: f32 = 34.0
