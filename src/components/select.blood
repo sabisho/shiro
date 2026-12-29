@@ -47,7 +47,7 @@ pub fn themed_select_trigger<Msg>(
     v.describe_click_label(cur_label)
     v.on_click(on_toggle())
     v.label_styled(cur_label, lbl_st)
-    icon_disclosure(mut v, "chev", 12.0, open, p.ink_secondary)
+    icon_chevron_dropdown(mut v, "chev", 12.0, open, p.ink_secondary)
     v.end(move g_trig)
 }
 

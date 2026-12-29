@@ -102,6 +102,10 @@ pub struct DetailViewProps {
     /// Live trigger bounds in `detail-root`-local logical points (negative falls back to estimate).
     pub menu_anchor_top: f32 = -1.0
     pub menu_anchor_left: f32 = -1.0
+    /// When false, `shell_frame` owns the full-bleed backdrop on `shell-root`.
+    pub paint_backdrop: bool = true
+    /// When true, `shell_frame` renders the Back button inside its topbar row (Tablet / collapsed Desktop).
+    pub hide_inline_back: bool = false
 }
 
 /// Returns the `ui.Id` of `detail-root` (inner padded content origin) for exact menu anchoring.
@@ -183,13 +187,17 @@ pub fn detail_view<Msg>(
     let hero_fs = detail_hero_font_size(props.viewport_w)
     let btn_h: f32 = if is_phone { TOUCH_MIN } else { 38.0 }
 
-    let base_backdrop = if props.use_adaptive_backdrop {
-        props.adaptive_backdrop.to_style(p.ink_primary)
+    // Paint backdrop edge-to-edge on `shell-root` when hosted inside `shell_frame` (F6).
+    let backdrop_st = if props.paint_backdrop {
+        let base_backdrop = if props.use_adaptive_backdrop {
+            props.adaptive_backdrop.to_style(p.ink_primary)
+        } else {
+            p.backdrop_style()
+        }
+        v.style(clipped_backdrop_style(base_backdrop))
     } else {
-        p.backdrop_style()
+        v.style(clip_children_style())
     }
-    // Keep `detail-root` flush on the canvas (matching Library/Continue/Collections — no outer card box).
-    let backdrop_st = v.style(clipped_backdrop_style(base_backdrop))
     let cover_base = cover_art_style(p)
     let title_align: Option<ui.TextAlign> = if is_ultra_narrow { .Some(.Center) } else { .Some(.Left) }
     let title_st = v.style(align_style(text_style(p, hero_fs, ui.FACE_BOLD, hero_fs * 1.12, p.ink_primary), title_align))
@@ -221,23 +229,25 @@ pub fn detail_view<Msg>(
         w: .Fill,
         h: .Fill,
         style: scroll_st,
-        pad: ui.Insets.xy(pad_x, if is_phone { 16.0 } else { 24.0 }),
+        pad: ui.Insets.xy(pad_x, if props.hide_inline_back { 8.0 } else if is_phone { 16.0 } else { 24.0 }),
         gap: 24.0,
         align: .Start,
     })
 
-    // Top bar with circular floating unified-glass Back pill (matching shiro-preview.html)
-    let g_tb = v.open_row("top-bar", ui.Box {
-        w: .Fill,
-        h: .Hug,
-        align: .Center,
-        justify: .Start,
-    })
     let back_pill_sz: f32 = if is_phone { TOUCH_MIN } else { 44.0 }
-    glass_icon_button(mut v, "back-btn", p, back_pill_sz, "Back to library", surface_pill(p), move on_back) { mut v =>
-        icon_chevron_left(mut v, "back-ico", 18.0, p.ink_primary)
+    if !props.hide_inline_back {
+        // Top bar with circular floating unified-glass Back pill (matching shiro-preview.html)
+        let g_tb = v.open_row("top-bar", ui.Box {
+            w: .Fill,
+            h: .Hug,
+            align: .Center,
+            justify: .Start,
+        })
+        glass_icon_button(mut v, "back-btn", p, back_pill_sz, "Back to library", surface_pill(p), move on_back) { mut v =>
+            icon_chevron_left(mut v, "back-ico", 18.0, p.ink_primary)
+        }
+        v.end(move g_tb)
     }
-    v.end(move g_tb)
 
     // Editorial Hero (side-by-side on Desktop/Tablet, compact horizontal on Phone >= 380pt,
     // centered vertical stack on ultra-narrow < 380pt; title is always unabridged)
@@ -376,12 +386,12 @@ pub fn detail_view<Msg>(
             on_open_chapter(vol.chapter_id),
         )
         let g_left = v.open_row("left", ui.Box { w: .Fill, h: .Hug, gap: 12.0, align: .Center })
-        if !vol.completed {
-            if vol.progress_pct > 0u64 {
-                v.rect("state-dot", ui.Box { w: .Fixed { pt: 7.0 }, h: .Fixed { pt: 7.0 }, style: dot_st })
-            } else if vol.is_new {
-                v.rect("new-dot", ui.Box { w: .Fixed { pt: 7.0 }, h: .Fixed { pt: 7.0 }, style: dot_new_st })
-            }
+        if !vol.completed && vol.progress_pct > 0u64 {
+            v.rect("state-dot", ui.Box { w: .Fixed { pt: 7.0 }, h: .Fixed { pt: 7.0 }, style: dot_st })
+        } else if !vol.completed && vol.is_new {
+            v.rect("new-dot", ui.Box { w: .Fixed { pt: 7.0 }, h: .Fixed { pt: 7.0 }, style: dot_new_st })
+        } else {
+            v.spacer("dot-slot", .Fixed { pt: 7.0 }, .Fixed { pt: 7.0 })
         }
         if is_phone {
             let g_lt = v.open_col("label-stack", ui.Box { w: .Fill, h: .Hug, gap: 2.0, align: .Start })

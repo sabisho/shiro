@@ -296,6 +296,20 @@ pub fn icon_disclosure<Msg>(mut v: ui.View<Msg>, key: str, size_pt: f32, open: b
     }
 }
 
+/// Dropdown chevron pointing down (`▾`) when closed and up (`▴`) when open.
+pub fn icon_chevron_dropdown<Msg>(mut v: ui.View<Msg>, key: str, size_pt: f32, open: bool, ink: ui.Color) {
+    v.canvas_static(key, ui.Size { w: size_pt, h: size_pt }) { mut c =>
+        let st = ui.canvas.StrokeStyle { width: 1.7, ink }
+        if open {
+            c.line(ui.canvas.Pt { x: size_pt * 0.24, y: size_pt * 0.62 }, ui.canvas.Pt { x: size_pt * 0.50, y: size_pt * 0.36 }, st)
+            c.line(ui.canvas.Pt { x: size_pt * 0.50, y: size_pt * 0.36 }, ui.canvas.Pt { x: size_pt * 0.76, y: size_pt * 0.62 }, st)
+        } else {
+            c.line(ui.canvas.Pt { x: size_pt * 0.24, y: size_pt * 0.38 }, ui.canvas.Pt { x: size_pt * 0.50, y: size_pt * 0.64 }, st)
+            c.line(ui.canvas.Pt { x: size_pt * 0.50, y: size_pt * 0.64 }, ui.canvas.Pt { x: size_pt * 0.76, y: size_pt * 0.38 }, st)
+        }
+    }
+}
+
 /// Semantic navigation icon dispatcher for `NavDest`.
 pub fn nav_dest_icon<Msg>(mut v: ui.View<Msg>, key: str, dest: NavDest, size_pt: f32, ink: ui.Color) {
     match dest {

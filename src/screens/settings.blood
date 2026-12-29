@@ -355,8 +355,8 @@ pub fn settings_view<Msg>(
     // so tab switches have zero card flash and zero vertical text jitter.
     let slab_st = v.style(surface_slab(p, RADIUS_SLAB))
     let idle_tab_st = v.style(idle_pill_tab_style(p))
-    let tab_font_pt: f32 = if is_phone { FONT_KEYCAP } else { FONT_BODY }
-    let tab_line_h: f32 = if is_phone { FONT_KEYCAP * 1.2 } else { FONT_BODY * 1.15 }
+    let tab_font_pt: f32 = if is_phone { FONT_TAB_MOBILE } else { FONT_BODY }
+    let tab_line_h: f32 = if is_phone { FONT_TAB_MOBILE * 1.2 } else { FONT_BODY * 1.15 }
     let tab_txt_active = v.style(text_style(p, tab_font_pt, ui.FACE_SEMIBOLD, tab_line_h, p.ink_primary))
     let tab_txt_idle = v.style(text_style(p, tab_font_pt, ui.FACE_SEMIBOLD, tab_line_h, p.ink_muted))
     let ghost_st = v.style(ghost_btn_style(p))
@@ -379,6 +379,7 @@ pub fn settings_view<Msg>(
     v.label_styled("Settings", page_title_st)
 
     // 1. Persistent full-width `.glass-pill` tab bar via shared `sliding_pill_bar`.
+    let tab_cell_pad_x: f32 = if is_phone { 0.0 } else { 2.0 }
     let tab_spec = PillBarSpec {
         key: "settings-tab-bar",
         plate_prefix: "tab",
@@ -387,8 +388,8 @@ pub fn settings_view<Msg>(
         count: SETTINGS_TAB_COUNT,
         active_ix: settings_tab_index(props.active_tab),
         height_pt: tab_bar_h,
-        bar_pad: if is_phone { 4.0 } else { 6.0 },
-        cell_pad_x: 2.0,
+        bar_pad: if is_phone { 3.0 } else { 6.0 },
+        cell_pad_x: tab_cell_pad_x,
     }
     let (g_tab_bar, g_tab_grid) = open_sliding_pill_bar(mut v, p, tab_spec)
     loop (ix: u64 = 0u64) {
@@ -397,7 +398,7 @@ pub fn settings_view<Msg>(
         let is_active = tab == props.active_tab
         let txt_st = if is_active { tab_txt_active } else { tab_txt_idle }
         let ico_ink = if is_active { p.accent_highlight } else { p.ink_muted }
-        let g_slot = open_pill_slot(mut v, "tab", ix, 2.0)
+        let g_slot = open_pill_slot(mut v, "tab", ix, tab_cell_pad_x)
         let g_t = if is_phone {
             v.open_col("tab-$ix", ui.Box {
                 w: .Fill,
@@ -543,7 +544,8 @@ pub fn settings_view<Msg>(
             v.label_styled("Custom Theme Guide (.toml)", body_st)
             v.end(move g_gt)
             if props.guide_expanded {
-                let code_st = v.style(code_block_style(p))
+                let code_box_st = v.style(code_block_style(p))
+                let code_txt_st = v.style(text_style(p, FONT_META, ui.FACE_MONO, FONT_META * 1.5, p.ink_secondary))
                 let g_gb = v.open_col("guide-body", ui.Box {
                     w: .Fill,
                     h: .Hug,
@@ -561,7 +563,14 @@ pub fn settings_view<Msg>(
                 v.button_box("copy-toml", "Copy", .Hug, .Fixed { pt: btn_h }, ghost_st, move on_copy_toml)
                 v.end(move g_gbtns)
                 v.end(move g_ghdr)
-                v.text_box("guide-toml", TOML_SAMPLE_TEXT, .Fill, .Hug, code_st)
+                let g_code = v.open_col("guide-toml-box", ui.Box {
+                    w: .Fill,
+                    h: .Hug,
+                    style: code_box_st,
+                    align: .Start,
+                })
+                v.text_box("guide-toml", TOML_SAMPLE_TEXT, .Fill, .Hug, code_txt_st)
+                v.end(move g_code)
                 v.text("guide-line-2", "Malformed files are skipped safely with a warning banner so your library stays usable.", meta_st)
                 v.end(move g_gb)
             }

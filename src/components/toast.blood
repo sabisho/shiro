@@ -2,16 +2,19 @@ namespace shiro
 
 // Non-modal floating unified-glass toast pill (`overlay: true, blocks_input: false`).
 
-/// Renders a top-anchored toast pill styled from `ThemePalette` and `ui.kit.ToastTone`.
+/// Renders a floating toast pill styled from `ThemePalette` and `ui.kit.ToastTone`.
+/// When `anchor_bottom` is true (shell views), anchors bottom-right on Desktop/Tablet (`>= 640pt`)
+/// and bottom-center above the floating dock on Phone (`< 640pt`) so top cards stay clear.
 pub fn toast_pill<Msg>(
     mut v: ui.View<Msg>,
     key: str,
     p: ThemePalette,
     message: str,
     tone: ui.kit.ToastTone,
-    top_offset: f32,
+    edge_offset: f32,
     viewport_w: f32,
     move on_dismiss: Msg,
+    anchor_bottom: bool = false,
 ) {
     if message.is_empty() { return }
     let is_phone = viewport_tier(viewport_w) is .Phone
@@ -33,9 +36,18 @@ pub fn toast_pill<Msg>(
     let g_anchor = v.open_col("${key}-anchor", ui.Box {
         w: .Fill,
         h: .Fill,
-        pad: ui.Insets { left: 16.0, top: top_offset, right: 16.0, bottom: 0.0 },
+        pad: if anchor_bottom {
+            ui.Insets {
+                left: 16.0,
+                top: 0.0,
+                right: if is_phone { 16.0 } else { PAGE_PAD },
+                bottom: edge_offset,
+            }
+        } else {
+            ui.Insets { left: 16.0, top: edge_offset, right: 16.0, bottom: 0.0 }
+        },
         align: if is_phone { .Center } else { .End },
-        justify: .Start,
+        justify: if anchor_bottom { .End } else { .Start },
     })
     let g_pill = v.open_row(key, ui.Box {
         w: .Hug,

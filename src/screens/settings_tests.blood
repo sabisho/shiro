@@ -230,6 +230,7 @@ test "settings active plate matches hover tab pill at every width and rail state
                     |move _q| .ReloadThemes,
                     |_id| .ReloadThemes,
                     || .ReloadThemes,
+                    || .ReloadThemes,
                 ) { mut v =>
                     settings_view(mut v, p, set_props, themes, ["Blood"], .Some(0u64), [], sc, [], st_tab, st_toggle_menu, st_theme, .ReloadThemes, .ReloadThemes, .ToggleAdaptive, .CopyToml, .ToggleGuide, st_read_mode, .ToggleRtl, .ToggleCoverOffset, st_fit, st_prefetch, .ToggleAutoHide, .Rescan, .ToggleAutoScan, .ToggleGroupFolders, .ToggleComicInfo, .ClearThumbs, .AddFolder, st_remove_folder, .ResetAll, .ResetPrefs, st_cancel, .ConfirmAction, .CancelConfirm)
                 }

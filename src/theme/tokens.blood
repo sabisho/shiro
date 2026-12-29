@@ -48,6 +48,7 @@ pub const FONT_CARD_TITLE: f32 = 14.0
 pub const FONT_BODY: f32 = 14.0
 pub const FONT_META: f32 = 12.0
 pub const FONT_KEYCAP: f32 = 11.0
+pub const FONT_TAB_MOBILE: f32 = 10.0
 
 /// 3-tier adaptive viewport class.
 @derive(Copy, Eq, Hash, Show)

@@ -1813,7 +1813,20 @@ pub fn draw_app(mut s: AppState, mut v: ui.View<AppMsg>) {
         .Library | .Continue | .Collections => s.has_folders,
         _ => false,
     }
-    let is_phone = viewport_tier(s.viewport_w) is .Phone
+    let tier_now = viewport_tier(s.viewport_w)
+    let is_phone = tier_now is .Phone
+    let is_detail = s.route is .Detail { .. }
+    let detail_topbar_back = is_detail && (tier_now is .Tablet || (tier_now is .Desktop && s.rail_collapsed))
+    let detail_backdrop: Option<ui.Style> = if is_detail {
+        let bd = if s.detail_props.use_adaptive_backdrop {
+            s.detail_props.adaptive_backdrop.to_style(s.palette.ink_primary)
+        } else {
+            s.palette.backdrop_style()
+        }
+        .Some(bd)
+    } else {
+        .None
+    }
     let has_any_modal = s.switcher_open || s.help_open || s.settings_confirm_open || s.detail_props.confirm_dialog_open
     let browse_total = s.collections.len() + s.browse_folders.len()
     let sp = ShellProps {
@@ -1832,13 +1845,17 @@ pub fn draw_app(mut s: AppState, mut v: ui.View<AppMsg>) {
         unread_count_label: if s.unread_total > 0u64 { "${s.unread_total}" } else { "" },
         completed_count_label: if s.completed_total > 0u64 { "${s.completed_total}" } else { "" },
         active_filter: s.filter,
+        backdrop_override: detail_backdrop,
+        show_back_btn: detail_topbar_back,
     }
 
     let saved_detail_confirm = s.detail_props.confirm_dialog_open
     let saved_detail_menu = s.detail_props.menu_open
-    if s.route is .Detail { .. } {
+    if is_detail {
         s.detail_props.selected_idx = s.selected_detail_idx
         s.detail_props.show_selection = s.show_detail_selection
+        s.detail_props.paint_backdrop = false
+        s.detail_props.hide_inline_back = detail_topbar_back
         s.detail_props.confirm_dialog_open = false
         if is_phone { s.detail_props.menu_open = false }
     }
@@ -1859,6 +1876,7 @@ pub fn draw_app(mut s: AppState, mut v: ui.View<AppMsg>) {
         |move query| AppMsg.SearchQuery { query },
         |id| AppMsg.FocusField { id },
         || AppMsg.OpenSwitcher,
+        || AppMsg.Back,
         |mut v| {
             match s.route {
                 .Library => {
@@ -2235,9 +2253,12 @@ pub fn draw_app(mut s: AppState, mut v: ui.View<AppMsg>) {
     if !toast_msg.is_empty() {
         let tier = viewport_tier(s.viewport_w)
         let has_modal = s.switcher_open || s.help_open
-        let has_top_chrome = show_search || (tier is .Tablet) || (tier is .Desktop && s.rail_collapsed)
-        let shell_toast_top: f32 = if has_modal { 14.0 } else if has_top_chrome { 70.0 } else { 20.0 }
-        toast_pill(mut v, "status-toast", s.palette, toast_msg, toast_tone, shell_toast_top, s.viewport_w, AppMsg.DismissToast)
+        if has_modal {
+            toast_pill(mut v, "status-toast", s.palette, toast_msg, toast_tone, 14.0, s.viewport_w, AppMsg.DismissToast, false)
+        } else {
+            let bottom_off: f32 = if tier is .Phone { BOTTOM_NAV_H + DOCK_INSET * 2.0 } else { PAGE_PAD }
+            toast_pill(mut v, "status-toast", s.palette, toast_msg, toast_tone, bottom_off, s.viewport_w, AppMsg.DismissToast, true)
+        }
     }
     v.end(move g_sk)
 }

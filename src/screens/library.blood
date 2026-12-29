@@ -275,7 +275,7 @@ pub fn library_view<Msg>(
         let c_cols = continue_columns(tier)
         let c_gap: f32 = if is_phone { 10.0 } else { GRID_GAP }
         let c_card_w = card_width_for_grid(avail_w, c_cols, c_gap)
-        let max_continue = std.num.min<u64>(continue_items.len(), if is_phone { 3u64 } else { c_cols })
+        let max_continue = std.num.min<u64>(continue_items.len(), if is_phone { 1u64 } else { c_cols })
         let g_cs = v.open_col("continue-section", ui.Box { w: .Fill, h: .Hug, gap: 12.0 })
         v.label_styled("Continue", section_title_st)
         let g_cont = if is_phone {

@@ -89,6 +89,10 @@ pub struct ShellProps {
     pub completed_count_label: str = ""
     /// Active Library status filter for sidebar highlight (`F11`).
     pub active_filter: SeriesFilter = .All
+    /// Optional full-bleed backdrop style override painted edge-to-edge on `shell-root` (e.g. Detail adaptive backdrop).
+    pub backdrop_override: Option<ui.Style> = .None
+    /// When true on Tablet or collapsed Desktop, renders a Back pill inside `topbar-anchor` beside `☰` / expand.
+    pub show_back_btn: bool = false
 }
 
 /// Returns the dynamic count label for `dest`, if provided.
@@ -521,10 +525,11 @@ pub fn shell_frame<Msg>(
     on_search_change: |move str| -> Msg,
     on_focus_input: |ui.Id| -> Msg from {},
     on_open_switcher: || -> Msg from {},
+    on_back: || -> Msg from {},
     body: |mut ui.View<Msg>| -> (),
 ) {
     let tier = viewport_tier(props.viewport_w)
-    let backdrop_st = v.style(p.backdrop_style())
+    let backdrop_st = v.style(props.backdrop_override ?? p.backdrop_style())
     let rail_open: f32 = match tier {
         .Desktop => v.spring("rail-open", if props.rail_collapsed { 0.0 } else { 1.0 }, motion.REFLOW),
         _ => 0.0,
@@ -635,6 +640,11 @@ pub fn shell_frame<Msg>(
                 })
                 if props.rail_collapsed {
                     shell_expand_rail_button(mut v, "expand-rail", p, on_toggle_rail())
+                    if props.show_back_btn {
+                        glass_icon_button(mut v, "topbar-back", p, TOUCH_MIN, "Back to library", surface_pill(p), on_back()) { mut v =>
+                            icon_chevron_left(mut v, "back-ico", 18.0, p.ink_primary)
+                        }
+                    }
                 }
                 if props.show_search_bar {
                     shell_search_capsule(mut v, "search-capsule", p, props.search_query, on_search_change, on_focus_input)
@@ -647,10 +657,15 @@ pub fn shell_frame<Msg>(
                 w: .Fill,
                 h: .Hug,
                 pad: ui.Insets { left: DRAWER_INSET, top: DRAWER_INSET, right: PAGE_PAD, bottom: 0.0 },
-                gap: 12.0,
+                gap: 10.0,
                 align: .Center,
             })
             shell_menu_button(mut v, "menu-btn", p, on_toggle_drawer())
+            if props.show_back_btn {
+                glass_icon_button(mut v, "topbar-back", p, TOUCH_MIN, "Back to library", surface_pill(p), on_back()) { mut v =>
+                    icon_chevron_left(mut v, "back-ico", 18.0, p.ink_primary)
+                }
+            }
             if props.show_search_bar {
                 shell_search_capsule(mut v, "search-capsule", p, props.search_query, on_search_change, on_focus_input)
             }
@@ -707,7 +722,7 @@ pub fn shell_frame<Msg>(
                     on_nav,
                     on_filter_status,
                     on_open_switcher,
-                    false,
+                    true,
                 )
                 v.end(move g_dr)
                 v.end(move g_dclip)
