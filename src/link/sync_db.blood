@@ -591,6 +591,7 @@ pub fn open_chapter_reader_async(
     s.page_inflight.clear()
     s.tex_cache.clear_pages(mut sh)
     let gen = s.tex_cache.advance_generation()
+    pool.set_page_gen(gen)
     s.reader_page_idx = if ch.last_page > 0i64 { ch.last_page.to_u64() } else { 0u64 }
     s.reader_page_count = if ch.page_count > 0i64 { ch.page_count.to_u64() } else { 0u64 }
     s.reader_prefetch = PrefetchPlanner.new(s.reader_page_count, s.reader_mode)

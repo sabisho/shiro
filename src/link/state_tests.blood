@@ -310,6 +310,7 @@ test "dispatch_reader_page_jobs loads visible webtoon pages instead of active_pa
         s.viewport_h = 800.0
         s.reader_mode = .Webtoon
         s.reader_source_kind = .Dir
+        s.reader_source_path = "/tmp/shiro-wt-prefetch/ch1"
         s.reader_page_count = 30u64
         // User entered Webtoon from page 20 (idx 19) without scrolling yet: viewport is at top (y = 0).
         s.reader_page_idx = 19u64
@@ -329,6 +330,7 @@ test "dispatch_reader_page_jobs loads visible webtoon pages instead of active_pa
             thumb_ch_b, thumb_res_tx_b,
             io_ch, io_res_tx,
             archive_slot,
+            page_gen,
             cancel,
         } = move rx
 
@@ -337,6 +339,16 @@ test "dispatch_reader_page_jobs loads visible webtoon pages instead of active_pa
         assert s.page_inflight.contains(0u64)
         assert s.page_inflight.contains(1u64)
         assert !s.page_inflight.contains(19u64)
+
+        // Regression: directory chapter jobs must pass full joined path, not bare filename.
+        let job0 = page_ch.try_recv()
+        if job0 is .Ok(.LoadPage { source_path, entry_name, is_cbz, .. }) {
+            assert !is_cbz
+            assert entry_name == "p0.png"
+            assert source_path == "/tmp/shiro-wt-prefetch/ch1/p0.png"
+        } else {
+            assert false
+        }
 
         // Scrolling down to y = 10000 must queue pages around page 10.
         s.reader_vp.scroll_y = 10000.0
@@ -355,6 +367,7 @@ test "dispatch_reader_page_jobs loads visible webtoon pages instead of active_pa
         io_ch.release()
         io_res_tx.release()
         std.sync.Shared.release_mutex(move archive_slot)
+        std.sync.Shared.release_atomic(move page_gen)
         std.sync.Shared.release_atomic(move cancel)
     }
 }
@@ -438,6 +451,7 @@ test "rapid keyboard reader turns and mode toggles stay async and reject stale j
             thumb_ch_b, thumb_res_tx_b,
             io_ch, io_res_tx,
             archive_slot,
+            page_gen,
             cancel,
         } = move rx
 
@@ -508,6 +522,72 @@ test "rapid keyboard reader turns and mode toggles stay async and reject stale j
         assert s.reader_hud_visible
         assert s.hud_hide_at_ms > 0u64
 
+        // Verify RTL <-> LTR does NOT bump gen or clear page_inflight / pending_page_uploads.
+        s.chapter_opening = false
+        s.reader_mode = .Spread
+        s.reader_last_paged_mode = .Spread
+        s.reader_rtl = true
+        assert s.reader_mode is .Spread
+        assert s.reader_rtl
+        let gen_before_dir = s.reader_prefetch.gen
+        let _ = s.page_inflight.insert(2u64)
+        s.pending_page_uploads.push(PendingPageUpload {
+            gen: gen_before_dir, chapter_id: 42i64, page_idx: 2u64, w: 1u32, h: 1u32, rgba: [0u8, 0u8, 0u8, 255u8],
+        })
+        handle_app_msg_async(mut s, mut ldb, mut sh, pool, .ReaderCycleDirection)
+        assert !s.reader_rtl
+        assert s.reader_mode is .Spread
+        assert s.reader_prefetch.gen == gen_before_dir
+        assert s.page_inflight.contains(2u64)
+        assert s.pending_page_uploads.len() == 1u64
+
+        // Switching LTR -> Webtoon DOES bump gen, publish page_gen, and clear stale queues.
+        handle_app_msg_async(mut s, mut ldb, mut sh, pool, .ReaderCycleDirection)
+        assert s.reader_mode is .Webtoon
+        assert s.reader_prefetch.gen > gen_before_dir
+        assert is_page_gen_current(page_gen, s.reader_prefetch.gen)
+        assert s.pending_page_uploads.is_empty()
+
+        // Verify ArchiveSlot background protection.
+        let aslot = ArchiveSlot.empty()
+        assert aslot.can_open_background("/a.cbz")
+        aslot.reader_path = "/active.cbz"
+        assert !aslot.can_open_background("/other.cbz")
+        assert aslot.can_open_background("/active.cbz")
+
+        // Verify ThumbDeferred clears inflight without retry penalty, and ScanDone deferred sets scan_deferred.
+        let _ = s.thumb_inflight.insert(77i64)
+        let _ = page_res_tx.try_send(.ThumbDeferred { series_id: 77i64 })
+        let _ = page_res_tx.try_send(.ScanDone { warnings: [], added_total: 0u64, cancelled: false, deferred: true })
+        drain_worker_results(mut s, mut ldb, mut sh, pool)
+        assert !s.thumb_inflight.contains(77i64)
+        assert (s.thumb_retries.lookup(77i64) ?? 0u8) == 0u8
+        assert !s.thumbs_all_loaded
+        assert s.scan_deferred
+
+        // Verify keyboard Enter on Detail uses async open (never blocks UI thread).
+        s.route = .Detail { series_id: 1i64 }
+        s.detail_chapters = [ChapterRow {
+            id: 999i64,
+            series_id: 1i64,
+            path: "/nonexistent/enter-async.cbz",
+            title: "Ch 1",
+            chapter_num: .Some(1.0),
+            volume_num: .None,
+            kind: "cbz",
+            page_count: 10i64,
+            mtime: 0i64,
+            size_bytes: 0i64,
+            last_page: 0i64,
+            completed: false,
+            new_flag: false,
+            last_read_at: .None,
+        }]
+        s.selected_detail_idx = 0u64
+        handle_app_msg_async(mut s, mut ldb, mut sh, pool, .KeyInput { key: "Enter", ctrl: false, shift: false })
+        assert s.route is .Reader { series_id: 1i64, chapter_id: 999i64 }
+        assert s.chapter_opening
+
         pool.signal_shutdown()
         pool.close()
         page_ch.release()
@@ -519,6 +599,7 @@ test "rapid keyboard reader turns and mode toggles stay async and reject stale j
         io_ch.release()
         io_res_tx.release()
         std.sync.Shared.release_mutex(move archive_slot)
+        std.sync.Shared.release_atomic(move page_gen)
         std.sync.Shared.release_atomic(move cancel)
         ldb.close()
         std.r#test.TempDir.close(move td) catch { _ => () }

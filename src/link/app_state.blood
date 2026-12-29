@@ -100,6 +100,7 @@ pub struct AppState {
     pub has_folders: bool
     pub scan_warnings: Vec<str>
     pub is_scanning: bool
+    pub scan_deferred: bool
     pub is_clearing_thumbs: bool
     pub picker_req_token: u64
     pub picker_busy: bool
@@ -240,6 +241,7 @@ pub fn AppState.new(move paths: AppPaths) -> AppState {
         has_folders: false,
         scan_warnings: [],
         is_scanning: false,
+        scan_deferred: false,
         is_clearing_thumbs: false,
         picker_req_token: 0u64,
         picker_busy: false,

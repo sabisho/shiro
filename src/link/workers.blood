@@ -24,6 +24,17 @@ pub fn is_cancelled(cancel: std.sync.Shared<std.sync.Atomic<bool>>) -> bool {
     std.sync.Shared.with(cancel) { a => a.load(.Acquire) }
 }
 
+/// Returns `true` if `job_gen` still matches the active reader generation counter.
+pub fn is_page_gen_current(page_gen: std.sync.Shared<std.sync.Atomic<u64>>, job_gen: u64) -> bool {
+    std.sync.Shared.with(page_gen) { g => g.load(.Acquire) == job_gen }
+}
+
+priv enum ThumbArchiveRead {
+    Bytes(Vec<u8>)
+    Deferred
+    Failed
+}
+
 /// Folder descriptor passed by value across the worker channel (`std.Portable`).
 pub struct WorkerFolder {
     pub id: i64
@@ -120,10 +131,14 @@ pub enum WorkerResult {
     ThumbFailed {
         series_id: i64
     }
+    ThumbDeferred {
+        series_id: i64
+    }
     ScanDone {
         warnings: Vec<str>
         added_total: u64
         cancelled: bool
+        deferred: bool
     }
     ThumbCacheSizeReady {
         total_bytes: u64
@@ -218,29 +233,36 @@ priv fn exec_load_thumb(
             let raw_opt: Option<Vec<u8>> = if !entry_name.is_empty() {
                 let b_res = std.sync.Shared.with_mutex(archive_slot) { mut slot =>
                     if is_cancelled(cancel) {
-                        return Option<Vec<u8>>.None
+                        return ThumbArchiveRead.Failed
+                    }
+                    if !slot.can_open_background(source_path) {
+                        return ThumbArchiveRead.Deferred
                     }
                     slot.ensure_open(source_path) catch {
-                        SourceReadError.Io(_) | SourceReadError.Zip(_) => return Option<Vec<u8>>.None,
+                        SourceReadError.Io(_) | SourceReadError.Zip(_) | SourceReadError.DeferredByReader => return ThumbArchiveRead.Failed,
                     }
                     let .Some(cbz_res) = std.mem.replace(mut slot.cbz, .None) else {
                         slot.path = ""
-                        return Option<Vec<u8>>.None
+                        return ThumbArchiveRead.Failed
                     }
-                    let out_opt: Option<Vec<u8>> = match cbz_res.find_zip_index(entry_name) {
+                    let out_opt: ThumbArchiveRead = match cbz_res.find_zip_index(entry_name) {
                         .Some(zidx) => {
                             match (try cbz_res.read_zip_index(zidx)) {
-                                .Ok(b) => .Some(move b),
-                                .Err(_) => .None,
+                                .Ok(b) => .Bytes(move b),
+                                .Err(_) => .Failed,
                             }
                         }
-                        .None => .None,
+                        .None => .Failed,
                     }
                     slot.cbz = .Some(move cbz_res)
                     slot.release_if_not_reader()
                     move out_opt
                 }
-                move b_res
+                match move b_res {
+                    .Bytes(b) => .Some(move b),
+                    .Deferred => return .Some(.ThumbDeferred { series_id }),
+                    .Failed => .None,
+                }
             } else {
                 let b = std.sys.Fs.read(source_path) catch {
                     std.sys.IoError { .. } => return .Some(.ThumbFailed { series_id }),
@@ -298,40 +320,54 @@ priv fn exec_open_chapter(
     is_cbz: bool,
     source_path: str,
     archive_slot: view std.sync.Shared<std.sync.Mutex<ArchiveSlot>>,
+    page_gen: std.sync.Shared<std.sync.Atomic<u64>>,
     cancel: std.sync.Shared<std.sync.Atomic<bool>>,
 ) -> Option<WorkerResult> needs { std.sys.Fs } {
-    if is_cancelled(cancel) { return .None }
+    if is_cancelled(cancel) || !is_page_gen_current(page_gen, gen) { return .None }
     if is_cbz {
         let open_res: Result<Vec<PageEntry>, SourceReadError> = std.sync.Shared.with_mutex(archive_slot) { mut slot =>
-            slot.reader_path = source_path.clone()
-            let ensure_res = try slot.ensure_open(source_path)
-            if ensure_res is .Err(err) {
-                slot.close_reader()
-                return Result<Vec<PageEntry>, SourceReadError>.Err(err)
+            let stale = is_cancelled(cancel) || !is_page_gen_current(page_gen, gen)
+            if stale {
+                Result<Vec<PageEntry>, SourceReadError>.Err(.DeferredByReader)
+            } else {
+                slot.reader_path = source_path.clone()
+                let ensure_res = try slot.ensure_open(source_path)
+                if ensure_res is .Err(err) {
+                    slot.close_reader()
+                    Result<Vec<PageEntry>, SourceReadError>.Err(err)
+                } else {
+                    let cbz_opt = std.mem.replace(mut slot.cbz, .None)
+                    match move cbz_opt {
+                        .None => {
+                            slot.close_reader()
+                            Result<Vec<PageEntry>, SourceReadError>.Err(.Zip(.Malformed))
+                        }
+                        .Some(cbz_ref) => {
+                            let pgs: Vec<PageEntry> = Vec.with_capacity(cbz_ref.pages.len())
+                            for pg in cbz_ref.pages {
+                                pgs.push(PageEntry {
+                                    name: pg.name.clone(),
+                                    index: pg.index,
+                                    support: pg.support,
+                                    zip_index: pg.zip_index,
+                                })
+                            }
+                            slot.cbz = .Some(move cbz_ref)
+                            Result<Vec<PageEntry>, SourceReadError>.Ok(move pgs)
+                        }
+                    }
+                }
             }
-            let .Some(cbz_ref) = std.mem.replace(mut slot.cbz, .None) else {
-                slot.close_reader()
-                return Result<Vec<PageEntry>, SourceReadError>.Err(.Zip(.Malformed))
-            }
-            let pgs: Vec<PageEntry> = Vec.with_capacity(cbz_ref.pages.len())
-            for pg in cbz_ref.pages {
-                pgs.push(PageEntry {
-                    name: pg.name.clone(),
-                    index: pg.index,
-                    support: pg.support,
-                    zip_index: pg.zip_index,
-                })
-            }
-            slot.cbz = .Some(move cbz_ref)
-            .Ok(move pgs)
         }
+        if !is_page_gen_current(page_gen, gen) { return .None }
+        if open_res is .Err(.DeferredByReader) { return .None }
         match move open_res {
             .Ok(pgs) => {
                 let has_unsup = has_unsupported_codec_pages(pgs)
                 .Some(.ChapterOpened {
                     gen,
                     chapter_id,
-                    pages: pgs,
+                    pages: move pgs,
                     has_unsupported: has_unsup,
                     error_message: "",
                 })
@@ -378,18 +414,19 @@ priv fn exec_load_page_cached(
     source_path: str,
     entry_name: str,
     archive_slot: view std.sync.Shared<std.sync.Mutex<ArchiveSlot>>,
+    page_gen: std.sync.Shared<std.sync.Atomic<u64>>,
     cancel: std.sync.Shared<std.sync.Atomic<bool>>,
     mut raw_buf: Vec<u8>,
 ) -> Option<WorkerResult> needs { std.sys.Fs } {
-    if is_cancelled(cancel) { return .None }
+    if is_cancelled(cancel) || !is_page_gen_current(page_gen, gen) { return .None }
     let use_buf = false
     let read_err: Option<SourceReadError> = .None
     let file_bytes: Vec<u8> = []
     if is_cbz {
         raw_buf.clear()
         let err_opt: Option<SourceReadError> = std.sync.Shared.with_mutex(archive_slot) { mut slot =>
-            if is_cancelled(cancel) {
-                return Option<SourceReadError>.Some(.Zip(.Missing))
+            if is_cancelled(cancel) || !is_page_gen_current(page_gen, gen) {
+                return Option<SourceReadError>.Some(.DeferredByReader)
             }
             let ensure_res = try slot.ensure_open(source_path)
             if ensure_res is .Err(err) {
@@ -412,7 +449,8 @@ priv fn exec_load_page_cached(
                 .Err(err) => Option<SourceReadError>.Some(err),
             }
         }
-        if is_cancelled(cancel) { return .None }
+        if is_cancelled(cancel) || !is_page_gen_current(page_gen, gen) { return .None }
+        if err_opt is .Some(.DeferredByReader) { return .None }
         read_err = err_opt
         use_buf = true
     } else {
@@ -435,14 +473,14 @@ priv fn exec_load_page_cached(
             message: format_archive_warning(source_path, format_source_read_error(err)),
         })
     }
-    if is_cancelled(cancel) { return .None }
+    if is_cancelled(cancel) || !is_page_gen_current(page_gen, gen) { return .None }
     let encoded: [u8] = if use_buf { raw_buf.view_of() } else { file_bytes.view_of() }
     let decoded = decode_page(encoded, 32_000_000u64) catch {
         MediaError.UnsupportedCodec => return .Some(.PageError { gen, chapter_id, page_idx, message: format_archive_warning(entry_name, "Image format not supported in v1") }),
         MediaError.TooLarge { .. } => return .Some(.PageError { gen, chapter_id, page_idx, message: format_archive_warning(entry_name, "Page image is too large to decode") }),
         MediaError.Malformed => return .Some(.PageError { gen, chapter_id, page_idx, message: format_archive_warning(entry_name, "Page could not be decoded") }),
     }
-    if is_cancelled(cancel) { return .None }
+    if is_cancelled(cancel) || !is_page_gen_current(page_gen, gen) { return .None }
     .Some(.PageReady {
         gen,
         chapter_id,
@@ -464,21 +502,22 @@ priv fn exec_scan_folders(
 ) -> WorkerResult needs { std.sys.Fs } {
     let warnings: Vec<str> = []
     let added_total: u64 = 0u64
+    let deferred = false
     let opts = ScanOptions { group_folders, import_comic_info }
     if is_cancelled(cancel) {
-        return .ScanDone { warnings, added_total: 0u64, cancelled: true }
+        return .ScanDone { warnings, added_total: 0u64, cancelled: true, deferred: false }
     }
     let ldb = LibraryDb.open(db_path) catch {
         err => {
             warnings.push("Could not open library database for scanning")
             let _ = err
-            return .ScanDone { warnings, added_total: 0u64, cancelled: false }
+            return .ScanDone { warnings, added_total: 0u64, cancelled: false, deferred: false }
         }
     }
     for fr in folders {
         if is_cancelled(cancel) {
             ldb.close()
-            return .ScanDone { warnings, added_total, cancelled: true }
+            return .ScanDone { warnings, added_total, cancelled: true, deferred: false }
         }
         let report = scan_folder_with_options_cancel_slot(
             mut ldb, fr.id, fr.path, 0i64, opts, cancel, thumb_dir, archive_slot,
@@ -490,13 +529,16 @@ priv fn exec_scan_folders(
             }
         }
         added_total += report.stats.added_series + report.stats.added_chapters
+        if report.stats.deferred_chapters > 0u64 {
+            deferred = true
+        }
         for w in report.warnings {
             warnings.push(format_archive_warning(w.path, w.message))
         }
     }
     let was_cancelled = is_cancelled(cancel)
     ldb.close()
-    .ScanDone { warnings, added_total, cancelled: was_cancelled }
+    .ScanDone { warnings, added_total, cancelled: was_cancelled, deferred }
 }
 
 /// Dedicated Page Worker lane (shares `ArchiveSlot` so only one archive is ever open process-wide).
@@ -504,6 +546,7 @@ pub fn page_worker_loop(
     page_ch: std.sync.Channel<PageJob>,
     res_tx: std.sync.Sink<WorkerResult>,
     move archive_slot: std.sync.Shared<std.sync.Mutex<ArchiveSlot>>,
+    move page_gen: std.sync.Shared<std.sync.Atomic<u64>>,
     move cancel: std.sync.Shared<std.sync.Atomic<bool>>,
 ) needs { std.sys.Fs } {
     let raw_buf: Vec<u8> = []
@@ -513,12 +556,14 @@ pub fn page_worker_loop(
         if is_cancelled(cancel) { break }
         match move job {
             .OpenChapter { gen, chapter_id, is_cbz, source_path } => {
-                if exec_open_chapter(gen, chapter_id, is_cbz, source_path, archive_slot, cancel) is .Some(res) {
+                if !is_page_gen_current(page_gen, gen) { continue }
+                if exec_open_chapter(gen, chapter_id, is_cbz, source_path, archive_slot, page_gen, cancel) is .Some(res) {
                     push_result(res_tx, cancel, move res)
                 }
             }
             .LoadPage { gen, chapter_id, page_idx, is_cbz, source_path, entry_name } => {
-                if exec_load_page_cached(gen, chapter_id, page_idx, is_cbz, source_path, entry_name, archive_slot, cancel, mut raw_buf) is .Some(res) {
+                if !is_page_gen_current(page_gen, gen) { continue }
+                if exec_load_page_cached(gen, chapter_id, page_idx, is_cbz, source_path, entry_name, archive_slot, page_gen, cancel, mut raw_buf) is .Some(res) {
                     push_result(res_tx, cancel, move res)
                 }
             }
@@ -531,6 +576,7 @@ pub fn page_worker_loop(
         }
     }
     std.sync.Shared.release_mutex(move archive_slot)
+    std.sync.Shared.release_atomic(move page_gen)
     std.sync.Shared.release_atomic(move cancel)
 }
 
@@ -606,6 +652,7 @@ pub linear struct WorkerPool {
     thumb_tx_b: std.sync.Sink<ThumbJob>
     io_tx: std.sync.Sink<IoJob>
     res_ch: std.sync.Channel<WorkerResult>
+    page_gen: std.sync.Shared<std.sync.Atomic<u64>>
     cancel: std.sync.Shared<std.sync.Atomic<bool>>
 }
 
@@ -620,11 +667,12 @@ pub linear struct WorkerReceivers {
     pub io_ch: std.sync.Channel<IoJob>
     pub io_res_tx: std.sync.Sink<WorkerResult>
     pub archive_slot: std.sync.Shared<std.sync.Mutex<ArchiveSlot>>
+    pub page_gen: std.sync.Shared<std.sync.Atomic<u64>>
     pub cancel: std.sync.Shared<std.sync.Atomic<bool>>
 }
 
 /// Creates all bounded worker channels (1 page lane, 2 parallel thumb lanes, 1 I/O lane),
-/// the shared single-archive slot, and the shared cooperative cancellation flag.
+/// the shared single-archive slot, the shared reader generation counter, and the cancellation flag.
 pub fn WorkerPool.channels() -> (WorkerPool, WorkerReceivers) {
     let page_ch = std.sync.Channel.new<PageJob>(PAGE_QUEUE_CAP)
     let thumb_ch_a = std.sync.Channel.new<ThumbJob>(THUMB_QUEUE_CAP)
@@ -632,6 +680,7 @@ pub fn WorkerPool.channels() -> (WorkerPool, WorkerReceivers) {
     let io_ch = std.sync.Channel.new<IoJob>(IO_QUEUE_CAP)
     let res_ch = std.sync.Channel.new<WorkerResult>(RESULT_QUEUE_CAP)
     let archive_slot = std.sync.Shared.new_mutex<ArchiveSlot>(ArchiveSlot.empty())
+    let page_gen = std.sync.Shared.new_atomic<u64>(1u64)
     let cancel = std.sync.Shared.new_atomic<bool>(false)
     let page_tx = page_ch.sink()
     let thumb_tx_a = thumb_ch_a.sink()
@@ -647,6 +696,7 @@ pub fn WorkerPool.channels() -> (WorkerPool, WorkerReceivers) {
         thumb_tx_b,
         io_tx,
         res_ch,
+        page_gen: page_gen.share(),
         cancel: cancel.share(),
     }
     let rx = WorkerReceivers {
@@ -659,9 +709,15 @@ pub fn WorkerPool.channels() -> (WorkerPool, WorkerReceivers) {
         io_ch,
         io_res_tx,
         archive_slot,
+        page_gen,
         cancel,
     }
     (move pool, move rx)
+}
+
+/// Publishes the authoritative reader generation so workers drop obsolete queued jobs immediately.
+pub fn WorkerPool.set_page_gen(pool: WorkerPool, gen: u64) {
+    std.sync.Shared.with(pool.page_gen) { g => g.store(gen, .Release) }
 }
 
 /// Enqueues a high-priority page job without blocking the UI thread.
@@ -730,7 +786,7 @@ pub fn WorkerPool.signal_shutdown(pool: WorkerPool) {
 
 /// Releases all owned channel and cancel handles after workers have exited.
 pub fn WorkerPool.close(move pool: WorkerPool) {
-    let WorkerPool { page_tx, thumb_tx_a, thumb_tx_b, io_tx, res_ch, cancel } = move pool
+    let WorkerPool { page_tx, thumb_tx_a, thumb_tx_b, io_tx, res_ch, page_gen, cancel } = move pool
     std.sync.Shared.with(cancel) { a => a.store(true, .Release) }
     page_tx.close()
     thumb_tx_a.close()
@@ -742,6 +798,7 @@ pub fn WorkerPool.close(move pool: WorkerPool) {
     thumb_tx_b.release()
     io_tx.release()
     res_ch.release()
+    std.sync.Shared.release_atomic(move page_gen)
     std.sync.Shared.release_atomic(move cancel)
 }
 
@@ -753,6 +810,7 @@ pub fn WorkerReceivers.release_all(move rx: WorkerReceivers) {
         thumb_ch_b, thumb_res_tx_b,
         io_ch, io_res_tx,
         archive_slot,
+        page_gen,
         cancel,
     } = move rx
     page_ch.release()
@@ -764,5 +822,6 @@ pub fn WorkerReceivers.release_all(move rx: WorkerReceivers) {
     io_ch.release()
     io_res_tx.release()
     std.sync.Shared.release_mutex(move archive_slot)
+    std.sync.Shared.release_atomic(move page_gen)
     std.sync.Shared.release_atomic(move cancel)
 }

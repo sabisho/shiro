@@ -270,6 +270,7 @@ pub fn find_comic_info_in_archive(archive: zip.Archive) -> Option<u64> {
 pub enum SourceReadError {
     Io(std.sys.IoError),
     Zip(zip.Error),
+    DeferredByReader,
 }
 
 /// Formats a byte count in MiB (or KB when smaller than 1 MiB) for user-facing error copy.
@@ -342,6 +343,7 @@ pub fn format_source_read_error(err: SourceReadError) -> str {
     match err {
         .Io(_) => "Unable to read archive",
         .Zip(zerr) => format_zip_error(zerr),
+        .DeferredByReader => "Deferred while reading another archive",
     }
 }
 
@@ -392,6 +394,12 @@ pub fn ArchiveSlot.release_if_not_reader(mut slot: ArchiveSlot) {
 pub fn ArchiveSlot.close_reader(mut slot: ArchiveSlot) {
     slot.reader_path = ""
     slot.clear_archive()
+}
+
+/// Returns `true` if opening `path` will not evict an active reader chapter archive.
+@budget(max_heap_allocs: 0)
+pub fn ArchiveSlot.can_open_background(slot: ArchiveSlot, path: str) -> bool {
+    slot.reader_path.is_empty() || slot.reader_path == path
 }
 
 /// Opens `path` into this slot (reusing it if already open, or freeing the previous archive first).

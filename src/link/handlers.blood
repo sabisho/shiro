@@ -463,12 +463,15 @@ pub fn toggle_reader_hud(mut s: AppState) needs { std.sys.Clock } {
 /// Pure state transition cycling Reader direction/mode: RTL (`←`) → LTR (`→`) → Webtoon (`↓`) → RTL (`←`).
 /// Preserves `reader_page_idx` and resets `webtoon_has_scrolled` so opening Webtoon at the top
 /// never overwrites the previous page or saved progress.
-pub fn cycle_reader_direction_state(mut s: AppState) {
+/// Returns `true` when the visible page set changes (entering or leaving Webtoon).
+pub fn cycle_reader_direction_state(mut s: AppState) -> bool {
+    let pages_changed = false
     if s.reader_mode is .Webtoon {
         s.reader_mode = if s.reader_last_paged_mode is .Webtoon { .Single } else { s.reader_last_paged_mode }
         s.reader_rtl = true
         s.reader_vp.scroll_y = 0.0
         s.webtoon_has_scrolled = false
+        pages_changed = true
     } else if s.reader_rtl {
         s.reader_last_paged_mode = s.reader_mode
         s.reader_rtl = false
@@ -477,14 +480,16 @@ pub fn cycle_reader_direction_state(mut s: AppState) {
         s.reader_mode = .Webtoon
         s.reader_vp.scroll_y = 0.0
         s.webtoon_has_scrolled = false
+        pages_changed = true
     }
     s.reader_mode_rev += 1u64
     s.reader_prefetch.mode = s.reader_mode
+    pages_changed
 }
 
 /// Cycles Reader direction/mode synchronously (used by headless tests and non-async dispatch).
 pub fn cycle_reader_direction(mut s: AppState, mut sh: ui.Window) needs { std.sys.Fs, ui.WindowHost } {
-    cycle_reader_direction_state(mut s)
+    let _ = cycle_reader_direction_state(mut s)
     ensure_reader_visible_textures(mut s, mut sh)
 }
 
@@ -538,6 +543,7 @@ pub fn advance_reader_page_async(
     s.reader_prefetch.active_page = next_idx
     if !s.chapter_opening {
         let gen = s.tex_cache.advance_generation()
+        pool.set_page_gen(gen)
         s.reader_prefetch.gen = gen
         s.page_inflight.clear()
         s.pending_page_uploads.clear()
@@ -547,20 +553,39 @@ pub fn advance_reader_page_async(
     s.progress_flush_at_ms = mono_now_ms() + PROGRESS_FLUSH_MS
 }
 
-/// Shared async mode-toggle helper: invalidates stale in-flight page jobs and queues
-/// the new mode's visible window without touching the UI thread for archive I/O.
+/// Shared async mode-toggle helper: when `pages_changed` is true, invalidates stale in-flight
+/// page jobs and queues the new mode's visible window off the UI thread.
+/// On `RTL ↔ LTR` switches (`pages_changed == false`), keeps `gen`, `page_inflight`, and
+/// `pending_page_uploads` intact.
 /// Preserves the active `OpenChapter` generation while `chapter_opening` is true.
 pub fn apply_reader_mode_change_async(
     mut s: AppState,
     pool: WorkerPool,
+    pages_changed: bool,
 ) {
     s.reader_prefetch.mode = s.reader_mode
     if !s.chapter_opening {
-        let gen = s.tex_cache.advance_generation()
-        s.reader_prefetch.gen = gen
-        s.page_inflight.clear()
-        s.pending_page_uploads.clear()
+        if pages_changed {
+            let gen = s.tex_cache.advance_generation()
+            pool.set_page_gen(gen)
+            s.reader_prefetch.gen = gen
+            s.page_inflight.clear()
+            s.pending_page_uploads.clear()
+        }
         dispatch_reader_page_jobs(mut s, pool)
+    }
+}
+
+priv fn exit_reader_cleanup_async(mut s: AppState, pool: WorkerPool) {
+    let gen = s.tex_cache.advance_generation()
+    pool.set_page_gen(gen)
+    s.reader_prefetch.gen = gen
+    s.page_inflight.clear()
+    s.pending_page_uploads.clear()
+    let _ = pool.submit_page(.CloseChapter)
+    if s.scan_deferred {
+        s.scan_deferred = false
+        dispatch_scan_job(mut s, pool)
     }
 }
 
@@ -962,6 +987,7 @@ pub fn handle_app_msg_async(
         .ReaderExit => {
             flush_reader_progress_if_dirty(mut s, mut ldb)
             handle_app_msg(mut s, mut ldb, mut sh, .ReaderExit)
+            exit_reader_cleanup_async(mut s, pool)
         }
         .OpenFolderPicker => {
             // Native OS dialog first: macOS Finder (NSOpenPanel) & Windows Explorer (IFileOpenDialog).
@@ -993,14 +1019,14 @@ pub fn handle_app_msg_async(
             }
         }
         .ReaderCycleDirection => {
-            cycle_reader_direction_state(mut s)
-            apply_reader_mode_change_async(mut s, pool)
+            let pages_changed = cycle_reader_direction_state(mut s)
+            apply_reader_mode_change_async(mut s, pool, pages_changed)
         }
         .ReaderToggleSpread => {
             let prev_rev = s.reader_mode_rev
             toggle_reader_spread_state(mut s)
             if s.reader_mode_rev != prev_rev {
-                apply_reader_mode_change_async(mut s, pool)
+                apply_reader_mode_change_async(mut s, pool, true)
             }
         }
         .ReaderPrev => {
@@ -1053,6 +1079,11 @@ pub fn handle_app_msg_async(
                 }
                 return
             }
+            if scope is .Detail && action is .OpenSelected && s.selected_detail_idx < s.detail_chapters.len() {
+                let cid = s.detail_chapters[s.selected_detail_idx].id
+                open_chapter_reader_async(mut s, mut sh, pool, cid)
+                return
+            }
             if scope is .Reader {
                 match action {
                     .PrevPage => {
@@ -1085,21 +1116,21 @@ pub fn handle_app_msg_async(
                         return
                     }
                     .ToggleDirection => {
-                        cycle_reader_direction_state(mut s)
-                        apply_reader_mode_change_async(mut s, pool)
+                        let pages_changed = cycle_reader_direction_state(mut s)
+                        apply_reader_mode_change_async(mut s, pool, pages_changed)
                         return
                     }
                     .ToggleSpread => {
                         let prev_rev = s.reader_mode_rev
                         toggle_reader_spread_state(mut s)
                         if s.reader_mode_rev != prev_rev {
-                            apply_reader_mode_change_async(mut s, pool)
+                            apply_reader_mode_change_async(mut s, pool, true)
                         }
                         return
                     }
                     .ToggleWebtoon => {
                         toggle_reader_webtoon_state(mut s)
-                        apply_reader_mode_change_async(mut s, pool)
+                        apply_reader_mode_change_async(mut s, pool, true)
                         return
                     }
                     _ => (),
@@ -1108,7 +1139,7 @@ pub fn handle_app_msg_async(
             let was_reader = s.route is .Reader { .. }
             apply_input_action(mut s, mut ldb, mut sh, scope, action)
             if was_reader && !(s.route is .Reader { .. }) {
-                let _ = pool.submit_page(.CloseChapter)
+                exit_reader_cleanup_async(mut s, pool)
             }
             if s.route is .Reader { .. } {
                 dispatch_reader_page_jobs(mut s, pool)
@@ -1118,7 +1149,7 @@ pub fn handle_app_msg_async(
             let was_reader = s.route is .Reader { .. }
             handle_app_msg(mut s, mut ldb, mut sh, move other)
             if was_reader && !(s.route is .Reader { .. }) {
-                let _ = pool.submit_page(.CloseChapter)
+                exit_reader_cleanup_async(mut s, pool)
             }
             if s.route is .Reader { .. } {
                 dispatch_reader_page_jobs(mut s, pool)

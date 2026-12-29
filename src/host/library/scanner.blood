@@ -8,6 +8,7 @@ pub struct ScanStats {
     pub unchanged_chapters: u64,
     pub removed_chapters: u64,
     pub unsupported_files: u64,
+    pub deferred_chapters: u64,
     pub errors: u64,
 }
 
@@ -19,6 +20,7 @@ pub fn ScanStats.zero() -> ScanStats {
         unchanged_chapters: 0,
         removed_chapters: 0,
         unsupported_files: 0,
+        deferred_chapters: 0,
         errors: 0,
     }
 }
@@ -169,6 +171,9 @@ fn extract_cbz_for_scan(
     want_cover_bytes: bool,
 ) -> CbzScanExtract needs { std.sys.Fs } fails { SourceReadError } {
     std.sync.Shared.with_mutex(archive_slot) { mut slot =>
+        if !slot.can_open_background(cbz_path) {
+            fail .DeferredByReader
+        }
         slot.ensure_open(cbz_path)?
         let .Some(cbz) = std.mem.replace(mut slot.cbz, .None) else {
             slot.path = ""
@@ -238,10 +243,15 @@ fn ingest_cbz_chapter(
 
     let want_cover = !thumb_dir.is_empty() && !has_thumb(thumb_dir, cbz_path, mtime, size_bytes)
     let ext = extract_cbz_for_scan(archive_slot, cbz_path, import_comic_info, want_cover) catch { err => {
+        if err is .DeferredByReader {
+            report.stats.deferred_chapters += 1
+            return
+        }
         report.stats.errors += 1
         let kind: ScanWarningKind = match err {
             .Io(_) => .IoFailure,
             .Zip(_) => .CorruptArchive,
+            .DeferredByReader => .IoFailure,
         }
         report.warnings.push(ScanWarning {
             kind,

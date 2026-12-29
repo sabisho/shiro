@@ -135,7 +135,7 @@ priv fn enqueue_reader_page_job(
         chapter_id: s.reader_chapter_id,
         page_idx: pi,
         is_cbz,
-        source_path: if is_cbz { s.reader_source_path.clone() } else { entry.name.clone() },
+        source_path: if is_cbz { s.reader_source_path.clone() } else { std.path.join(s.reader_source_path, entry.name) },
         entry_name: entry.name.clone(),
     }
     if pool.submit_page(move wjob) {
@@ -393,6 +393,10 @@ pub fn drain_worker_results(
                 let prev = s.thumb_retries.lookup(series_id) ?? 0u8
                 s.thumb_retries.insert(series_id, prev + 1u8)
             }
+            .ThumbDeferred { series_id } => {
+                let _ = s.thumb_inflight.remove(series_id)
+                s.thumbs_all_loaded = false
+            }
             .PageReady { gen, chapter_id, page_idx, w, h, rgba } => {
                 if chapter_id != s.reader_chapter_id || !s.reader_prefetch.is_current(gen) {
                     continue
@@ -410,7 +414,7 @@ pub fn drain_worker_results(
                 s.reader_warning = message.clone()
                 set_toast(mut s, .Error, move message)
             }
-            .ScanDone { warnings, added_total, cancelled } => {
+            .ScanDone { warnings, added_total, cancelled, deferred } => {
                 s.is_scanning = false
                 if cancelled { continue }
                 let warn_count = warnings.len()
@@ -421,6 +425,16 @@ pub fn drain_worker_results(
                 s.library_dirty = true
                 let _ = refresh_library_from_db(mut s, mut ldb) catch {
                     _ => set_toast(mut s, .Error, "Could not refresh library after scan")
+                }
+                if deferred {
+                    if s.route is .Reader { .. } {
+                        s.scan_deferred = true
+                    } else {
+                        s.scan_deferred = false
+                        dispatch_scan_job(mut s, pool)
+                    }
+                } else {
+                    s.scan_deferred = false
                 }
                 if added_total > 0u64 {
                     set_toast(mut s, .Success, "Added $added_total new items")

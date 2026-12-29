@@ -40,10 +40,11 @@ pub fn run_shiro() -> u8 needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys
         thumb_ch_b, thumb_res_tx_b,
         io_ch, io_res_tx,
         archive_slot,
+        page_gen,
         cancel,
     } = move rx
     scope {
-        let w_page = fork { page_worker_loop(page_ch, page_res_tx, archive_slot.share(), cancel.share()) }
+        let w_page = fork { page_worker_loop(page_ch, page_res_tx, archive_slot.share(), page_gen.share(), cancel.share()) }
         let w_thumb_a = fork { thumb_worker_loop(thumb_ch_a, thumb_res_tx_a, archive_slot.share(), cancel.share()) }
         let w_thumb_b = fork { thumb_worker_loop(thumb_ch_b, thumb_res_tx_b, archive_slot.share(), cancel.share()) }
         let w_io = fork { io_worker_loop(io_ch, io_res_tx, archive_slot.share(), cancel.share()) }
@@ -190,6 +191,7 @@ pub fn run_shiro() -> u8 needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys
         io_ch.release()
         io_res_tx.release()
         std.sync.Shared.release_mutex(move archive_slot)
+        std.sync.Shared.release_atomic(move page_gen)
         std.sync.Shared.release_atomic(move cancel)
         state.tex_cache.clear_all(mut sh)
         scene.close()
