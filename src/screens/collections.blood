@@ -59,7 +59,6 @@ pub fn collections_view<Msg>(
     on_filter_folder: |i64| -> Msg,
 ) {
     let is_phone = viewport_tier(viewport_w) is .Phone
-    let page_title_st = v.style(text_style(p, FONT_PAGE_TITLE, ui.FACE_BOLD, FONT_PAGE_TITLE * 1.15, p.ink_primary))
     let sec_st = v.style(text_style(p, FONT_META, ui.FACE_SEMIBOLD, FONT_META * 1.25, p.ink_muted))
     let empty_st = v.style(text_style(p, FONT_BODY, ui.FACE_REGULAR, FONT_BODY * 1.4, p.ink_muted))
     let rule_st = v.style(hairline_divider_style(p))

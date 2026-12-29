@@ -580,8 +580,7 @@ test "status labels, palette commands, and Collections dock label are human-read
     assert series_status_label("unread") == "Unread"
     assert series_status_label("unknown") == ""
 
-    assert NavDest.Collections.dock_label() == "Collections"
-    assert NavDest.Collections.dock_label() == NavDest.Collections.label()
+    assert NavDest.Collections.label() == "Collections"
 
     let sw: Vec<SwitcherItem> = []
     let titles: Vec<str> = []

@@ -216,10 +216,10 @@
       { "name": "wide-desktop", "value": ">= 1180pt (collapsible 224pt rail -> 0pt, floating expand pill, full Settings pill bar)" },
       { "name": "compact-stack", "value": "< 380pt (centered Detail hero and compact 22pt title)" }
     ],
-    "themeContractModule": "src/theme/theme.blood",
-    "presetsModule": "src/theme/presets.blood",
-    "stylesModule": "src/theme/styles.blood",
-    "iconsModule": "src/components/icons.blood",
+    "themeContractModule": "src/ui/tokens/tokens.blood",
+    "presetsModule": "src/ui/theme/presets.blood",
+    "stylesModule": "src/ui/theme/styles.blood",
+    "iconsModule": "src/ui/icons/icons.blood",
     "glassMaterial": {
       "frost": 0.84,
       "frostClamp": [0.68, 0.96],
@@ -298,7 +298,7 @@
       "One unified smoked-glass material (frost_strength: 0.84, clamped 0.68–0.96) with a 2-stop vertical gradient fill, optical ui.GlassRim, and non-blocking overlays (blocks_input: false).",
       "3-tier adaptive shell across Desktop (>= 1180pt), Tablet (640–1179pt), and Phone (< 640pt) with 0pt full sidebar collapse on desktop.",
       "4 built-in WCAG AA themes (Blood, Gruvbox, Tokyo Night, Pink Bliss) plus custom .toml themes with automatic contrast-safe fallback to Blood.",
-      "Adaptive Series Detail backdrop extracted from cover art (src/theme/adaptive.blood); Reader canvas remains pure matte theme backdrop."
+      "Adaptive Series Detail backdrop extracted from cover art (src/ui/theme/adaptive.blood); Reader canvas remains pure matte theme backdrop."
     ],
     "rules": [
       { "name": "The Artwork First Rule", "body": "Cover art and manga pages carry zero tint, blur, stickers, or gradient badges at rest.", "section": "colors" },
@@ -308,7 +308,7 @@
     "dos": [
       "Do float 2:3 squircle manga covers borderless on the matte canvas (RADIUS_COVER = 10pt, zero box chrome).",
       "Do reserve frosted smoked glass strictly for floating bars, tablet drawer, phone bottom dock, Settings pill bar & active card, Reader HUD, modals, and toasts (blocks_input: false on non-modal overlays, <= 8 simultaneous frosted layers).",
-      "Do keep every color, rim, scrim, menu surface, focus ring, radius, spacing, and spring sourced from src/theme/theme.blood, src/theme/presets.blood, src/theme/styles.blood, and ui.motion.*.",
+      "Do keep every color, rim, scrim, menu surface, focus ring, radius, spacing, and spring sourced from src/ui/tokens/tokens.blood, src/ui/theme/presets.blood, src/ui/theme/styles.blood, and ui.motion.*.",
       "Do enforce WCAG AA (>= 4.5:1) contrast across all 4 built-in themes (including Pink Bliss light mode) and untinted glass_fallback fills.",
       "Do support all 3 adaptive tiers (>= 1180pt, 640–1179pt, < 640pt) with >= 44×44pt touch targets, single-page Reader below 640pt, and 0pt full sidebar collapse on desktop.",
       "Do gate every irreversible action (Reset Progress, Reset Prefs, Remove folder, Remove series, Mark All Read) behind open_modal_shell.",
@@ -317,7 +317,7 @@
     "donts": [
       "Don't nest frosted glass inside frosted glass (sliding plates, dropdown menus, list rows, and Settings rows stay flat).",
       "Don't wrap every cover tile or volume row in bordered glowing boxes or stamp stickers (READING, ADAPTIVE GRADIENT) onto cover art.",
-      "Don't hardcode hex literals in views or components outside src/theme/theme.blood and src/theme/presets.blood.",
+      "Don't hardcode hex literals in views or components outside src/ui/tokens/tokens.blood and src/ui/theme/presets.blood.",
       "Don't leak internal package names (pkg/*), SQLite, raw filesystem paths, or architecture notes into primary UI copy.",
       "Don't combine View.spring with Style.transition/Style.animate on the same node, animate frost blur strength, or run idle animations on 1,000+ cover tiles.",
       "Don't force a 2-page spread on < 640pt phones or build an in-app color picker (custom themes live in ~/.config/shiro/themes/*.toml)."

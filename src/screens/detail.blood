@@ -209,8 +209,6 @@ pub fn detail_view<Msg>(
     let vol_pct_st = v.style(tabular_text_style(p, FONT_META, ui.FACE_MEDIUM, FONT_META * 1.25, p.ink_muted))
     let dot_st = v.style(dot_reading_style(p))
     let dot_new_st = v.style(dot_new_style(p))
-    let ghost_st = v.style(ghost_btn_style(p))
-    let danger_st = v.style(danger_btn_style(p))
     let status_st = v.style(text_style(p, FONT_META, ui.FACE_SEMIBOLD, FONT_META * 1.2, p.accent_highlight))
     let meta_line = join_hero_meta(props.author, props.year_label, props.volume_count_label)
     let rule_st = v.style(hairline_divider_style(p))
@@ -498,7 +496,6 @@ pub fn detail_overflow_sheet<Msg>(
     move on_request_remove: Msg,
 ) {
     let sheet_title_st = v.style(text_style(p, FONT_SECTION_TITLE, ui.FACE_SEMIBOLD, FONT_SECTION_TITLE * 1.25, p.ink_primary))
-    let ghost_st = v.style(ghost_btn_style(p))
     let rule_st = v.style(hairline_divider_style(p))
     let (g_scrim, g_anchor, g_sheet) = open_bottom_sheet_shell(mut v, "overflow-sheet", p, on_toggle_menu)
     v.label_styled("Series Actions", sheet_title_st)

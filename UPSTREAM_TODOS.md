@@ -12,8 +12,8 @@ This file tracks temporary workarounds where Blood `0.0.26`'s vendored `pkg/ui` 
   - `pkg/ui/desktop/desktop_stub.c` unconditionally returns `BLOOD_DESKTOP_ERR_UNSUPPORTED` on Linux (no XDG `org.freedesktop.portal.FileChooser` backend in Blood `0.0.26`).
   - `pkg/ui/desktop/system.blood` only targets `macos`, `linux`, and `windows` (no Android `ACTION_OPEN_DOCUMENT_TREE` or iOS `UIDocumentPickerViewController` yet).
 - **Temporary code to remove when upstream ships:**
-  - `src/platform/linux_portal.blood`
-  - `src/platform/linux_portal_tests.blood`
+  - `src/host/platform/linux_portal.blood`
+  - `src/host/platform/linux_portal_tests.blood`
   - Linux-only fallback arm when `ui.desktop.open_files` returns `Error.Unsupported`.
 - **Replacement trigger:**
   - Upstream `anomalyco/blood#171` replaces `desktop_stub.c` with a native Linux `org.freedesktop.portal.FileChooser` implementation (and adds Android/iOS targets).
@@ -21,7 +21,7 @@ This file tracks temporary workarounds where Blood `0.0.26`'s vendored `pkg/ui` 
   - Never fall back to an in-app file browser (`folder_picker.blood` is removed). If no native picker portal is available on Linux, show a clear non-blocking toast error.
 - **How to migrate:**
   1. Bump Blood / `pkg/ui` in `flake.nix` and `pkg/ui/`.
-  2. Delete `src/platform/linux_portal.blood` and `src/platform/linux_portal_tests.blood`.
+  2. Delete `src/host/platform/linux_portal.blood` and `src/host/platform/linux_portal_tests.blood`.
   3. Call `ui.desktop.open_files(...)` directly for all platforms and remove the Linux portal worker job.
   4. Re-verify adding files and folders on Linux (portal), macOS (Finder), Windows (Explorer), Android, and iOS.
 
@@ -99,7 +99,7 @@ This file tracks temporary workarounds where Blood `0.0.26`'s vendored `pkg/ui` 
 ## UT-6: Multi-Palette Theming for `ui.kit`, Vector Icons on Linux, Element-Anchored Popovers, & Text Ellipsis
 
 - **`ui.kit` theming:** Every `ui.kit.*` renderer accepts only binary `ui.tokens.Theme` (`.Dark | .Light`) and hardcodes `ui.Theme.dark()`/`light()` (`pkg/ui/kit/surface.blood:4-28`). `shiro` uses `ui.kit` headless FSMs/geometry paired with `ThemePalette` components until `ui.kit` accepts custom `ui.Theme` tokens.
-- **Linux vector icons:** `pkg/ui/ui_icons.h` maps `v.system_symbol` names to crude Unicode glyphs on Linux (`folder` → `□`, `magnifyingglass` → `?`, `clock` → `o`, `slider.horizontal.3` → `≡`). `shiro` keeps `src/components/icons.blood` until `pkg/ui` ships a Linux vector icon set.
+- **Linux vector icons:** `pkg/ui/ui_icons.h` maps `v.system_symbol` names to crude Unicode glyphs on Linux (`folder` → `□`, `magnifyingglass` → `?`, `clock` → `o`, `slider.horizontal.3` → `≡`). `shiro` keeps `src/ui/icons/icons.blood` until `pkg/ui` ships a Linux vector icon set.
 - **Element-anchored popovers:** `ui.kit.popover` / `menu_with` only align to viewport edges (`Top/Bottom/Left/Right` + `Start/Center/End`), not a trigger node's measured rect.
 - **2-line ellipsis:** `View.text_box` clips by box height without ellipsis.
 
@@ -121,7 +121,7 @@ This file tracks temporary workarounds where Blood `0.0.26`'s vendored `pkg/ui` 
   - Blood `0.0.26`'s `pkg/ui` has **no** `disabled` parameter on `View.button_box` / `View.button_styled` (so disabled buttons cannot stay `Kind.Button` with message dispatch suppressed by the widget itself).
   - Blood `0.0.26` **does** expose the official `ui.DISABLED` accessibility flag (used by `ui.kit.button` on a non-interactive row).
 - **Current mitigation in `shiro`:**
-  - `action_button` (`src/components/button.blood`) renders busy/disabled buttons (`Rescan`, `Clear`) as a non-clickable `open_row` with `disabled_btn_style` (no `on_click`, no hover/pressed feedback) and marks it with the official `v.describe(ui.DISABLED, "")` accessibility flag.
+  - `action_button` (`src/ui/widgets/button.blood`) renders busy/disabled buttons (`Rescan`, `Clear`) as a non-clickable `open_row` with `disabled_btn_style` (no `on_click`, no hover/pressed feedback) and marks it with the official `v.describe(ui.DISABLED, "")` accessibility flag.
 - **Replacement trigger:**
   - Upstream `pkg/ui` adds a `disabled` parameter directly to `View.button_box` / `View.button_styled`.
 - **How to migrate:**
@@ -147,7 +147,7 @@ This file tracks temporary workarounds where Blood `0.0.26`'s vendored `pkg/ui` 
   - Upstream `pkg/ui` exposes an official programmatic scroll API (e.g., `Scene.scroll_by` / `Scene.scroll_to` or a `Cmds` scroll effect) for `open_scroll` containers.
 - **How to migrate:**
   1. Bump Blood / `pkg/ui`.
-  2. Add Webtoon-only `j`/`Down` (scroll down) and `k`/`Up` (scroll up) rows to `shortcut_table()` in `src/logic/input/keymap.blood` and call the official scroll API in `apply_input_action` when `s.reader_mode is .Webtoon` (leaving Single and Spread modes unchanged).
+  2. Add Webtoon-only `j`/`Down` (scroll down) and `k`/`Up` (scroll up) rows to `shortcut_table()` in `src/core/input/keymap.blood` and call the official scroll API in `apply_input_action` when `s.reader_mode is .Webtoon` (leaving Single and Spread modes unchanged).
   3. Add tests confirming scrolling only activates in Webtoon mode and both shortcut lists include the new entries.
 
 ---
@@ -175,12 +175,12 @@ This file tracks temporary workarounds where Blood `0.0.26`'s vendored `pkg/ui` 
   - **Hardcoded `focus_for` ring color:** `emit_surface` (`pkg/ui/gpu/encode.blood:990-1002`) paints the outset `1.5pt` focus ring (`FOCUS_OUTSET = 3.5pt`) using `theme_palette(theme).text` at `0.80` alpha (white on Dark, black on Light) instead of accepting a themed focus-ring color token (e.g. `ThemePalette.focus_ring`).
   - **No non-Tabbable click target flag:** `collect_hits` (`pkg/ui/routing/projection.blood:1203`) maps every clickable container (`View.on_click`) to `Hit.kind = .Button`, which `routes.blood:365` unconditionally pushes onto `tabs`. Making an outer search bar clickable via `v.on_click` so clicking its icon or padding focuses the inner `v.field` therefore adds an outer Tab stop right before the inner `v.field`.
 - **Current status in `shiro`:**
-  - `src/components/search_input.blood` uses official `v.hover_within(bar_id)` for full-bar hover tint/rim matching `glassy_button_style`, `v.on_click` dispatching `cmds.focus(input_id)` so clicking anywhere on the bar focuses the field, and `focus_for: input_id` on the outer bar so `pkg/ui` natively draws its outset focus ring around the whole bar while typing. No workaround threading `Scene.focused()` into `View` styles was added.
+  - `src/ui/widgets/search_input.blood` uses official `v.hover_within(bar_id)` for full-bar hover tint/rim matching `glassy_button_style`, `v.on_click` dispatching `cmds.focus(input_id)` so clicking anywhere on the bar focuses the field, and `focus_for: input_id` on the outer bar so `pkg/ui` natively draws its outset focus ring around the whole bar while typing. No workaround threading `Scene.focused()` into `View` styles was added.
 - **Replacement trigger:**
   - Upstream `pkg/ui` adds `View.focus_within(id)` / `Style.focus_bg` + `Style.focus_border` (or upward focus-within inheritance), a configurable `focus_for` ring color token, and a way to make a wrapper delegate click-to-focus without adding a duplicate Tab stop.
 - **How to migrate:**
   1. Bump Blood / `pkg/ui`.
-  2. Update `search_input_bar_style` (`src/theme/styles.blood`) and `search_input_bar` (`src/components/search_input.blood`) to apply `p.focus_ring` to the outer bar rim/ring directly while `v.field` has focus and remove the extra outer Tab stop.
+  2. Update `search_input_bar_style` (`src/ui/theme/styles.blood`) and `search_input_bar` (`src/ui/widgets/search_input.blood`) to apply `p.focus_ring` to the outer bar rim/ring directly while `v.field` has focus and remove the extra outer Tab stop.
 
 ---
 

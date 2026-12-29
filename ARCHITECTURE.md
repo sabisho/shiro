@@ -112,17 +112,16 @@ flowchart TD
 
 ```text
 bloody-read/
-├── flake.nix                  # Blood 0.0.24 dev shell + buildBloodPackage
+├── flake.nix                  # Blood 0.0.26 dev shell + buildBloodPackage
 ├── package.blood              # Package manifest & pinned official deps
 ├── package.lock               # Locked dependency revisions
 ├── AGENTS.md                  # Automatic agent rules & golden constraints
 ├── PRODUCT.md                 # Confirmed product truth
 ├── DESIGN.md                  # Design system v2 (tokens, glass, motion, layout)
 ├── ARCHITECTURE.md            # This file
-├── docs/                      # APP_ARCHITECTURE.md, COMPONENT_CATALOG.md, MIGRATION_PLAN.md, AGENTS.md
+├── docs/                      # APP_ARCHITECTURE.md, COMPONENT_CATALOG.md, MIGRATION_PLAN.md
 ├── scripts/
-│   ├── check_screen_styles.sh # Zero inline style structs/hex in src/screens/ and src/shell/
-│   └── check_consistency.sh   # 5-module boundary firewall, raw literal & button_box gates
+│   └── check_consistency.sh   # 5-module boundary firewall, inline style, raw literal & button_box gates
 ├── .impeccable/               # design.json, surfaces/, mocks/shiro-preview.html, audit/
 └── src/
     ├── main.blood             # Entry: provide Host/PoolTasks/WindowHost; `--gallery` launches run_gallery()
@@ -253,7 +252,7 @@ CREATE TABLE settings (
 
 ## 5. Theme Engine (`ThemePalette` + TOML + Adaptive Series Backdrop)
 
-Zero hardcoded hex literals outside `src/theme/presets.blood` (all exact WCAG AA values live in [DESIGN.md](DESIGN.md)):
+Zero hardcoded hex literals outside `src/ui/theme/presets.blood` (all exact WCAG AA values live in [DESIGN.md](DESIGN.md)):
 
 - **4 built-in presets:**
   1. **Blood** *(default)* — `#0D0D0D → #141012`, bone `#E6E4E0`, crimson CTA `#C01933 → #D92640` / `#FFFFFF`, glow `#DC1F3A → #FF4258`, parchment highlight `#D8C496`.
@@ -304,11 +303,11 @@ Each phase ends with passing `nix develop -c blood test` + runnable verification
 
 | Phase | Deliverable | Exit Criteria |
 |---|---|---|
-| **0. Scaffold & Verify Deps** | `package.blood`, add official deps, create `src/theme/tokens.blood` from `DESIGN.md`, verify `pkg/image` support for PNG/JPEG/WebP/AVIF/JXL, verify `View.text_box` 2-line CJK clip & Linux frost/glass behavior. | Minimal `shiro` window opens on GPU with Blood backdrop gradient and `blood check && blood lint && blood build` clean. |
-| **1. Theme Engine & Glass Kit** | `src/theme/*` (4 presets + `pkg/toml` loader + `pkg/kmeans` adaptive extractor) and `src/components/*` (unified glass rail, search capsule, pill bar, squircle cover card, continue card, progress bar). | Showcase renders all glass/pill/motion primitives (`<= 8` frosted overlays), loads a test `.toml` theme, and switches live. |
-| **2. Local Storage & Scanner** | `src/logic/store/*` (`bsqlite` schema, prepared statements, WAL, thumb cache), `src/logic/library/*` (natural CJK/numeric sort, incremental scanner), `src/logic/media/*` (`zip`, `image`, `ComicInfo.xml`). | Unit tests pass against synthetic CBZ/ZIP archives, image folders, Unicode/CJK names, and `ComicInfo.xml` via `MemFs` / `TempDir`. |
+| **0. Scaffold & Verify Deps** | `package.blood`, add official deps, create `src/ui/tokens/tokens.blood` from `DESIGN.md`, verify `pkg/image` support for PNG/JPEG/WebP/AVIF/JXL, verify `View.text_box` 2-line CJK clip & Linux frost/glass behavior. | Minimal `shiro` window opens on GPU with Blood backdrop gradient and `blood check && blood lint && blood build` clean. |
+| **1. Theme Engine & Glass Kit** | `src/ui/theme/*` (4 presets + `pkg/toml` loader + `pkg/kmeans` adaptive extractor) and `src/ui/widgets/*` + `src/ui/shells/*` (unified glass rail, search capsule, pill bar, squircle cover card, continue card, progress bar). | Showcase renders all glass/pill/motion primitives (`<= 8` frosted overlays), loads a test `.toml` theme, and switches live. |
+| **2. Local Storage & Scanner** | `src/host/store/*` (`bsqlite` schema, prepared statements, WAL, thumb cache), `src/core/library/*` + `src/host/library/*` (natural CJK/numeric sort, incremental scanner), `src/core/media/*` + `src/host/media/*` (`zip`, `image`, `ComicInfo.xml`). | Unit tests pass against synthetic CBZ/ZIP archives, image folders, Unicode/CJK names, and `ComicInfo.xml` via `MemFs` / `TempDir`. |
 | **3. Library Home, Detail & Switcher** | `src/shell/frame.blood` (3-tier adaptive), `library.blood` (virtualized grid + Continue strip + empty state), `detail.blood` (shared-element `MORPH` handoff + adaptive backdrop + flat hairline volumes), native OS pickers, `/` search & `Ctrl+K` command palette. | Smooth scrolling with synthetic 1,000+ series index; `h/j/k/l` navigation; real local folder populates covers async; zero UI blocking. |
-| **4. GPU Reader (All 3 Modes)** | `src/logic/reader/*` (`spread.blood`, `prefetch.blood`, `viewport.blood`), `src/logic/render/tex_cache.blood`, `src/screens/reader.blood` (RTL/LTR single, double spread, webtoon, zoom/pan, split-truncation pill, RTL mirrored scrubber, auto-hiding HUD). | Zero-stutter page flipping on real CBZ volumes; progress persists automatically to SQLite on turn/exit; `640pt` seam verified. |
+| **4. GPU Reader (All 3 Modes)** | `src/core/reader/*` (`spread.blood`, `prefetch.blood`, `viewport.blood`), `src/link/tex_cache.blood`, `src/screens/reader.blood` (RTL/LTR single, double spread, webtoon, zoom/pan, split-truncation pill, RTL mirrored scrubber, auto-hiding HUD). | Zero-stutter page flipping on real CBZ volumes; progress persists automatically to SQLite on turn/exit; `640pt` seam verified. |
 | **5. Settings View** | `src/screens/settings.blood` (persistent full-width `.glass-pill` tab bar: `Appearance · Reader · Library · Shortcuts` — no `All` tab — above one full-width `.glass-slab` panel; `Reload`, `Adaptive Backdrop` switch, `Motion` wired to `ui.Session.set_motion`, folder manager, single-source shortcuts, confirmation-gated destructive actions). | Built-in & `.toml` themes update all views live; malformed TOML shows non-blocking warning; settings persist across restart. |
 | **6. Polish, Audit & Ship** | Hardening (corrupt CBZ banners, missing folder warnings, empty filter states, 80+ char isekai & unspaced CJK titles, modal focus traps), `ui.Window.headless` zero-alloc idle tests, `blood profile` hot-path check, cross-platform checks, and final `impeccable` review. | `blood check`, `blood lint`, `blood test`, `blood build`, `nix flake check` clean; visual check at `1440×900`, `768×1024`, `390×844`, `320×640`. |
 

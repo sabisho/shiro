@@ -49,11 +49,11 @@ Every application is organized into up to **five modules** with a strict **one-w
 
 ```text
 workspace/
+├── ../AGENTS.md                 # Hard operational rules for coding agents (repo root)
 ├── docs/
 │   ├── APP_ARCHITECTURE.md      # This architectural contract
 │   ├── DESIGN.md                # Visual identity, aesthetic rules, motion, breakpoints
-│   ├── COMPONENT_CATALOG.md     # Inventory of all approved UI widgets & layout shells
-│   └── AGENTS.md                # Hard operational rules for coding agents
+│   └── COMPONENT_CATALOG.md     # Inventory of all approved UI widgets & layout shells
 ├── packages/ (or crates/, src/)
 │   ├── app-core/                # 1. Pure Domain Engine (Zero UI, Zero OS/Network)
 │   ├── app-host/                # 2. Platform & I/O Services (FS, Network, DB, OS) [Optional]
@@ -195,7 +195,7 @@ Centralizes exact geometry for shared controls and shells so identical UI patter
 ### Phase 1: Contract & Minimal Module Plan
 
 1. Read `docs/PRODUCT.md` (or the user's app description) and list **only** the system modules this app actually needs—explicitly noting which optional modules (e.g., `app-host`, `app-link`, networking) are omitted.
-2. Create or update `docs/DESIGN.md`, `docs/COMPONENT_CATALOG.md`, and `docs/AGENTS.md` (plus `docs/tokens.json` if using JSON-driven codegen).
+2. Create or update `docs/DESIGN.md`, `docs/COMPONENT_CATALOG.md`, and `../AGENTS.md` (plus `docs/tokens.json` if using JSON-driven codegen).
 3. Commit (`docs(arch): phase 1 architecture contract and design spec`) and **pause for approval**.
 
 ### Phase 2: Workspace Scaffold & `app-ui` + Gallery
@@ -232,7 +232,7 @@ Centralizes exact geometry for shared controls and shells so identical UI patter
 2. Map existing files to the 5-module architecture and explicitly list which optional modules will be **omitted** because this app does not use them.
 3. Scan all UI files and list hardcoded colors, spacing values, corner radii, font sizes, button sizes, and repeated layouts. Collapse near-duplicates (e.g., `11px`, `12px`, `13px` → `space.md = 12`).
 4. Map every existing control to the framework's native APIs (styled kit, headless primitives, native text input, native navigation slots).
-5. Write/update `docs/COMPONENT_CATALOG.md`, `docs/AGENTS.md`, and a concise migration plan. Commit (`docs(arch): phase 1 audit and migration plan`) and **pause for approval**.
+5. Write/update `docs/COMPONENT_CATALOG.md`, `../AGENTS.md`, and a concise migration plan. Commit (`docs(arch): phase 1 audit and migration plan`) and **pause for approval**.
 
 ### Phase 2: Separate `app-core` (and `app-host` / `app-link` if needed)
 

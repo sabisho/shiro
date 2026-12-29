@@ -39,8 +39,12 @@ check_dir_forbidden() {
   fi
 }
 
-# 1. Existing Layer 6 inline style lint (screens/ and shell/)
-./scripts/check_screen_styles.sh || failed=1
+# 1. Layer 6 inline style lint (screens/ and shell/, comment-stripped)
+check_dir_forbidden \
+  "inline style value found outside src/ui/theme/ or src/ui/widgets/" \
+  'ui\.Style \{|ui\.Font \{|ui\.Color\.|ui\.Gradient \{|ui\.GlassRim \{|0x[0-9A-Fa-f]+' \
+  no-tests \
+  src/screens src/shell
 
 # 2. Extra Layer 6 forbidden raw color / SVG / CSS literal checks
 check_dir_forbidden \

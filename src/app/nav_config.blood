@@ -22,12 +22,6 @@ pub fn NavDest.label(d: NavDest) -> str {
     }
 }
 
-/// Label used on the Phone bottom dock (matches `NavDest.label()` everywhere).
-@budget(max_heap_allocs: 0)
-pub fn NavDest.dock_label(d: NavDest) -> str {
-    d.label()
-}
-
 /// Indexed accessor for the 4 canonical navigation destinations.
 @budget(max_heap_allocs: 0)
 pub fn nav_dest_at(ix: u64) -> NavDest {
@@ -50,17 +44,6 @@ pub fn nav_dest_index(d: NavDest) -> u64 {
     }
 }
 
-/// Maps a `NavDest` onto its generic `app-ui` icon role.
-@budget(max_heap_allocs: 0)
-pub fn nav_dest_shell_icon(d: NavDest) -> ShellNavIcon {
-    match d {
-        .Library => .Grid,
-        .Continue => .Clock,
-        .Collections => .Bookmark,
-        .Settings => .Sliders,
-    }
-}
-
 /// Builds the 4 generic `ShellNavItem` entries consumed by `shell_frame`.
 pub fn build_shell_nav_items(
     library_count_label: str,
@@ -73,14 +56,4 @@ pub fn build_shell_nav_items(
         ShellNavItem { label: NavDest.Collections.label(), count_label: collections_count_label.clone(), icon: .Bookmark },
         ShellNavItem { label: NavDest.Settings.label(), count_label: "", icon: .Sliders },
     ]
-}
-
-/// Returns the dynamic count label for `dest`, if provided.
-pub fn shell_count_label(props: ShellProps, dest: NavDest) -> str {
-    match dest {
-        .Library => props.library_count_label.clone(),
-        .Continue => props.continue_count_label.clone(),
-        .Collections => props.collections_count_label.clone(),
-        .Settings => "",
-    }
 }

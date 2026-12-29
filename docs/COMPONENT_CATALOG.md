@@ -1,6 +1,6 @@
 # shiro — Component Catalog & Native API Map
 
-> **Phase 1 Audit Inventory** (Playbook B, `refactor/app-architecture`). Zero source-code edits have been made yet. This catalog documents every current UI token, widget, shell, domain component, and native Blood `pkg/ui` / `ui.kit` mapping as the baseline for Phases 3–5.
+> **Current Inventory** (post-refactor `src/ui/`, `src/app/`, `src/core/`, `src/host/`, `src/link/`). Tracks every approved UI token, widget, shell, domain component, and native Blood `pkg/ui` / `ui.kit` mapping.
 
 ---
 
@@ -10,58 +10,58 @@ Because `ui.tokens.Theme` is strictly binary (`.Dark | .Light`, see `UPSTREAM_TO
 
 | Control / Surface | Current File | Official Blood / `ui.kit` API | Accessibility & Behavior | Exception / Gap |
 | :--- | :--- | :--- | :--- | :--- |
-| Primary CTA Button | `src/components/button.blood` (`primary_cta`) | `View.button_styled` | Native button focus, click, keyboard activation | Needs closed `ButtonVariant` / `ButtonSize` enum API |
-| Capsule Action Button | `src/components/button.blood` (`action_button`) | `View.button_box` (enabled); `View.open_row` + `ui.DISABLED` (busy/disabled) | `ui.DISABLED` when busy | `UT-8` (no native `disabled` param on `button_box`) |
-| Circular Glass Icon Button | `src/components/icon_button.blood` (`glass_icon_button`) | `View.stack` + `View.button_box` (zero-size font label) + `View.decorative` | `focus_for: action_id`, accessible label | Uses raw `ui.Style` wrapper inside component |
-| Text / Search Input | `src/components/search_input.blood` (`search_input_bar`) | `View.field` + `View.hover_within` + `View.on_click` + `focus_for` | Native text editing, caret (`caret_ink`), IME | `UT-11` (no `focus_within` style or non-Tabbable wrapper click) |
-| Toggle Switch | `src/components/switch.blood` (`themed_switch`) | `ui.kit.REGULAR_SWITCH` geometry + `View.spring(..., motion.SNAP)` + `View.describe_switch` | Switch role, click toggle, spring thumb | Uses raw `ui.Style` inside component (`UT-6`) |
-| Select Trigger / Popover / Sheet | `src/components/select.blood` (`themed_select_*`) | `View.open_row` / `open_scroll` + `blocking_scrim` + `open_bottom_sheet_shell` | `ui.SELECTABLE`, `ui.SELECTED`, `describe_click_label`, `Escape` dismiss | `UT-6` (`ui.kit.select` is binary `.Dark/.Light`, no anchor rect) |
-| Accordion (TOML Guide) | `src/screens/settings.blood` + `app_state.blood` | `ui.kit.AccordionState` | Headless single-item toggle FSM | `AccordionState` currently stored in `logic/app/app_state.blood` |
-| Toast Queue & Pill | `src/components/toast.blood` + `app_state.blood` | `ui.kit.ToastQueue` + `ui.kit.ToastTone` | Auto-dismiss TTL, click action | `ToastQueue` currently stored in `logic/app/app_state.blood` |
-| Reader Scrubber | `src/screens/reader.blood` + `logic/reader/viewport.blood` | `ui.kit.SliderSpec`, `ui.kit.slider_ratio`, `ui.kit.slider_from_ratio`, `View.on_drag` | RTL mirroring, drag & click | `viewport.blood` (domain) imports `ui.kit` |
+| Primary CTA Button | `src/ui/widgets/button.blood` (`primary_cta`) | `View.button_styled` | Native button focus, click, keyboard activation | Closed `ButtonVariant` / `ButtonSize` enum API via `ui_button` |
+| Capsule Action Button | `src/ui/widgets/button.blood` (`action_button`) | `View.button_box` (enabled); `View.open_row` + `ui.DISABLED` (busy/disabled) | `ui.DISABLED` when busy | `UT-8` (no native `disabled` param on `button_box`) |
+| Circular Glass Icon Button | `src/ui/widgets/icon_button.blood` (`glass_icon_button`) | `View.stack` + `View.button_box` (zero-size font label) + `View.decorative` | `focus_for: action_id`, accessible label | Uses centralized `icon_btn_*_style` helpers |
+| Text / Search Input | `src/ui/widgets/search_input.blood` (`search_input_bar`) | `View.field` + `View.hover_within` + `View.on_click` + `focus_for` | Native text editing, caret (`caret_ink`), IME | `UT-11` (no `focus_within` style or non-Tabbable wrapper click) |
+| Toggle Switch | `src/ui/widgets/switch.blood` (`themed_switch`) | `ui.kit.REGULAR_SWITCH` geometry + `View.spring(..., motion.SNAP)` + `View.describe_switch` | Switch role, click toggle, spring thumb | Uses centralized `switch_*_style` helpers (`UT-6`) |
+| Select Trigger / Popover / Sheet | `src/ui/widgets/select.blood` (`themed_select_*`) | `View.open_row` / `open_scroll` + `blocking_scrim` + `open_bottom_sheet_shell` | `ui.SELECTABLE`, `ui.SELECTED`, `describe_click_label`, `Escape` dismiss | `UT-6` (`ui.kit.select` is binary `.Dark/.Light`, no anchor rect) |
+| Accordion (TOML Guide) | `src/screens/settings.blood` + `src/link/app_state.blood` | `ui.kit.AccordionState` | Headless single-item toggle FSM | `AccordionState` stored in `src/link/app_state.blood` |
+| Toast Queue & Pill | `src/ui/widgets/toast.blood` + `src/link/app_state.blood` | `ui.kit.ToastQueue` + `ui.kit.ToastTone` | Auto-dismiss TTL, click action | `ToastQueue` stored in `src/link/app_state.blood` |
+| Reader Scrubber | `src/screens/reader.blood` + `src/app/scrubber_adapter.blood` | `ui.kit.SliderSpec`, `ui.kit.slider_ratio`, `ui.kit.slider_from_ratio`, `View.on_drag` | RTL mirroring, drag & click | Decoupled from pure `src/core/reader/viewport.blood` |
 | Sliding Pill / Tab / Dock Bar | `src/ui/shells/pill_bar.blood` (`open_sliding_pill_bar`) + `src/ui/widgets/tab_bar.blood` (`tab_bar`) + `src/ui/widgets/bottom_nav.blood` (`bottom_nav`) | `View.open_stack` + `View.open_grid` + `View.spring(..., motion.LEAD/TRAIL)` | Equal `fr(1)` centered `h: .Fill` slots, `PILL_BAR_PAD = SPACE_4`, `PILL_CELL_PAD_X = SPACE_2`, caller-owned node IDs, `>= TOUCH_MIN` on `bottom_nav` | `UT-6` (`ui.kit.tabs`/`segments` only accept binary `.Dark/.Light`) |
 | Popover Anchor Helper | `src/ui/widgets/popover_anchor.blood` (`measure_popover_anchor`, `clamp_popover_anchor`) | `Scene.rect_of(root_id)` / `Scene.rect_of(trig_id)` | Shared trigger-relative anchoring & viewport clamping used by `loop.blood` and `run_gallery()` | `UT-6` (no element-anchored popover in `ui.kit.popover`) |
 | Generic Nav Descriptor | `src/ui/icons/icons.blood` (`ShellNavIcon`, `ShellNavItem`, `TabIcon`) | `View.canvas_static` | One-way dependency shared by `bottom_nav`, desktop `Sidebar`, and tablet `Drawer` | `UT-6` (Linux `v.system_symbol` falls back to Unicode glyphs) |
-| Blocking Scrim | `src/components/scrim.blood` (`blocking_scrim`) | `View.open_row` (`overlay: true, blocks_input: true`) + `View.on_click` | Outside-click dismiss | Raw `ui.Color.srgb(0,0,0,alpha)` literal at line 15 |
-| Modal & Bottom Sheet Shells | `src/components/modal.blood` (`open_modal_shell`, `open_bottom_sheet_shell`) | `View.open_stack` + `blocking_scrim` + `View.key(.Escape)` + `View.describe_dialog` | Dialog role, `Escape` & scrim dismiss | Inline spacing literals (`12`, `16`, `64`) |
-| Confirm Modal | `src/components/confirm_modal.blood` | `open_modal_shell` + `primary_cta` / `danger_btn_style` | Confirmation gate for destructive actions | `btn_h = 38pt` (differs from `34/36/40pt`) |
-| Help Modal | `src/components/help_modal.blood` | `open_modal_shell` + `View.open_scroll` + `keycap_chip` | Scrollable single-source shortcut table | `btn_h = 34pt` (differs from `36/38/40pt`) |
-| Hairline Row | `src/components/hairline_row.blood` (`open_hairline_row*`) | `View.open_col` + `View.open_row` + `1pt` divider rect | `ui.SELECTABLE`/`SELECTED`, `describe_click_label` | Clean; keep in `app-ui` |
-| Vector Icons | `src/components/icons.blood` | `View.canvas_static` (`Ctx.line`, `Ctx.arc`) | Single-stroke crisp icons tinted by ink token | `UT-6` (Linux `v.system_symbol` falls back to Unicode glyphs); currently imports `NavDest` & `SettingsTab`! |
-| Keycap Chip | `src/components/keycap.blood` | `View.label_styled` + `keycap_style` | Monospace key legend | Clean; keep in `app-ui` |
-| Badge (Unread / Done) | `src/components/badge.blood` | `View.label_styled` + `unread_badge_style` | Tabular unread counter | Clean; keep in `app-ui` |
-| Progress Bar | `src/components/progress_bar.blood` | `View.open_row` + gradient fill rect | Clamped `[0, 1]` | Clean; keep in `app-ui` |
-| Warning Banner | `src/components/banner.blood` | `View.open_row` + `warning_banner` | Dismissible inline warning | Uses inline `ui.Style` + `ui.Color.scale_alpha` |
-| Empty State | `src/components/empty_state.blood` | `View.open_col` + `primary_cta` | Centered CTA | Uses inline `ui.Style` for title/body |
-| Brand Mark | `src/components/brand_mark.blood` | `View.open_row` + `icon_shiro_mark` | Brand emblem tile | Layer 5 domain component |
-| Cover Frame / Card | `src/components/cover_frame.blood`, `cover_card.blood` | `View.open_stack` + `View.image` + `View.hover_within` + `unread_badge` | 2:3 squircle, shared-element key, selection ring | Layer 5 domain component; raw `ui.Style`/`ui.Gradient` inside |
-| Continue Card | `src/components/continue_card.blood` | `View.open_row` + `cover_frame` + `progress_bar` | 2:3 thumb + 2-line title + bar | Layer 5 domain component; raw `ui.Style` inside |
-| Adaptive Shell | `src/shell/frame.blood` (`shell_frame`) | `View.open_stack` + `View.spring("rail-open", motion.REFLOW)` + `open_sliding_pill_bar` + `search_input_bar` | 3-tier rail (`>=1180`) / drawer (`640–1179`) / dock (`<640`) | Mixes layout shell with `NavDest` domain counts |
-| Command Palette | `src/shell/command_palette.blood` | `open_modal_shell` + `search_input_bar` + `open_hairline_row` + `pkg/fuzzy` | `Ctrl+K`, arrow nav, `Escape` | Calls `pkg/fuzzy` directly inside UI shell |
+| Blocking Scrim | `src/ui/widgets/scrim.blood` (`blocking_scrim`) | `View.open_row` (`overlay: true, blocks_input: true`) + `View.on_click` | Outside-click dismiss | Uses `scrim_color(alpha)` token |
+| Modal & Bottom Sheet Shells | `src/ui/shells/modal.blood` (`open_modal_shell`, `open_bottom_sheet_shell`) | `View.open_stack` + `blocking_scrim` + `View.key(.Escape)` + `View.describe_dialog` | Dialog role, `Escape` & scrim dismiss | Shared modal/sheet frame |
+| Confirm Modal | `src/app/components/confirm_modal.blood` | `open_modal_shell` + `ui_button` | Confirmation gate for destructive actions | Layer 5 domain modal |
+| Help Modal | `src/app/components/help_modal.blood` | `open_modal_shell` + `View.open_scroll` + `keycap_chip` | Scrollable single-source shortcut table | Layer 5 domain modal |
+| Hairline Row | `src/ui/widgets/hairline_row.blood` (`open_hairline_row*`) | `View.open_col` + `View.open_row` + `1pt` divider rect | `ui.SELECTABLE`/`SELECTED`, `describe_click_label` | Clean; keep in `app-ui` |
+| Vector Icons | `src/ui/icons/icons.blood` | `View.canvas_static` (`Ctx.line`, `Ctx.arc`) | Single-stroke crisp icons tinted by ink token | `UT-6` (Linux `v.system_symbol` falls back to Unicode glyphs) |
+| Keycap Chip | `src/ui/widgets/keycap.blood` | `View.label_styled` + `keycap_style` | Monospace key legend | Clean; keep in `app-ui` |
+| Badge (Unread / Done) | `src/ui/widgets/badge.blood` | `View.label_styled` + `unread_badge_style` | Tabular unread counter | Clean; keep in `app-ui` |
+| Progress Bar | `src/ui/widgets/progress_bar.blood` | `View.open_row` + gradient fill rect | Clamped `[0, 1]` | Clean; keep in `app-ui` |
+| Warning Banner | `src/ui/widgets/banner.blood` | `View.open_row` + `warning_banner_style` | Dismissible inline warning | Clean; keep in `app-ui` |
+| Empty State | `src/ui/widgets/empty_state.blood` + `src/app/components/empty_state_branded.blood` | `View.open_col` + `primary_cta` | Centered CTA | Brand mark isolated in Layer 5 |
+| Brand Mark | `src/app/components/brand_mark.blood` | `View.open_row` + `icon_shiro_mark` | Brand emblem tile | Layer 5 domain component |
+| Cover Frame / Card | `src/app/components/cover_frame.blood`, `cover_card.blood` | `View.open_stack` + `View.image` + `View.hover_within` + `unread_badge` | 2:3 squircle, shared-element key, selection ring | Layer 5 domain component |
+| Continue Card | `src/app/components/continue_card.blood` | `View.open_row` + `cover_frame` + `progress_bar` | 2:3 thumb + 2-line title + bar | Layer 5 domain component |
+| Adaptive Shell | `src/shell/frame.blood` (`shell_frame`) | `View.open_stack` + `View.spring("rail-open", motion.REFLOW)` + `open_sliding_pill_bar` + `search_input_bar` | 3-tier rail (`>=1180`) / drawer (`640–1179`) / dock (`<640`) | Consumes generic `[ShellNavItem]` |
+| Command Palette | `src/shell/command_palette.blood` | `open_modal_shell` + `search_input_bar` + `open_hairline_row_styled` | `Ctrl+K`, arrow nav, `Escape` | Fuzzy ranking decoupled in `src/core/library/switcher_rank.blood` |
 | Scroll Containers | All screens & sidebar rail | `View.open_scroll` + `Style { overscroll: .Stretch }` | Stretch overscroll | `UT-2` (Wayland momentum), `UT-9` (no programmatic scroll), `UT-10` (no scrollbar widget) |
-| Native File/Folder Picker | `src/platform/linux_portal.blood` | `ui.desktop.open_files` (macOS/Win) + XDG portal (Linux) | Native OS dialogs | `UT-1` (`anomalyco/blood#171`) |
+| Native File/Folder Picker | `src/host/platform/linux_portal.blood` | `ui.desktop.open_files` (macOS/Win) + XDG portal (Linux) | Native OS dialogs | `UT-1` (`anomalyco/blood#171`) |
 
 ---
 
 ## 2. Layer Classification (Target 6-Layer UI Hierarchy)
 
-### Layer 1 & 2 — Tokens & Semantic Themes (`app-ui/tokens/`, `app-ui/theme/`)
-- `src/theme/tokens.blood` — Tier 1 primitives (`MAX_FROSTED`, `FROST_*`, `BP_*`, spacing scale, radii, fonts) + Tier 2 `ThemePalette` contract + WCAG `relative_luminance` / `contrast_ratio` (`pkg/color`).
-- `src/theme/presets.blood` — Built-in semantic mappings: **Blood**, **Gruvbox**, **Tokyo Night**, **Pink Bliss**.
-- `src/theme/styles.blood` — Derived `ui.Style` builders (move all component-private inline `ui.Style` blocks here / Tier 3 internal helpers).
-- `src/theme/toml_loader.blood` — **Split needed in Phase 2:** pure `parse_custom_theme` + `color_from_hex` / `hex_of_color` stay pure (`app-ui`/`app-core`); `discover_custom_themes` (`std.sys.Fs`) moves to `app-host`.
-- `src/theme/adaptive.blood` — `pkg/kmeans` + `pkg/color` adaptive backdrop extractor (keep pure math; run on worker thread in `app-host` / `app-link`).
+### Layer 1 & 2 — Tokens & Semantic Themes (`src/ui/tokens/`, `src/ui/theme/`)
+- `src/ui/tokens/tokens.blood` — Tier 1 primitives (`MAX_FROSTED`, `FROST_*`, `BP_*`, spacing scale, radii, fonts) + Tier 2 `ThemePalette` contract + WCAG `relative_luminance` / `contrast_ratio` (`pkg/color`).
+- `src/ui/theme/presets.blood` — Built-in semantic mappings: **Blood**, **Gruvbox**, **Tokyo Night**, **Pink Bliss**.
+- `src/ui/theme/styles.blood` — Derived `ui.Style` builders.
+- `src/ui/theme/toml_loader.blood` — Pure `parse_custom_theme` + `color_from_hex` / `hex_of_color` (`discover_custom_themes` lives in `src/host/theme/theme_discovery.blood`).
+- `src/ui/theme/adaptive.blood` — `pkg/kmeans` + `pkg/color` adaptive backdrop extractor.
 
-### Layer 3 — Atomic Widgets (`app-ui/widgets/`) — Zero Domain Knowledge
-`button.blood`, `icon_button.blood`, `scrim.blood`, `keycap.blood`, `badge.blood`, `progress_bar.blood`, `switch.blood`, `select.blood`, `toast.blood`, `banner.blood`, `empty_state.blood`, `hairline_row.blood`, `search_input.blood`, `popover_anchor.blood`, `icons.blood` *(remove `NavDest`/`SettingsTab` dispatchers to Layer 5!)*.
+### Layer 3 — Atomic Widgets (`src/ui/widgets/`) — Zero Domain Knowledge
+`button.blood`, `icon_button.blood`, `scrim.blood`, `keycap.blood`, `badge.blood`, `progress_bar.blood`, `switch.blood`, `select.blood`, `toast.blood`, `banner.blood`, `empty_state.blood`, `hairline_row.blood`, `search_input.blood`, `popover_anchor.blood`, `tab_bar.blood`, `bottom_nav.blood`, plus icons in `src/ui/icons/icons.blood`.
 
-### Layer 4 — Layout Shells (`app-ui/shells/`) — Slot-Owned Sizing
-`modal.blood` (`open_modal_shell`, `open_bottom_sheet_shell`), `pill_bar.blood` (`open_sliding_pill_bar`), `shell/frame.blood` (split domain nav metadata out of generic `AppShell` / `Sidebar` / `Drawer` / `BottomDock` frame).
+### Layer 4 — Layout Shells (`src/ui/shells/`) — Slot-Owned Sizing
+`modal.blood` (`open_modal_shell`, `open_bottom_sheet_shell`), `pill_bar.blood` (`open_sliding_pill_bar`), `page_shell.blood` (`open_page_shell`).
 
-### Layer 5 — Domain Components (`app/components/`)
-`brand_mark.blood`, `cover_frame.blood`, `cover_card.blood`, `continue_card.blood`, `confirm_modal.blood`, `help_modal.blood`, `shell/command_palette.blood` *(fuzzy ranking logic moves out to `app-core` / `app-link`)*. Also host `nav_dest_icon` / `settings_tab_icon` wrappers moved out of `icons.blood`.
+### Layer 5 — Domain Components (`src/app/components/`)
+`brand_mark.blood`, `cover_frame.blood`, `cover_card.blood`, `continue_card.blood`, `confirm_modal.blood`, `help_modal.blood`, `empty_state_branded.blood`, and `src/shell/command_palette.blood` (fuzzy ranking lives in `src/core/library/switcher_rank.blood`).
 
-### Layer 6 — Thin Screens (`app/screens/`)
+### Layer 6 — Thin Screens (`src/screens/`)
 `library.blood`, `continue.blood`, `collections.blood`, `detail.blood`, `reader.blood` *(bespoke viewport stage)*, `settings.blood`.
 
 ---
@@ -70,7 +70,7 @@ Because `ui.tokens.Theme` is strictly binary (`.Dark | .Light`, see `UPSTREAM_TO
 
 ### 3.1 Colors & Raw Style Structs
 - **Color literals outside `src/theme/`:** **1 total** — `src/components/scrim.blood:15` (`ui.Color.srgb(0u8, 0u8, 0u8, alpha)`). Move into Tier 2 semantic `bg.scrim` token in `ThemePalette` / `styles.blood`.
-- **Inline `ui.Style` / `ui.Font` / `ui.Gradient` / `ui.Color` in `src/screens/` & `src/shell/`:** **0** (already enforced by `./scripts/check_screen_styles.sh`).
+- **Inline `ui.Style` / `ui.Font` / `ui.Gradient` / `ui.Color` in `src/screens/` & `src/shell/`:** **0** (already enforced by `./scripts/check_consistency.sh`).
 - **Inline `ui.Style` / `ui.Font` / `ui.Gradient` in `src/components/`:** Found in 10 files (`banner`, `continue_card`, `cover_card`, `cover_frame`, `empty_state`, `icon_button`, `scrim`, `select`, `switch`, `toast`). Consolidate into `app-ui` Tier 3 style helpers during Phase 3.
 
 ### 3.2 Radii Audit

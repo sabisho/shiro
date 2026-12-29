@@ -11,7 +11,7 @@
 
 | Gate | Command | Result |
 | :--- | :--- | :--- |
-| Style lint | `./scripts/check_screen_styles.sh` | **PASS** — `ok: no inline style values in src/screens/ or src/shell/` |
+| Style / consistency gate | `./scripts/check_consistency.sh` | **PASS** — `ok: all architecture, module-boundary, and style consistency checks passed` |
 | Type / borrow check | `nix develop -c blood check` | **PASS** — `ok: check` |
 | `shiro` unit tests | `nix develop -c blood test 'shiro.*' --all-reaching` | **PASS** — `137 / 137 passed, 0 failed` |
 | Full workspace tests | `nix develop -c blood test` | **Partial (upstream)** — `2228 passed, 121 failed` (all 121 failures are inside vendored `pkg/ui` host/ABI tests; **0 failures in `shiro.*`**) |
@@ -65,7 +65,7 @@
 4. Verify full app build and `shiro` tests pass. Commit (`refactor(app): phase 4 migrate screens to layout shells`) and pause for approval.
 
 ### Phase 5: Lock Consistency with Automated Gates
-1. Upgrade `./scripts/check_screen_styles.sh` (or add `scripts/check_consistency.sh`) to enforce:
+1. Upgrade `./scripts/check_consistency.sh` (replacing standalone `check_screen_styles.sh`) to enforce:
    - zero `ui.*` imports in `app-core` and `app-host`,
    - zero raw colors (`#hex`, `0x...`, `Color.srgb`, `rgb(`, `rgba(`), inline `ui.Style`/`ui.Font`/`ui.Gradient`/`ui.GlassRim`, or magic layout numbers in Layer 6 screens.
 2. Keep/expand WCAG AA contrast unit tests across all 4 built-in themes (including **Pink Bliss** light mode) and multi-breakpoint layout tests (`Desktop >= 1180`, `Tablet 640–1179`, `Phone < 640`).

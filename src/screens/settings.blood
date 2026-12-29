@@ -353,14 +353,6 @@ pub fn settings_view<Msg>(
     // Keep the outer `.glass-slab` rock-solid (no unmount/remount fade or enter_dy)
     // so tab switches have zero card flash and zero vertical text jitter.
     let slab_st = v.style(surface_slab(p, RADIUS_SLAB))
-    let idle_tab_st = v.style(idle_pill_tab_style(p))
-    let tab_font_pt: f32 = if is_phone { FONT_TAB_MOBILE } else { FONT_BODY }
-    let tab_line_h: f32 = if is_phone { FONT_TAB_MOBILE * 1.2 } else { FONT_BODY * 1.15 }
-    let tab_txt_active = v.style(text_style(p, tab_font_pt, ui.FACE_SEMIBOLD, tab_line_h, p.ink_primary))
-    let tab_txt_idle = v.style(text_style(p, tab_font_pt, ui.FACE_SEMIBOLD, tab_line_h, p.ink_muted))
-    let ghost_st = v.style(ghost_btn_style(p))
-    let danger_st = v.style(danger_btn_style(p))
-    let cta_st = v.style(primary_cta_style(p))
     let rule_st = v.style(hairline_divider_style(p))
 
     let g_root = v.open_stack("settings-root", ui.Box {

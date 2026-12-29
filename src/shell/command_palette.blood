@@ -59,7 +59,6 @@ pub fn switcher_modal_ranked<Msg>(
     let meta_st = v.style(tabular_text_style(p, FONT_META, ui.FACE_MEDIUM, FONT_META * 1.25, p.ink_muted))
     let kind_st = v.style(text_style(p, FONT_META, ui.FACE_MEDIUM, FONT_META * 1.25, p.accent_highlight))
     let empty_st = v.style(text_style(p, FONT_BODY, ui.FACE_REGULAR, FONT_BODY * 1.4, p.ink_muted))
-    let ghost_st = v.style(ghost_btn_style(p))
     let rule_st = v.style(hairline_divider_style(p))
     let top_pad: f32 = if is_phone { 48.0 } else { 96.0 }
     let header_title_st = v.style(text_style(p, FONT_SECTION_TITLE, ui.FACE_SEMIBOLD, FONT_SECTION_TITLE * 1.2, p.ink_primary))
