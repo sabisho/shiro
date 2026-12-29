@@ -75,10 +75,10 @@ test "interactive styles use surface_hover, react when selected, and expose focu
         let scrub = scrubber_hit_style(p)
         assert ghost.hover_bg == .Some(p.surface_hover)
         assert ghost.glass == .Flat && ghost.frost == 0.0 && !ghost.overlay && ghost.glass_rim.is_none()
-        assert ghost.border == .Some(ui.Color.clear()) && ghost.hover_border == .Some(p.active_rim)
-        assert menu_it.glass == .Flat && menu_it.border == .Some(ui.Color.clear()) && menu_it.hover_border == .Some(p.active_rim)
+        assert ghost.bg == .Some(ui.Color.clear()) && ghost.border == .Some(ui.Color.clear()) && ghost.hover_border == .Some(p.active_rim)
+        assert menu_it.glass == .Flat && menu_it.bg == .Some(ui.Color.clear()) && menu_it.border == .Some(ui.Color.clear()) && menu_it.hover_border == .Some(p.active_rim)
         assert menu_it.hover_bg == .Some(p.surface_hover) && menu_it.pressed_bg == .Some(p.surface_active)
-        assert danger_it.glass == .Flat && danger_it.border == .Some(ui.Color.clear()) && danger_it.hover_border == .Some(p.danger_border)
+        assert danger_it.glass == .Flat && danger_it.bg == .Some(ui.Color.clear()) && danger_it.border == .Some(ui.Color.clear()) && danger_it.hover_border == .Some(p.danger_border)
         assert danger_it.hover_bg == .Some(p.danger_bg) && danger_it.pressed_border == .Some(p.danger_ink)
         assert circ.glass == .Pill && circ.frost == 0.0 && !circ.overlay
         assert circ.hover_bg == .Some(ui.Color.over_srgb(p.glass_fallback, p.surface_hover, p.surface_hover.a))

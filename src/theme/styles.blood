@@ -151,7 +151,7 @@ pub fn glassy_button_style(
 @budget(max_heap_allocs: 0)
 pub fn ghost_btn_style(p: ThemePalette) -> ui.Style {
     ui.Style {
-        bg: .None,
+        bg: .Some(ui.Color.clear()),
         hover_bg: .Some(p.surface_hover),
         pressed_bg: .Some(p.surface_active),
         border: .Some(ui.Color.clear()),
@@ -177,7 +177,7 @@ pub fn ghost_btn_style(p: ThemePalette) -> ui.Style {
 @budget(max_heap_allocs: 0)
 pub fn menu_item_style(p: ThemePalette, radius: f32) -> ui.Style {
     ui.Style {
-        bg: .None,
+        bg: .Some(ui.Color.clear()),
         hover_bg: .Some(p.surface_hover),
         pressed_bg: .Some(p.surface_active),
         border: .Some(ui.Color.clear()),
@@ -203,7 +203,7 @@ pub fn menu_item_style(p: ThemePalette, radius: f32) -> ui.Style {
 @budget(max_heap_allocs: 0)
 pub fn danger_menu_item_style(p: ThemePalette, radius: f32) -> ui.Style {
     ui.Style {
-        bg: .None,
+        bg: .Some(ui.Color.clear()),
         hover_bg: .Some(p.danger_bg),
         pressed_bg: .Some(ui.Color.scale_alpha(p.danger_ink, 0.24)),
         border: .Some(ui.Color.clear()),
@@ -486,6 +486,7 @@ pub fn glassy_icon_btn_style(p: ThemePalette) -> ui.Style {
 @budget(max_heap_allocs: 0)
 pub fn flat_ghost_row_style(p: ThemePalette) -> ui.Style {
     ui.Style {
+        bg: .Some(ui.Color.clear()),
         hover_bg: .Some(p.surface_hover),
         pressed_bg: .Some(p.surface_active),
         border: .Some(ui.Color.clear()),
@@ -501,6 +502,7 @@ pub fn flat_ghost_row_style(p: ThemePalette) -> ui.Style {
 @budget(max_heap_allocs: 0)
 pub fn idle_pill_tab_style(p: ThemePalette) -> ui.Style {
     ui.Style {
+        bg: .Some(ui.Color.clear()),
         hover_bg: .Some(p.surface_hover),
         pressed_bg: .Some(p.surface_active),
         border: .Some(ui.Color.clear()),
