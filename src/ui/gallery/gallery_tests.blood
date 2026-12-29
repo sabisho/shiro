@@ -24,3 +24,19 @@ test "app-ui gallery renders across all 4 built-in themes and 3 breakpoints" {
         let _ = sh.is_open()
     }
 }
+
+test "gallery_update toggles theme, switch, select, modal, and sheet state cleanly" {
+    let props = GalleryProps {}
+    gallery_update(mut props, .SelectTheme { preset: .PinkBliss })
+    assert props.preset == .PinkBliss && props.active_tab == 3u64
+    gallery_update(mut props, .ToggleSwitch)
+    assert !props.switch_on
+    gallery_update(mut props, .ToggleSelect)
+    assert props.select_open
+    gallery_update(mut props, .ChooseOption { idx: 2u64 })
+    assert props.selected_option == 2u64 && !props.select_open
+    gallery_update(mut props, .ToggleModal)
+    assert props.modal_open
+    gallery_update(mut props, .ToggleSheet)
+    assert props.sheet_open
+}

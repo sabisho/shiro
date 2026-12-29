@@ -11,6 +11,11 @@ pub fn main() -> u8 {
         ui.desktop.DesktopSys,
         ui.desktop.Host.Live,
     } {
-        run_shiro()
+        let args = std.os.args()
+        if args.len() > 0u64 && args[0u64] == "--gallery" {
+            run_gallery()
+        } else {
+            run_shiro()
+        }
     }
 }

@@ -119,58 +119,50 @@ bloody-read/
 ├── PRODUCT.md                 # Confirmed product truth
 ├── DESIGN.md                  # Design system v2 (tokens, glass, motion, layout)
 ├── ARCHITECTURE.md            # This file
+├── docs/                      # APP_ARCHITECTURE.md, COMPONENT_CATALOG.md, MIGRATION_PLAN.md, AGENTS.md
+├── scripts/
+│   ├── check_screen_styles.sh # Zero inline style structs/hex in src/screens/ and src/shell/
+│   └── check_consistency.sh   # 5-module boundary firewall, raw literal & button_box gates
 ├── .impeccable/               # design.json, surfaces/, mocks/shiro-preview.html, audit/
 └── src/
-    ├── main.blood             # Entry: provide Host/PoolTasks/WindowHost, boot loop
-    ├── theme/
-    │   ├── tokens.blood       # Single-source ThemePalette, radii, spacing, glass & preset tokens
-    │   ├── presets.blood      # Blood (default), Gruvbox, Tokyo Night, Pink Bliss
-    │   ├── toml_loader.blood  # Discover & parse ~/.config/shiro/themes/*.toml via pkg/toml
-    │   ├── adaptive.blood     # pkg/kmeans + pkg/color dominant 2-color gradient extractor
-    │   └── styles.blood       # Derived ui.Style helpers (Glass.Surface, Pill, Rim, Gradient, Squircle)
-    ├── components/
-    │   ├── button.blood       # Text CTA button (`primary_cta`)
-    │   ├── icon_button.blood  # Circular icon buttons (`open_glass_circle`, `open_circle_ghost_btn`)
-    │   ├── scrim.blood        # Shared full-viewport blocking scrim (`blocking_scrim`)
-    │   ├── keycap.blood       # Monospace shortcut keycap chip (`keycap_chip`)
-    │   ├── brand_mark.blood   # `shiro` emblem tile (`brand_mark`)
-    │   ├── badge.blood        # Quiet corner unread counter (`unread_badge`)
-    │   ├── progress_bar.blood # Clamped horizontal gradient progress bar (`progress_bar`)
-    │   ├── switch.blood       # ThemePalette toggle switch (`ui.kit.REGULAR_SWITCH` geometry)
-    │   ├── cover_frame.blood  # Shared 2:3/hero cover jacket (image or placeholder + badge)
-    │   ├── cover_card.blood   # Borderless squircle 2:3 cover tile + unread badge + 2-line title
-    │   ├── continue_card.blood# Compact horizontal Continue Reading card
-    │   ├── banner.blood       # Dismissible inline warning banner (`warning_banner`)
-    │   ├── empty_state.blood  # Centered empty state (`empty_state`)
-    │   ├── hairline_row.blood # Flat 1pt hairline interactive list row (`open_hairline_row`)
-    │   ├── pill_bar.blood     # Sliding `LEAD`/`TRAIL` `.glass-pill` bar (`open_sliding_pill_bar`)
-    │   ├── toast.blood        # Top-anchored status toast (`toast_pill`, `ui.kit.ToastTone`)
-    │   ├── modal.blood        # Modal & phone bottom-sheet shells (`open_modal_shell`)
-    │   ├── confirm_modal.blood# Shared destructive/bulk confirmation dialog (`confirm_modal`)
-    │   ├── help_modal.blood   # Keyboard shortcuts modal (`help_modal`)
-    │   ├── popover_anchor.blood # Shared anchored popover clamping helper (`clamp_popover_anchor`)
-    │   ├── select.blood       # Select trigger, anchored popover, phone sheet (`themed_select_*`)
-    │   └── icons.blood        # Single-stroke vector icons (approved exception for Linux)
-    ├── shell/
-    │   ├── frame.blood        # 3-tier adaptive shell: >=1180 rail / 640–1179 drawer / <640 bottom dock
-    │   └── command_palette.blood # Ctrl+K Command Palette modal overlay (pkg/fuzzy)
-    ├── screens/
-    │   ├── library.blood      # Continue Reading strip + virtualized cover grid + empty state
-    │   ├── continue.blood     # Dedicated Continue Reading grid
-    │   ├── collections.blood  # Flat hairline Collections & Folders browse view
-    │   ├── detail.blood       # Series split/centered hero (adaptive backdrop) + flat hairline volume list
-    │   ├── reader.blood       # Distraction-free canvas + auto-hiding split HUD + RTL mirrored scrubber
-    │   └── settings.blood     # Persistent full-width pill bar (Appearance/Reader/Library/Shortcuts — no All)
-    ├── platform/
-    │   └── linux_portal.blood # Temporary XDG FileChooser portal shim until anomalyco/blood#171
-    └── logic/
-        ├── app/               # state, msg, workers, loop
-        ├── input/             # keymap (single-source shortcuts + Vim-first routing)
-        ├── store/             # db, queries, thumbs (bsqlite + disk thumb cache)
-        ├── media/             # source, decoder, comic_info
-        ├── library/           # sort, scanner
-        ├── reader/            # spread, prefetch, viewport
-        └── render/            # tex_cache (bounded GPU ImageId LRU pools)
+    ├── main.blood             # Entry: provide Host/PoolTasks/WindowHost; `--gallery` launches run_gallery()
+    ├── core/                  # 1. app-core (pure domain: zero ui.*, zero std.sys.*)
+    │   ├── app/               # state (AppRoute, AppPaths, pure reducers)
+    │   ├── input/             # keymap (ShortcutKey, canonical shortcut_table, resolve_key)
+    │   ├── library/           # sort (natural CJK/numeric), switcher_rank (pkg/fuzzy)
+    │   ├── media/             # comic_info (read-only ComicInfo.xml parser)
+    │   └── reader/            # spread, prefetch, viewport math
+    ├── host/                  # 2. app-host (FS, SQLite, archives, decode, OS pickers: zero ui.*)
+    │   ├── library/           # scanner (pkg/walk + incremental diff scan)
+    │   ├── media/             # source (pkg/zip ArchiveSlot), decoder (pkg/image)
+    │   ├── platform/          # env_paths (XDG/Clock), linux_portal (XDG FileChooser until #171)
+    │   ├── store/             # db, queries, thumbs (pkg/bsqlite + disk thumb cache)
+    │   └── theme/             # theme_discovery (scan ~/.config/shiro/themes/*.toml)
+    ├── link/                  # 3. app-link (async orchestration, state bridge, GPU LRU pool)
+    │   ├── app_state.blood    # AppState, toast helpers, apply_theme
+    │   ├── handlers.blood     # Message & input action dispatch
+    │   ├── msg.blood          # AppMsg enum
+    │   ├── state_adapters.blood # BUILTIN_THEMES, resolve_palette, ReadMode mappers
+    │   ├── sync_db.blood      # DB-to-UI snapshot synchronization
+    │   ├── tex_cache.blood    # Bounded GPU ImageId LRU pools
+    │   ├── worker_io.blood    # Dispatch/drain helpers for worker pool
+    │   └── workers.blood      # 3-lane worker pool (page, thumb, I/O; zero ui.* / ThemePalette)
+    ├── ui/                    # 4. app-ui (design library: zero domain knowledge)
+    │   ├── tokens/            # Tier 1–3 tokens, inner_radius, scrim_color, ButtonVariant/ButtonSize
+    │   ├── theme/             # presets, styles, adaptive (pkg/kmeans), toml_loader (pure)
+    │   ├── icons/             # Single-stroke vector icons & generic ShellNavIcon
+    │   ├── widgets/           # Layer 3 atomic controls (closed semantic APIs, zero inline styles)
+    │   ├── shells/            # Layer 4 slot-owned frames (modal, pill_bar, page_shell)
+    │   └── gallery/           # Standalone runnable visual gallery (`./shiro --gallery`) & tests
+    ├── shell/                 # Adaptive chrome (frame consuming generic ShellNavItem, command_palette)
+    ├── screens/               # Layer 6 thin screens (library, continue, collections, detail, reader, settings)
+    └── app/                   # 5. app entrypoint, UI adapters, and Layer 5 domain components
+        ├── loop.blood         # Direct ui.Window / RunDriver event loop
+        ├── view_router.blood  # Route-to-screen wiring
+        ├── nav_config.blood   # NavDest -> generic ShellNavItem adapter
+        ├── keymap_bind.blood  # ShortcutKey -> ui.View.key adapter
+        ├── scrubber_adapter.blood # ui.kit.SliderSpec adapter for Reader scrubber
+        └── components/        # brand_mark, cover_frame, cover_card, continue_card, confirm_modal, help_modal, domain_icons, empty_state_branded
 ```
 
 *Sibling `*_tests.blood` files live directly next to each module for Blood's targeted `blood test` inner loop.*

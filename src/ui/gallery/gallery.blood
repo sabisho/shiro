@@ -16,6 +16,73 @@ pub enum GalleryMsg {
     ToggleSheet
 }
 
+/// Pure state reducer for the interactive `app-ui` gallery.
+pub fn gallery_update(mut props: GalleryProps, msg: GalleryMsg) {
+    match msg {
+        .Noop => ()
+        .SelectTheme { preset } => {
+            props.preset = preset
+            props.active_tab = match preset {
+                .Blood => 0u64,
+                .Gruvbox => 1u64,
+                .TokyoNight => 2u64,
+                .PinkBliss => 3u64,
+                .Custom => 0u64,
+            }
+        }
+        .SelectTab { idx } => props.active_tab = idx
+        .ToggleSwitch => props.switch_on = !props.switch_on
+        .ToggleSelect => props.select_open = !props.select_open
+        .ChooseOption { idx } => {
+            props.selected_option = idx
+            props.select_open = false
+        }
+        .ToggleModal => props.modal_open = !props.modal_open
+        .ToggleSheet => props.sheet_open = !props.sheet_open
+    }
+}
+
+/// Lightweight runnable window entrypoint for inspecting `app-ui` widgets, shells, and themes live.
+/// Invoke via `./shiro --gallery`.
+pub fn run_gallery() -> u8 needs { ui.WindowHost } {
+    let props = GalleryProps {}
+    let init_theme = ThemePalette.for_preset(props.preset).ui_theme()
+    let sh = ui.Window.open(1280.0, 820.0, "shiro app-ui gallery", init_theme, ui.SurfaceMode.Standard {})
+    if !sh.is_open() {
+        return 2u8
+    }
+    let scene = ui.Scene.new<GalleryMsg>(1280.0, 820.0)
+    scene.prefer(.Full)
+    let (drv, pump) = ui.engine.RunDriver.begin(mut sh, mut scene, 16u64)
+    let done = false
+    defer { if !done { drv.abort(mut scene) } }
+    loop {
+        match move pump {
+            .Done => break
+            .Draw => {
+                props.viewport_w = scene.draft.width()
+                gallery_view(mut scene.draft, props)
+                let (next_d, next_p) = ui.engine.RunDriver.after_draw(move drv, mut sh, mut scene, 16u64)
+                drv = move next_d
+                pump = move next_p
+            }
+            .On { msg } => {
+                let prev_light = ThemePalette.for_preset(props.preset).is_light
+                gallery_update(mut props, msg)
+                let next_p = ThemePalette.for_preset(props.preset)
+                if next_p.is_light != prev_light {
+                    sh.set_theme(next_p.ui_theme())
+                }
+                pump = drv.after_on(mut scene)
+            }
+        }
+    }
+    done = true
+    scene.close()
+    sh.close()
+    0u8
+}
+
 /// Self-contained UI state for `gallery_view`.
 pub struct GalleryProps {
     pub preset: PresetId = .Blood
