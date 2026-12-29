@@ -12,11 +12,11 @@ pub fn help_modal<Msg>(
     on_close: || -> Msg from {},
 ) {
     let is_phone = viewport_tier(viewport_w) is .Phone
-    let avail = ui.nonneg_f32(viewport_w - 32.0)
-    let modal_w = if avail < 520.0 { avail } else { 520.0 }
-    let modal_pad: f32 = if is_phone { 16.0 } else { 20.0 }
+    let avail = ui.nonneg_f32(viewport_w - SPACE_32)
+    let modal_w = if avail < DIALOG_MAX_W { avail } else { DIALOG_MAX_W }
+    let modal_pad: f32 = if is_phone { SPACE_16 } else { SPACE_24 }
     let inner_w = ui.nonneg_f32(modal_w - modal_pad * 2.0)
-    let btn_h: f32 = if is_phone { TOUCH_MIN } else { 34.0 }
+    let btn_h: f32 = button_height(.Compact, is_phone)
     let title_st = v.style(text_style(p, FONT_SECTION_TITLE, ui.FACE_SEMIBOLD, FONT_SECTION_TITLE * 1.25, p.ink_primary))
     let grp_st = v.style(text_style(p, FONT_META, ui.FACE_SEMIBOLD, FONT_META * 1.25, p.accent_highlight))
     let body_st = v.style(text_style(p, FONT_BODY, ui.FACE_REGULAR, FONT_BODY * 1.35, p.ink_primary))
@@ -46,8 +46,8 @@ pub fn help_modal<Msg>(
         }
         let g_r = v.open_row("hrow-$i", ui.Box {
             w: .Fill,
-            min_h: 36.0,
-            gap: 12.0,
+            min_h: ROW_COMPACT_H,
+            gap: SPACE_12,
             align: .Center,
             justify: .SpaceBetween,
         })

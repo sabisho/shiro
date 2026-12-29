@@ -17,8 +17,8 @@ pub struct SwitcherProps {
 /// Computes the responsive modal width for the Quick Switcher.
 @budget(max_heap_allocs: 0)
 pub fn switcher_width(viewport_w: f32) -> f32 {
-    let avail = ui.nonneg_f32(viewport_w - 32.0)
-    if avail < 560.0 { avail } else { 560.0 }
+    let avail = ui.nonneg_f32(viewport_w - SPACE_32)
+    if avail < DIALOG_MAX_W { avail } else { DIALOG_MAX_W }
 }
 
 /// Renders the `Ctrl+K` Quick Switcher modal overlay using pre-ranked `results`
@@ -42,9 +42,9 @@ pub fn switcher_modal_ranked<Msg>(
     }
     let is_phone = viewport_tier(props.viewport_w) is .Phone
     let modal_w = switcher_width(props.viewport_w)
-    let modal_pad: f32 = if is_phone { 14.0 } else { 18.0 }
+    let modal_pad: f32 = if is_phone { SPACE_16 } else { SPACE_16 }
     let inner_w = ui.nonneg_f32(modal_w - modal_pad * 2.0)
-    let row_h: f32 = if is_phone { TOUCH_MIN } else { 42.0 }
+    let row_h: f32 = if is_phone { TOUCH_MIN } else { ROW_COMPACT_H }
 
     let result_count = results.len()
     let clamped_sel = if result_count == 0u64 {

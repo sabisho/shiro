@@ -60,7 +60,7 @@ pub fn gallery_view(
         is_phone,
         show_back: false,
     }
-    let (g_scroll, g_body) = open_page_shell(mut v, p, page_spec, .Noop)
+    let (g_scroll, g_body) = open_page_shell(mut v, p, page_spec, .None)
 
     // Theme switcher pill bar
     let themes: [PresetId; 4] = [.Blood, .Gruvbox, .TokyoNight, .PinkBliss]

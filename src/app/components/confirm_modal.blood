@@ -16,8 +16,8 @@ pub fn confirm_modal<Msg>(
     move on_confirm: Msg,
 ) {
     let is_phone = viewport_tier(viewport_w) is .Phone
-    let btn_h: f32 = if is_phone { TOUCH_MIN } else { 38.0 }
-    let modal_w = if viewport_w - 32.0 < 420.0 { ui.nonneg_f32(viewport_w - 32.0) } else { 420.0 }
+    let btn_h: f32 = button_height(.Regular, is_phone)
+    let modal_w = if viewport_w - SPACE_32 < DIALOG_SM_MAX_W { ui.nonneg_f32(viewport_w - SPACE_32) } else { DIALOG_SM_MAX_W }
     let dlg_title_st = v.style(text_style(p, FONT_SECTION_TITLE, ui.FACE_SEMIBOLD, FONT_SECTION_TITLE * 1.25, p.ink_primary))
     let dlg_body_st = v.style(text_style(p, FONT_BODY, ui.FACE_REGULAR, FONT_BODY * 1.45, p.ink_secondary))
     let ghost_st = v.style(ghost_btn_style(p))

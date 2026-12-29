@@ -187,7 +187,7 @@ pub fn detail_view<Msg>(
     let cover_w = detail_cover_width(props.viewport_w)
     let cover_h = cover_height_for_width(cover_w)
     let hero_fs = detail_hero_font_size(props.viewport_w)
-    let btn_h: f32 = if is_phone { TOUCH_MIN } else { 38.0 }
+    let btn_h: f32 = button_height(.Regular, is_phone)
 
     // Paint backdrop edge-to-edge on `shell-root` when hosted inside `shell_frame` (F6).
     let backdrop_st = if props.paint_backdrop {
@@ -231,12 +231,12 @@ pub fn detail_view<Msg>(
         w: .Fill,
         h: .Fill,
         style: scroll_st,
-        pad: ui.Insets.xy(pad_x, if props.hide_inline_back { 8.0 } else if is_phone { 16.0 } else { 24.0 }),
-        gap: 24.0,
+        pad: ui.Insets.xy(pad_x, if props.hide_inline_back { SPACE_8 } else if is_phone { SPACE_16 } else { SPACE_24 }),
+        gap: SPACE_24,
         align: .Start,
     })
 
-    let back_pill_sz: f32 = if is_phone { TOUCH_MIN } else { 44.0 }
+    let back_pill_sz: f32 = BTN_CHROME_SIZE
     if !props.hide_inline_back {
         // Top bar with circular floating unified-glass Back pill (matching shiro-preview.html)
         let g_tb = v.open_row("top-bar", ui.Box {
@@ -334,7 +334,7 @@ pub fn detail_view<Msg>(
             v.label_styled(props.status_label, status_st)
         }
         if !props.summary.is_empty() {
-            let g_sw = v.open_col("summary-wrap", ui.Box { w: .Fill, max_w: 620.0, h: .Hug })
+            let g_sw = v.open_col("summary-wrap", ui.Box { w: .Fill, max_w: LAYOUT_MAX_W, h: .Hug })
             v.text("hero-summary", props.summary, body_st)
             v.end(move g_sw)
         }
@@ -361,7 +361,7 @@ pub fn detail_view<Msg>(
     v.label_styled("${props.volumes.len()}", vol_pct_st)
     v.end(move g_vh)
     v.rect("vol-top-rule", ui.Box { w: .Fill, h: .Fixed { pt: 1.0 }, style: rule_st })
-    let vol_row_h: f32 = if is_phone { 56.0 } else { 52.0 }
+    let vol_row_h: f32 = if is_phone { 56.0 } else { ROW_REGULAR_H }
     let row_styles = intern_hairline_row_styles(mut v, p)
 
     loop (i: u64 = 0u64) {

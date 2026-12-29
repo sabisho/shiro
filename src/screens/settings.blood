@@ -343,7 +343,7 @@ pub fn settings_view<Msg>(
     let tier = viewport_tier(props.viewport_w)
     let is_phone = tier is .Phone
     let tab_bar_h: f32 = if is_phone { SETTINGS_TAB_H_MOBILE } else { SETTINGS_TAB_H }
-    let btn_h: f32 = if is_phone { TOUCH_MIN } else { 36.0 }
+    let btn_h: f32 = button_height(.Regular, is_phone)
 
     let page_title_st = v.style(text_style(p, FONT_PAGE_TITLE, ui.FACE_BOLD, FONT_PAGE_TITLE * 1.15, p.ink_primary))
     let section_st = v.style(text_style(p, FONT_SECTION_TITLE, ui.FACE_SEMIBOLD, FONT_SECTION_TITLE * 1.25, p.ink_primary))
@@ -767,7 +767,7 @@ pub fn settings_view<Msg>(
             )
             // Supported Formats readout (honestly reflects v1 decoder support)
             let g_fmt = v.open_col("row-formats", ui.Box { w: .Fill, h: .Hug })
-            let g_frow = v.open_col("content", ui.Box { w: .Fill, min_h: 52.0, pad: ui.Insets.xy(0.0, 12.0), gap: 3.0 })
+            let g_frow = v.open_col("content", ui.Box { w: .Fill, min_h: ROW_REGULAR_H, pad: ui.Insets.xy(SPACE_0, SPACE_12), gap: SPACE_4 })
             v.label_styled("Supported Formats", row_title_st)
             v.text("sub", "CBZ · ZIP · PNG · JPEG · WebP (AVIF & JXL not yet supported)", meta_st)
             v.end(move g_frow)

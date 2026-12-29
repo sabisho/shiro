@@ -26,18 +26,24 @@ pub fn continue_view<Msg>(
 
     let page_title_st = v.style(text_style(p, FONT_PAGE_TITLE, ui.FACE_BOLD, FONT_PAGE_TITLE * 1.15, p.ink_primary))
     let count_st = v.style(tabular_text_style(p, FONT_META, ui.FACE_MEDIUM, FONT_META * 1.25, p.ink_muted))
-    let body_st = v.style(text_style(p, FONT_BODY, ui.FACE_REGULAR, FONT_BODY * 1.45, p.ink_secondary))
-    let scroll_st = v.style(scroll_stretch_style())
+    let (g_scroll, g_body) = open_page_shell(
+        mut v,
+        p,
+        PageShellSpec {
+            key: "continue-body",
+            scroll_key: "continue-scroll",
+            title: "",
+            top_inset: SPACE_0,
+            bottom_inset: SPACE_0,
+            section_gap: SPACE_24,
+            is_phone,
+            show_back: false,
+            embedded: true,
+        },
+        .None,
+    )
 
-    let g_scroll = v.open_scroll("continue-scroll", ui.Box {
-        w: .Fill,
-        h: .Fill,
-        style: scroll_st,
-        gap: 20.0,
-        align: .Start,
-    })
-
-    let g_hdr = v.open_row("continue-hdr", ui.Box { w: .Fill, h: .Hug, gap: 10.0, align: .Baseline })
+    let g_hdr = v.open_row("continue-hdr", ui.Box { w: .Fill, h: .Hug, gap: SPACE_12, align: .Baseline })
     v.label_styled("Continue Reading", page_title_st)
     v.label_styled("${items.len()} in progress", count_st)
     v.end(move g_hdr)
@@ -53,7 +59,7 @@ pub fn continue_view<Msg>(
                 cta_key: "browse-lib-cta",
                 cta_label: "Browse Library",
                 min_h: 220.0,
-                gap: 12.0,
+                gap: SPACE_12,
                 show_brand_mark: false,
                 is_phone,
             },
@@ -96,5 +102,5 @@ pub fn continue_view<Msg>(
         v.end(move g_grid)
     }
 
-    v.end(move g_scroll)
+    close_page_shell(mut v, move g_scroll, move g_body)
 }

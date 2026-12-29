@@ -286,7 +286,7 @@ pub fn reader_view<Msg>(
     let eff_mode = reader_effective_mode(props.mode, props.viewport_w)
     let show_spread_toggle = reader_shows_spread_toggle(props.viewport_w, eff_mode)
     let wt_active = eff_mode is .Webtoon
-    let hud_btn_h: f32 = if is_phone { TOUCH_MIN } else { 40.0 }
+    let hud_btn_h: f32 = if is_phone { TOUCH_MIN } else { HUD_BTN_H }
     let edge_pad: f32 = if is_phone { 12.0 } else { 18.0 }
 
     // Pure matte reader backdrop — NEVER adaptive cover tint inside Reader.

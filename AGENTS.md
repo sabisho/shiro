@@ -26,7 +26,7 @@ Read [PRODUCT.md](PRODUCT.md), [DESIGN.md](DESIGN.md), and [ARCHITECTURE.md](ARC
    - Every color, rim, scrim, focus ring, switch track, danger state, radius, spacing, and motion token must come from `ThemePalette` / `src/theme/` tokens. Note `ui.tokens.Theme` is strictly `.Dark | .Light` — pair `ui.kit` headless FSMs (`AccordionState`, `PopoverState`, `MenuState`, `ToastQueue`, `REGULAR_SWITCH`/`SwitchPose`/`SwitchTrack`, `slider_*`) with `ThemePalette`-styled components.
    - Built-in presets: **Blood** *(default)*, **Gruvbox**, **Tokyo Night**, **Pink Bliss** *(light)*. Custom themes live strictly in `~/.config/shiro/themes/*.toml`. Never build an in-app color picker.
 5. **3-tier adaptive layout with one canonical `640pt` Phone/Tablet seam.**
-   - **`>= 1180pt` (Desktop):** collapsible inset floating glass rail (`256pt` / `[` shortcut), full-width search bar.
+   - **`>= 1180pt` (Desktop):** collapsible inset floating glass rail (`224pt` / `[` shortcut), full-width search bar.
    - **`640–1179pt` (Tablet / Split):** inset slide-over glass drawer; Reader Spread toggle remains **visible** (defaults Single `< 900pt`, Spread `>= 900pt`).
    - **`< 640pt` (Phone / Narrow):** floating bottom dock (`Library · Continue · Browse · Settings`); Reader **forces Single Page and hides the Spread toggle**; touch targets `>= 44×44pt`.
    - Settings uses a **persistent full-width `.glass-pill` tab bar** (`Appearance · Reader · Library · Shortcuts` — no `All` tab) above one full-width active section card; future tabs share width equally.

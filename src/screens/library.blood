@@ -222,13 +222,13 @@ pub fn library_view<Msg>(
         w: .Fill,
         h: .Fill,
         style: scroll_st,
-        gap: 24.0,
+        gap: SPACE_24,
         align: .Start,
     })
 
     // Non-blocking inline warnings (scan / codec notices) with dismiss control
     if !warnings.is_empty() {
-        let g_warns = v.open_col("warnings", ui.Box { w: .Fill, h: .Hug, gap: 8.0 })
+        let g_warns = v.open_col("warnings", ui.Box { w: .Fill, h: .Hug, gap: SPACE_8 })
         warning_banner(
             mut v,
             p,
@@ -306,7 +306,7 @@ pub fn library_view<Msg>(
     }
 
     // Library header row (stacks cleanly on Phone so filter/sort pills never clip off the right edge)
-    let btn_h: f32 = if is_phone { TOUCH_MIN } else { 36.0 }
+    let btn_h: f32 = button_height(.Regular, is_phone)
     let g_hdr = if is_phone {
         v.open_col("library-header", ui.Box {
             w: .Fill,

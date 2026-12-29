@@ -29,10 +29,10 @@ priv fn browse_hairline_row<Msg>(
             key: key.clone(),
             row_key: "row",
             width: .Fill,
-            min_h: if is_phone { 52.0 } else { 48.0 },
-            pad_x: 8.0,
-            pad_y: 10.0,
-            gap: 12.0,
+            min_h: if is_phone { ROW_REGULAR_H } else { TOPBAR_H },
+            pad_x: SPACE_8,
+            pad_y: SPACE_12,
+            gap: SPACE_12,
             selected: false,
             selectable: false,
             focus_ring_selected: false,
@@ -63,21 +63,26 @@ pub fn collections_view<Msg>(
     let sec_st = v.style(text_style(p, FONT_META, ui.FACE_SEMIBOLD, FONT_META * 1.25, p.ink_muted))
     let empty_st = v.style(text_style(p, FONT_BODY, ui.FACE_REGULAR, FONT_BODY * 1.4, p.ink_muted))
     let rule_st = v.style(hairline_divider_style(p))
-    let scroll_st = v.style(scroll_stretch_style())
-
-    let g_scroll = v.open_scroll("collections-scroll", ui.Box {
-        w: .Fill,
-        h: .Fill,
-        style: scroll_st,
-        gap: 24.0,
-        align: .Start,
-    })
-
-    v.label_styled("Collections & Folders", page_title_st)
+    let (g_scroll, g_body) = open_page_shell(
+        mut v,
+        p,
+        PageShellSpec {
+            key: "collections-body",
+            scroll_key: "collections-scroll",
+            title: "Collections & Folders",
+            top_inset: SPACE_0,
+            bottom_inset: SPACE_0,
+            section_gap: SPACE_24,
+            is_phone,
+            show_back: false,
+            embedded: true,
+        },
+        .None,
+    )
 
     // Status group
-    let g_st = v.open_col("grp-status", ui.Box { w: .Fill, h: .Hug, gap: 6.0 })
-    let g_sh = v.open_row("hdr", ui.Box { w: .Fill, h: .Hug, pad: ui.Insets.xy(8.0, 0.0) })
+    let g_st = v.open_col("grp-status", ui.Box { w: .Fill, h: .Hug, gap: SPACE_8 })
+    let g_sh = v.open_row("hdr", ui.Box { w: .Fill, h: .Hug, pad: ui.Insets.xy(SPACE_8, SPACE_0) })
     v.label_styled("Status", sec_st)
     v.end(move g_sh)
     v.rect("top-rule", ui.Box { w: .Fill, h: .Fixed { pt: 1.0 }, style: rule_st })
@@ -86,13 +91,13 @@ pub fn collections_view<Msg>(
     v.end(move g_st)
 
     // Collections group
-    let g_cl = v.open_col("grp-collections", ui.Box { w: .Fill, h: .Hug, gap: 6.0 })
-    let g_ch = v.open_row("hdr", ui.Box { w: .Fill, h: .Hug, pad: ui.Insets.xy(8.0, 0.0) })
+    let g_cl = v.open_col("grp-collections", ui.Box { w: .Fill, h: .Hug, gap: SPACE_8 })
+    let g_ch = v.open_row("hdr", ui.Box { w: .Fill, h: .Hug, pad: ui.Insets.xy(SPACE_8, SPACE_0) })
     v.label_styled("Collections", sec_st)
     v.end(move g_ch)
     v.rect("top-rule", ui.Box { w: .Fill, h: .Fixed { pt: 1.0 }, style: rule_st })
     if collections.is_empty() {
-        let g_ec = v.open_row("col-empty", ui.Box { w: .Fill, h: .Fixed { pt: 48.0 }, pad: ui.Insets.xy(8.0, 0.0), align: .Center })
+        let g_ec = v.open_row("col-empty", ui.Box { w: .Fill, h: .Fixed { pt: TOPBAR_H }, pad: ui.Insets.xy(SPACE_8, SPACE_0), align: .Center })
         v.label_styled("No collections yet", empty_st)
         v.end(move g_ec)
     } else {
@@ -107,13 +112,13 @@ pub fn collections_view<Msg>(
     v.end(move g_cl)
 
     // Folders group
-    let g_fl = v.open_col("grp-folders", ui.Box { w: .Fill, h: .Hug, gap: 6.0 })
-    let g_fh = v.open_row("hdr", ui.Box { w: .Fill, h: .Hug, pad: ui.Insets.xy(8.0, 0.0) })
+    let g_fl = v.open_col("grp-folders", ui.Box { w: .Fill, h: .Hug, gap: SPACE_8 })
+    let g_fh = v.open_row("hdr", ui.Box { w: .Fill, h: .Hug, pad: ui.Insets.xy(SPACE_8, SPACE_0) })
     v.label_styled("Folders", sec_st)
     v.end(move g_fh)
     v.rect("top-rule", ui.Box { w: .Fill, h: .Fixed { pt: 1.0 }, style: rule_st })
     if folders.is_empty() {
-        let g_ef = v.open_row("fld-empty", ui.Box { w: .Fill, h: .Fixed { pt: 48.0 }, pad: ui.Insets.xy(8.0, 0.0), align: .Center })
+        let g_ef = v.open_row("fld-empty", ui.Box { w: .Fill, h: .Fixed { pt: TOPBAR_H }, pad: ui.Insets.xy(SPACE_8, SPACE_0), align: .Center })
         v.label_styled("No folders added yet", empty_st)
         v.end(move g_ef)
     } else {
@@ -126,5 +131,5 @@ pub fn collections_view<Msg>(
     }
     v.end(move g_fl)
 
-    v.end(move g_scroll)
+    close_page_shell(mut v, move g_scroll, move g_body)
 }
