@@ -22,19 +22,19 @@ pub fn toast_pill<Msg>(
     let pill_st = v.style(interactive_toast_pill_style(p))
     let txt_st = v.style(text_style(p, FONT_META, ui.FACE_MEDIUM, FONT_META * 1.3, p.ink_primary))
     let dot_st = v.style(toast_dot_style(p, tone))
-    let max_pill_w = if is_phone { ui.nonneg_f32(viewport_w - 32.0) } else { 420.0 }
+    let max_pill_w = if is_phone { ui.nonneg_f32(viewport_w - SPACE_32) } else { TOAST_MAX_W }
     let g_anchor = v.open_col("${key}-anchor", ui.Box {
         w: .Fill,
         h: .Fill,
         pad: if anchor_bottom {
             ui.Insets {
-                left: 16.0,
-                top: 0.0,
-                right: if is_phone { 16.0 } else { PAGE_PAD },
+                left: SPACE_16,
+                top: SPACE_0,
+                right: if is_phone { SPACE_16 } else { PAGE_PAD },
                 bottom: edge_offset,
             }
         } else {
-            ui.Insets { left: 16.0, top: edge_offset, right: 16.0, bottom: 0.0 }
+            ui.Insets { left: SPACE_16, top: edge_offset, right: SPACE_16, bottom: SPACE_0 }
         },
         align: if is_phone { .Center } else { .End },
         justify: if anchor_bottom { .End } else { .Start },
@@ -44,13 +44,13 @@ pub fn toast_pill<Msg>(
         max_w: max_pill_w,
         h: .Hug,
         style: pill_st,
-        pad: ui.Insets.xy(16.0, 10.0),
-        gap: 10.0,
+        pad: ui.Insets.xy(SPACE_16, SPACE_10),
+        gap: SPACE_10,
         align: .Center,
     })
     v.describe_click_label("Dismiss notification")
     v.on_click(move on_dismiss)
-    v.rect("dot", ui.Box { w: .Fixed { pt: 6.0 }, h: .Fixed { pt: 6.0 }, style: dot_st })
+    v.rect("dot", ui.Box { w: .Fixed { pt: TOAST_DOT_SIZE }, h: .Fixed { pt: TOAST_DOT_SIZE }, style: dot_st })
     v.text("msg", message, txt_st)
     v.end(move g_pill)
     v.end(move g_anchor)

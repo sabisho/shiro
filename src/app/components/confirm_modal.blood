@@ -16,29 +16,22 @@ pub fn confirm_modal<Msg>(
     move on_confirm: Msg,
 ) {
     let is_phone = viewport_tier(viewport_w) is .Phone
-    let btn_h: f32 = button_height(.Regular, is_phone)
     let modal_w = if viewport_w - SPACE_32 < DIALOG_SM_MAX_W { ui.nonneg_f32(viewport_w - SPACE_32) } else { DIALOG_SM_MAX_W }
-    let dlg_title_st = v.style(text_style(p, FONT_SECTION_TITLE, ui.FACE_SEMIBOLD, FONT_SECTION_TITLE * 1.25, p.ink_primary))
-    let dlg_body_st = v.style(text_style(p, FONT_BODY, ui.FACE_REGULAR, FONT_BODY * 1.45, p.ink_secondary))
-    let ghost_st = v.style(ghost_btn_style(p))
-    let danger_st = v.style(danger_btn_style(p))
-    let (g_scrim, g_anchor, g_dlg) = open_modal_shell(mut v, key, p, modal_w, 20.0, 16.0, true, on_cancel)
+    let dlg_title_st = v.style(section_title_style(p))
+    let dlg_body_st = v.style(text_style(p, FONT_BODY, ui.FACE_REGULAR, FONT_BODY * LH_PROSE, p.ink_secondary))
+    let (g_scrim, g_anchor, g_dlg) = open_modal_shell(mut v, key, p, modal_w, MODAL_DEFAULT_PAD, SPACE_16, true, on_cancel)
     v.label_styled(title, dlg_title_st)
     v.text("confirm-body", body, dlg_body_st)
     let g_da = v.open_row("confirm-actions", ui.Box {
         w: .Fill,
         h: .Hug,
-        gap: 10.0,
+        gap: SPACE_10,
         align: .Center,
         justify: .End,
     })
-    let confirm_btn_st = if is_primary {
-        v.style(primary_cta_style(p))
-    } else {
-        danger_st
-    }
-    v.button_box("cancel", "Cancel", .Hug, .Fixed { pt: btn_h }, ghost_st, on_cancel())
-    v.button_box("confirm", confirm_label, .Hug, .Fixed { pt: btn_h }, confirm_btn_st, move on_confirm)
+    let confirm_variant: ButtonVariant = if is_primary { .Primary } else { .Danger }
+    ui_button(mut v, "cancel", "Cancel", p, .Ghost, .Regular, is_phone, false, on_cancel())
+    ui_button(mut v, "confirm", confirm_label, p, confirm_variant, .Regular, is_phone, false, move on_confirm)
     v.end(move g_da)
     close_modal_shell(mut v, move g_scrim, move g_anchor, move g_dlg)
 }

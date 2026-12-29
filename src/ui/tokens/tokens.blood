@@ -58,6 +58,103 @@ pub const DIALOG_SM_MAX_W: f32 = 440.0
 pub const DIALOG_MAX_W: f32 = 560.0
 pub const LAYOUT_MAX_W: f32 = 620.0
 
+// --- Semantic Scrim Alphas (DESIGN.md separation without Linux backdrop blur) ---
+pub const SCRIM_MODAL_LIGHT: f32 = 0.38
+pub const SCRIM_MODAL_DARK: f32 = 0.62
+pub const SCRIM_SHEET_LIGHT: f32 = 0.40
+pub const SCRIM_SHEET_DARK: f32 = 0.64
+pub const SCRIM_DRAWER_LIGHT: f32 = 0.36
+pub const SCRIM_DRAWER_DARK: f32 = 0.58
+
+// --- Icon, Border & Dot Tokens (points) ---
+pub const ICON_SM: f32 = 14.0
+pub const ICON_MD: f32 = 16.0
+pub const ICON_READER: f32 = 17.0
+pub const ICON_LG: f32 = 18.0
+pub const BORDER_HAIRLINE: f32 = 1.0
+pub const BORDER_THIN: f32 = 1.5
+pub const BORDER_FOCUS: f32 = 2.0
+pub const DOT_SIZE: f32 = 7.0
+pub const TOAST_DOT_SIZE: f32 = 6.0
+pub const SWATCH_DOT_SIZE: f32 = 12.0
+
+// --- Control, Popover & Overlay Dimension Tokens (points) ---
+pub const RAIL_ROW_H: f32 = 40.0
+pub const RAIL_SUB_ROW_H: f32 = 36.0
+pub const BRAND_MARK_SIZE: f32 = 28.0
+pub const SELECT_W: f32 = 156.0
+pub const SELECT_W_MOBILE: f32 = 148.0
+pub const LIB_CTRL_W: f32 = 132.0
+pub const POPOVER_PAD: f32 = SPACE_4
+pub const POPOVER_GAP: f32 = SPACE_2
+pub const POPOVER_ROW_MIN_H: f32 = BTN_COMPACT_H
+pub const DETAIL_MENU_W: f32 = 220.0
+pub const DETAIL_MENU_EST_H: f32 = 148.0
+pub const FILTERED_EMPTY_H: f32 = 180.0
+pub const PALETTE_FIELD_H: f32 = 40.0
+pub const PALETTE_TOP_PAD: f32 = 96.0
+pub const PALETTE_TOP_PAD_MOBILE: f32 = SPACE_48
+pub const PALETTE_EMPTY_H: f32 = 76.0
+pub const TOAST_MAX_W: f32 = 420.0
+pub const TOAST_TOP_PAD: f32 = 14.0
+pub const TOAST_READER_TOP_HUD: f32 = 72.0
+pub const TOAST_READER_TOP: f32 = SPACE_16
+pub const BANNER_DISMISS_SIZE: f32 = 28.0
+pub const COVER_SHADOW_BLUR: f32 = 18.0
+pub const COVER_SHADOW_DY: f32 = 8.0
+pub const COVER_LIFT_DY: f32 = 3.0
+pub const COVER_LIFT_SHADOW_BLUR: f32 = 12.0
+pub const COVER_LIFT_SHADOW_DY: f32 = 4.0
+pub const COVER_LIFT_SHADOW_ALPHA: f32 = 0.10
+pub const COVER_PRESSED_OPACITY: f32 = 0.92
+pub const CONTINUE_THUMB_W: f32 = 56.0
+pub const CONTINUE_CARD_GAP: f32 = 14.0
+pub const CONTINUE_CARD_PAD: f32 = 6.0
+pub const CONTINUE_GAP_MOBILE: f32 = 10.0
+pub const HELP_SCROLL_RESERVE_H: f32 = 128.0
+pub const SHEET_LIST_RESERVE_H: f32 = 180.0
+pub const SHEET_MAX_RESERVE_H: f32 = SPACE_64
+pub const MODAL_DEFAULT_PAD: f32 = 20.0
+
+// --- Reader HUD & Stage Metrics (points) ---
+pub const READER_EDGE_PAD: f32 = 18.0
+pub const READER_EDGE_PAD_MOBILE: f32 = SPACE_12
+pub const READER_SPREAD_GAP: f32 = SPACE_4
+pub const READER_PILL_MAX_W: f32 = 840.0
+pub const READER_TRACK_MAX_W: f32 = 640.0
+pub const READER_SCRUB_H: f32 = SPACE_48
+pub const READER_SCRUB_H_MOBILE: f32 = 52.0
+pub const READER_SCRUB_CHEV_SIZE: f32 = 38.0
+pub const READER_SCRUB_THUMB: f32 = 14.0
+pub const READER_SCRUB_TRACK_H: f32 = SPACE_4
+pub const READER_SCRUB_HIT_H: f32 = SPACE_32
+pub const READER_SCRUB_BORDER_RES: f32 = SPACE_4
+
+// --- Series Detail Layout Metrics (points) ---
+pub const DETAIL_COVER_DESKTOP: f32 = 260.0
+pub const DETAIL_COVER_TABLET: f32 = 188.0
+pub const DETAIL_COVER_PHONE: f32 = 108.0
+pub const DETAIL_HERO_FONT_MIN: f32 = 22.0
+pub const DETAIL_HERO_GAP: f32 = 28.0
+pub const DETAIL_HERO_GAP_MOBILE: f32 = SPACE_16
+
+// --- Library Cover Grid Minimum Tile Widths (points) ---
+pub const COVER_MIN_DESKTOP: f32 = 168.0
+pub const COVER_MIN_TABLET: f32 = 148.0
+pub const COVER_MIN_PHONE: f32 = 124.0
+
+// --- Shared Line-Height Multipliers & Dense Control Gaps ---
+pub const SPACE_6: f32 = 6.0
+pub const SPACE_10: f32 = 10.0
+pub const SPACE_14: f32 = 14.0
+pub const SPACE_20: f32 = 20.0
+pub const LH_TIGHT: f32 = 1.15
+pub const LH_CONTROL: f32 = 1.2
+pub const LH_META: f32 = 1.25
+pub const LH_TITLE: f32 = 1.3
+pub const LH_BODY: f32 = 1.4
+pub const LH_PROSE: f32 = 1.45
+
 /// Closed semantic button visual variants (zero raw style escape hatches).
 @derive(Copy, Eq, Hash, Show)
 pub enum ButtonVariant {

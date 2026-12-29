@@ -975,5 +975,117 @@ pub fn empty_state_title_style(p: ThemePalette, is_phone: bool) -> ui.Style {
 /// Centered body typography helper for empty states.
 @budget(max_heap_allocs: 0)
 pub fn empty_state_body_style(p: ThemePalette) -> ui.Style {
-    align_style(text_style(p, FONT_BODY, ui.FACE_REGULAR, FONT_BODY * 1.45, p.ink_secondary), .Some(.Center))
+    align_style(text_style(p, FONT_BODY, ui.FACE_REGULAR, FONT_BODY * LH_PROSE, p.ink_secondary), .Some(.Center))
+}
+
+/// Semantic page title typography style (`FONT_PAGE_TITLE`, bold).
+@budget(max_heap_allocs: 0)
+pub fn page_title_style(p: ThemePalette) -> ui.Style {
+    text_style(p, FONT_PAGE_TITLE, ui.FACE_BOLD, FONT_PAGE_TITLE * LH_TIGHT, p.ink_primary)
+}
+
+/// Semantic section title typography style (`FONT_SECTION_TITLE`, semibold).
+@budget(max_heap_allocs: 0)
+pub fn section_title_style(p: ThemePalette) -> ui.Style {
+    text_style(p, FONT_SECTION_TITLE, ui.FACE_SEMIBOLD, FONT_SECTION_TITLE * LH_META, p.ink_primary)
+}
+
+/// Semantic body copy typography style (`FONT_BODY`, regular).
+@budget(max_heap_allocs: 0)
+pub fn body_text_style(p: ThemePalette, ink: ui.Color) -> ui.Style {
+    text_style(p, FONT_BODY, ui.FACE_REGULAR, FONT_BODY * LH_BODY, ink)
+}
+
+/// Semantic row/item title typography style (`FONT_BODY`, semibold).
+@budget(max_heap_allocs: 0)
+pub fn row_title_style(p: ThemePalette, ink: ui.Color) -> ui.Style {
+    text_style(p, FONT_BODY, ui.FACE_SEMIBOLD, FONT_BODY * LH_TITLE, ink)
+}
+
+/// Semantic metadata typography style (`FONT_META`, medium).
+@budget(max_heap_allocs: 0)
+pub fn meta_text_style(p: ThemePalette, ink: ui.Color) -> ui.Style {
+    text_style(p, FONT_META, ui.FACE_MEDIUM, FONT_META * LH_META, ink)
+}
+
+/// Semantic tabular metadata typography style (`FONT_META`, medium, `tnum`).
+@budget(max_heap_allocs: 0)
+pub fn tabular_meta_style(p: ThemePalette, ink: ui.Color) -> ui.Style {
+    tabular_text_style(p, FONT_META, ui.FACE_MEDIUM, FONT_META * LH_META, ink)
+}
+
+/// Vertical cover placeholder gradient style (`bg_bottom -> bg_top`).
+@budget(max_heap_allocs: 0)
+pub fn cover_placeholder_style(p: ThemePalette) -> ui.Style {
+    ui.Style {
+        bg: .Some(p.bg_bottom),
+        gradient: .Some(ui.Gradient {
+            from: p.bg_bottom,
+            to: p.bg_top,
+            vertical: true,
+            rim_alpha: 0.0,
+        }),
+    }
+}
+
+/// Cover art base style with keyboard selection focus ring.
+@budget(max_heap_allocs: 0)
+pub fn cover_selected_border_style(p: ThemePalette, base: ui.Style) -> ui.Style {
+    ui.Style {
+        border: .Some(p.focus_ring),
+        border_w: BORDER_FOCUS,
+        ..base
+    }
+}
+
+/// Cover jacket wrapper style with dynamic drop shadow parameters.
+@budget(max_heap_allocs: 0)
+pub fn cover_shadow_style(base: ui.Style, shadow_blur: f32, shadow_dy: f32, shadow_alpha: f32) -> ui.Style {
+    ui.Style {
+        shadow_blur,
+        shadow_dy,
+        shadow_alpha,
+        ..base
+    }
+}
+
+/// Inner cover image style stripping redundant outer drop shadow.
+@budget(max_heap_allocs: 0)
+pub fn cover_flat_style(base: ui.Style) -> ui.Style {
+    ui.Style {
+        shadow_blur: 0.0,
+        shadow_dy: 0.0,
+        shadow_alpha: 0.0,
+        ..base
+    }
+}
+
+/// Interactive cover card container style (`focus_for` + pressed opacity & ring).
+@budget(max_heap_allocs: 0)
+pub fn cover_tile_style(p: ThemePalette, card_id: ui.Id) -> ui.Style {
+    ui.Style {
+        border: .Some(ui.Color.clear()),
+        pressed_border: .Some(p.focus_ring),
+        border_w: BORDER_THIN,
+        radius: RADIUS_COVER,
+        corners: .Squircle,
+        pressed_opacity: .Some(COVER_PRESSED_OPACITY),
+        focus_for: card_id,
+    }
+}
+
+/// Interactive Continue Reading card container style.
+@budget(max_heap_allocs: 0)
+pub fn continue_card_style(p: ThemePalette, pad_pt: f32) -> ui.Style {
+    ui.Style {
+        hover_bg: .Some(p.surface_hover),
+        pressed_bg: .Some(p.surface_active),
+        border: .Some(ui.Color.clear()),
+        hover_border: .Some(p.active_rim),
+        pressed_border: .Some(p.focus_ring),
+        border_w: BORDER_THIN,
+        radius: RADIUS_CARD,
+        corners: .Squircle,
+        pad: ui.Insets.all(pad_pt),
+    }
 }

@@ -4,9 +4,6 @@ namespace shiro
 // and virtualized 2:3 squircle cover grid (emits ONLY visible rows + 2 overscan rows).
 // Zero `animate: true` on idle tiles. Zero nested glass.
 
-pub const COVER_MIN_DESKTOP: f32 = 168.0
-pub const COVER_MIN_TABLET: f32 = 148.0
-pub const COVER_MIN_PHONE: f32 = 124.0
 pub const GRID_OVERSCAN_ROWS: u64 = 2u64
 
 /// Lightweight display item for the virtualized Library cover grid.
@@ -205,10 +202,10 @@ pub fn library_view<Msg>(
     )
     let total_rows = if cols > 0u64 { (item_count + cols - 1u64) / cols } else { 0u64 }
 
-    let page_title_st = v.style(text_style(p, FONT_PAGE_TITLE, ui.FACE_BOLD, FONT_PAGE_TITLE * 1.15, p.ink_primary))
-    let section_title_st = v.style(text_style(p, FONT_SECTION_TITLE, ui.FACE_SEMIBOLD, FONT_SECTION_TITLE * 1.25, p.ink_primary))
-    let count_st = v.style(tabular_text_style(p, FONT_META, ui.FACE_MEDIUM, FONT_META * 1.25, p.ink_muted))
-    let body_st = v.style(text_style(p, FONT_BODY, ui.FACE_REGULAR, FONT_BODY * 1.45, p.ink_secondary))
+    let page_title_st = v.style(page_title_style(p))
+    let section_title_st = v.style(section_title_style(p))
+    let count_st = v.style(tabular_meta_style(p, p.ink_muted))
+    let body_st = v.style(text_style(p, FONT_BODY, ui.FACE_REGULAR, FONT_BODY * LH_PROSE, p.ink_secondary))
 
     let g_root = v.open_stack("library-root", ui.Box {
         w: .Fill,
@@ -244,8 +241,8 @@ pub fn library_view<Msg>(
                 msg_prefix: "msg",
                 dismiss_key: "dismiss-warns",
                 dismiss_label: "Dismiss warnings",
-                pad_x: 14.0,
-                pad_y: 10.0,
+                pad_x: SPACE_14,
+                pad_y: SPACE_10,
                 is_phone,
             },
             warnings,
@@ -280,7 +277,7 @@ pub fn library_view<Msg>(
     // Continue Reading strip (3 cols Desktop / 2 cols Tablet / 1 col stack Phone)
     if !continue_items.is_empty() {
         let c_cols = continue_columns(tier)
-        let c_gap: f32 = if is_phone { 10.0 } else { GRID_GAP }
+        let c_gap: f32 = if is_phone { CONTINUE_GAP_MOBILE } else { GRID_GAP }
         let c_card_w = card_width_for_grid(avail_w, c_cols, c_gap)
         let max_continue = std.num.min<u64>(continue_items.len(), if is_phone { 1u64 } else { c_cols })
         let g_cs = v.open_col("continue-section", ui.Box { w: .Fill, h: .Hug, gap: SPACE_12 })
@@ -330,11 +327,11 @@ pub fn library_view<Msg>(
             justify: .SpaceBetween,
         })
     }
-    let g_tg = v.open_row("title-group", ui.Box { w: .Hug, h: .Hug, gap: if is_phone { 6.0 } else { 10.0 }, align: .Baseline })
+    let g_tg = v.open_row("title-group", ui.Box { w: .Hug, h: .Hug, gap: if is_phone { SPACE_6 } else { SPACE_10 }, align: .Baseline })
     v.label_styled("Library", page_title_st)
     v.label_styled("${props.total_count}", count_st)
     v.end(move g_tg)
-    let ctrl_w: f32 = 132.0
+    let ctrl_w: f32 = LIB_CTRL_W
     let display_filter_labels: [str] = if !props.filter_label.is_empty() && props.filter_ix.is_none() {
         [props.filter_label.clone()]
     } else {
@@ -345,7 +342,7 @@ pub fn library_view<Msg>(
     } else {
         props.filter_ix
     }
-    let g_ctrl = v.open_row("controls", ui.Box { w: .Hug, h: .Hug, gap: if is_phone { 6.0 } else { 8.0 }, align: .Center })
+    let g_ctrl = v.open_row("controls", ui.Box { w: .Hug, h: .Hug, gap: if is_phone { SPACE_6 } else { SPACE_8 }, align: .Center })
     if !props.filter_label.is_empty() {
         themed_select_trigger(
             mut v,
@@ -379,7 +376,7 @@ pub fn library_view<Msg>(
     if item_count == 0u64 {
         let g_fe = v.open_col("filtered-empty", ui.Box {
             w: .Fill,
-            h: .Fixed { pt: 180.0 },
+            h: .Fixed { pt: FILTERED_EMPTY_H },
             gap: SPACE_12,
             align: .Center,
             justify: .Center,
@@ -462,9 +459,9 @@ pub fn library_view<Msg>(
                     anchor_left: props.menu_anchor_left,
                     anchor_w: props.menu_anchor_w,
                     default_w: ctrl_w,
-                    est_h: FILTER_LABELS.len().to_f32() * (btn_h + 2.0) + 12.0,
-                    fallback_top: 48.0,
-                    fallback_side: ctrl_w + 8.0,
+                    est_h: select_popover_height(FILTER_LABELS.len(), btn_h),
+                    fallback_top: TOPBAR_H,
+                    fallback_side: ctrl_w + SPACE_8,
                     content_w,
                     inner_h,
                 })
@@ -489,9 +486,9 @@ pub fn library_view<Msg>(
                     anchor_left: props.menu_anchor_left,
                     anchor_w: props.menu_anchor_w,
                     default_w: ctrl_w,
-                    est_h: SORT_LABELS.len().to_f32() * (btn_h + 2.0) + 12.0,
-                    fallback_top: 48.0,
-                    fallback_side: 0.0,
+                    est_h: select_popover_height(SORT_LABELS.len(), btn_h),
+                    fallback_top: TOPBAR_H,
+                    fallback_side: SPACE_0,
                     content_w,
                     inner_h,
                 })

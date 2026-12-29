@@ -98,7 +98,7 @@ pub fn dispatch_cover_jobs(mut s: AppState, pool: WorkerPool) {
 /// Reuses `s.wt_heights_buf` to compute fitted webtoon page heights and total strip height.
 /// Caller returns the buffer to `s.wt_heights_buf` after reading.
 fn take_filled_webtoon_heights(mut s: AppState) -> (Vec<f32>, f32) {
-    let max_w = if s.viewport_w > 920.0 { 920.0 } else { ui.nonneg_f32(s.viewport_w) }
+    let max_w = if s.viewport_w > WEBTOON_MAX_W { WEBTOON_MAX_W } else { nonneg_f32(s.viewport_w) }
     let heights = std.mem.take(mut s.wt_heights_buf)
     heights.clear()
     let total_h: f32 = 0.0

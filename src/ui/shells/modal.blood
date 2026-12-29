@@ -20,15 +20,15 @@ pub fn open_modal_shell<Msg>(
         w: .Fill,
         h: .Fill,
     })
-    blocking_scrim(mut v, "scrim-hit", if p.is_light { 0.38 } else { 0.62 }, on_close_scrim())
+    blocking_scrim(mut v, "scrim-hit", if p.is_light { SCRIM_MODAL_LIGHT } else { SCRIM_MODAL_DARK }, on_close_scrim())
     let e_msg = on_close_scrim()
     v.key(.Escape, ui.Mods {}, move e_msg)
 
-    let max_dlg_h = ui.nonneg_f32(v.height() - top_pad - 16.0)
+    let max_dlg_h = ui.nonneg_f32(v.height() - top_pad - SPACE_16)
     let g_anchor = v.open_col("${key}-anchor", ui.Box {
         w: .Fill,
         h: .Fill,
-        pad: ui.Insets { left: 16.0, top: top_pad, right: 16.0, bottom: 16.0 },
+        pad: ui.Insets { left: SPACE_16, top: top_pad, right: SPACE_16, bottom: SPACE_16 },
         align: .Center,
         justify: if center_y { .Center } else { .Start },
     })
@@ -38,7 +38,7 @@ pub fn open_modal_shell<Msg>(
         max_h: max_dlg_h,
         style: modal_st,
         pad: ui.Insets.all(modal_pad),
-        gap: 12.0,
+        gap: SPACE_12,
         align: .Start,
     })
     v.describe_dialog()
@@ -67,19 +67,19 @@ pub fn open_bottom_sheet_shell<Msg>(
     on_close: || -> Msg from {},
 ) -> (ui.Group, ui.Group, ui.Group) {
     let sheet_st = v.style(surface_slab(p, RADIUS_SHEET))
-    let max_sheet_h = ui.nonneg_f32(v.height() - 64.0)
+    let max_sheet_h = ui.nonneg_f32(v.height() - SHEET_MAX_RESERVE_H)
     let g_scrim = v.open_stack(key, ui.Box {
         w: .Fill,
         h: .Fill,
     })
-    blocking_scrim(mut v, "scrim-hit", if p.is_light { 0.40 } else { 0.64 }, on_close())
+    blocking_scrim(mut v, "scrim-hit", if p.is_light { SCRIM_SHEET_LIGHT } else { SCRIM_SHEET_DARK }, on_close())
     let e_msg = on_close()
     v.key(.Escape, ui.Mods {}, move e_msg)
 
     let g_anchor = v.open_col("${key}-anchor", ui.Box {
         w: .Fill,
         h: .Fill,
-        pad: ui.Insets { left: 12.0, top: 16.0, right: 12.0, bottom: 12.0 },
+        pad: ui.Insets { left: SPACE_12, top: SPACE_16, right: SPACE_12, bottom: SPACE_12 },
         align: .Center,
         justify: .End,
     })
@@ -88,8 +88,8 @@ pub fn open_bottom_sheet_shell<Msg>(
         h: .Hug,
         max_h: max_sheet_h,
         style: sheet_st,
-        pad: ui.Insets.all(16.0),
-        gap: 8.0,
+        pad: ui.Insets.all(SPACE_16),
+        gap: SPACE_8,
         align: .Start,
     })
     v.describe_dialog()

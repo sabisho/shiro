@@ -16,7 +16,7 @@ pub struct SearchInputSpec {
     pub a11y_label: str
     pub width: ui.Sizing = .Fill
     pub height_pt: f32 = TOPBAR_H
-    pub pad_x: f32 = 16.0
+    pub pad_x: f32 = SPACE_16
     pub is_overlay: bool = true
 }
 
@@ -42,16 +42,16 @@ pub fn search_input_bar<Msg>(
         w: spec.width,
         h: .Fixed { pt: spec.height_pt },
         style: bar_st,
-        pad: ui.Insets.xy(spec.pad_x, 0.0),
-        gap: 10.0,
+        pad: ui.Insets.xy(spec.pad_x, SPACE_0),
+        gap: SPACE_10,
         align: .Center,
     })
     v.describe_click_label(spec.a11y_label)
     v.on_click(on_focus(input_id))
-    icon_search(mut v, "search-icon", 16.0, icon_ink)
+    icon_search(mut v, "search-icon", ICON_MD, icon_ink)
     let field_spec = ui.FieldSpec {
         w: .Fill,
-        h: .Fixed { pt: ui.nonneg_f32(spec.height_pt - 8.0) },
+        h: .Fixed { pt: ui.nonneg_f32(spec.height_pt - SPACE_8) },
         style: field_st,
     }
     v.field(spec.field_key, spec.placeholder, query, field_spec, on_change)

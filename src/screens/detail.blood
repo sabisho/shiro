@@ -71,7 +71,7 @@ pub fn detail_overflow_actions<Msg>(
     let rule_st = v.style(hairline_divider_style(p))
     ui_menu_button(mut v, "opt-mark-all", "Mark All Read", p, .MenuItem, row_h, move on_request_mark_all_read)
     ui_menu_button(mut v, "opt-reset", "Reset Progress", p, .MenuItem, row_h, move on_request_reset_progress)
-    v.rect("sep", ui.Box { w: .Fill, h: .Fixed { pt: 1.0 }, style: rule_st })
+    hairline_divider_styled(mut v, "sep", rule_st)
     ui_menu_button(mut v, "opt-remove", "Remove Series", p, .DangerMenuItem, row_h, move on_request_remove)
 }
 
@@ -125,9 +125,9 @@ pub fn detail_more_button_id<Msg>(mut v: ui.View<Msg>, ultra_narrow: bool) -> ui
 @budget(max_heap_allocs: 0)
 pub fn detail_cover_width(viewport_w: f32) -> f32 {
     match viewport_tier(viewport_w) {
-        .Desktop => 260.0,
-        .Tablet => 188.0,
-        .Phone => 108.0,
+        .Desktop => DETAIL_COVER_DESKTOP,
+        .Tablet => DETAIL_COVER_TABLET,
+        .Phone => DETAIL_COVER_PHONE,
     }
 }
 
@@ -135,8 +135,8 @@ pub fn detail_cover_width(viewport_w: f32) -> f32 {
 @budget(max_heap_allocs: 0)
 pub fn detail_hero_font_size(viewport_w: f32) -> f32 {
     let scaled = viewport_w * 0.036
-    if scaled < 22.0 {
-        22.0
+    if scaled < DETAIL_HERO_FONT_MIN {
+        DETAIL_HERO_FONT_MIN
     } else if scaled > FONT_DISPLAY {
         FONT_DISPLAY
     } else {
@@ -203,10 +203,10 @@ pub fn detail_view<Msg>(
     let title_st = v.style(align_style(text_style(p, hero_fs, ui.FACE_BOLD, hero_fs * 1.12, p.ink_primary), title_align))
     let meta_st = v.style(align_style(tabular_text_style(p, FONT_META, ui.FACE_MEDIUM, FONT_META * 1.3, p.ink_muted), title_align))
     let body_st = v.style(align_style(text_style(p, FONT_BODY, ui.FACE_REGULAR, FONT_BODY * 1.48, p.ink_secondary), title_align))
-    let section_st = v.style(text_style(p, FONT_SECTION_TITLE, ui.FACE_SEMIBOLD, FONT_SECTION_TITLE * 1.25, p.ink_primary))
-    let vol_label_st = v.style(tabular_text_style(p, FONT_BODY, ui.FACE_SEMIBOLD, FONT_BODY * 1.25, p.ink_primary))
-    let vol_sub_st = v.style(untrimmed_text_style(p, FONT_META, ui.FACE_REGULAR, FONT_META * 1.45, p.ink_secondary))
-    let vol_pct_st = v.style(tabular_text_style(p, FONT_META, ui.FACE_MEDIUM, FONT_META * 1.25, p.ink_muted))
+    let section_st = v.style(section_title_style(p))
+    let vol_label_st = v.style(tabular_text_style(p, FONT_BODY, ui.FACE_SEMIBOLD, FONT_BODY * LH_META, p.ink_primary))
+    let vol_sub_st = v.style(untrimmed_text_style(p, FONT_META, ui.FACE_REGULAR, FONT_META * LH_PROSE, p.ink_secondary))
+    let vol_pct_st = v.style(tabular_meta_style(p, p.ink_muted))
     let dot_st = v.style(dot_reading_style(p))
     let dot_new_st = v.style(dot_new_style(p))
     let status_st = v.style(text_style(p, FONT_META, ui.FACE_SEMIBOLD, FONT_META * 1.2, p.accent_highlight))
@@ -249,7 +249,7 @@ pub fn detail_view<Msg>(
             justify: .Start,
         })
         glass_icon_button(mut v, "back-btn", p, back_pill_sz, "Back to library", surface_pill(p), move on_back) { mut v =>
-            icon_chevron_left(mut v, "back-ico", 18.0, p.ink_primary)
+            icon_chevron_left(mut v, "back-ico", ICON_LG, p.ink_primary)
         }
         v.end(move g_tb)
     }
@@ -288,9 +288,9 @@ pub fn detail_view<Msg>(
             v.label_styled(props.status_label, status_st)
         }
         let g_acts = v.open_row("hero-actions", ui.Box { w: .Hug, h: .Hug, gap: SPACE_8, align: .Center, justify: .Center })
-        ui_button(mut v, "continue-cta", "Continue", p, .Primary, .Chrome, is_phone, false, move on_continue)
+        ui_button(mut v, "continue-cta", "Continue", p, .Primary, .Regular, is_phone, false, move on_continue)
         glass_icon_button(mut v, "more-btn", p, TOUCH_MIN, "More actions", glassy_icon_btn_style(p), on_toggle_menu()) { mut v =>
-            icon_more(mut v, "more-ico", 18.0, p.ink_primary)
+            icon_more(mut v, "more-ico", ICON_LG, p.ink_primary)
         }
         v.end(move g_acts)
         if !props.summary.is_empty() {
@@ -298,7 +298,7 @@ pub fn detail_view<Msg>(
         }
         v.end(move g_hc)
     } else {
-        let hero_gap: f32 = if is_phone { 16.0 } else { 28.0 }
+        let hero_gap: f32 = if is_phone { DETAIL_HERO_GAP_MOBILE } else { DETAIL_HERO_GAP }
         let text_col_w = ui.nonneg_f32(avail_w - cover_w - hero_gap)
         let g_hs = v.open_row("hero-split", ui.Box {
             w: .Fill,
@@ -343,7 +343,7 @@ pub fn detail_view<Msg>(
         let g_acts = v.open_row("hero-actions", ui.Box { w: .Hug, h: .Hug, gap: SPACE_8, align: .Center })
         ui_button(mut v, "continue-cta", "Continue", p, .Primary, .Regular, is_phone, false, move on_continue)
         glass_icon_button(mut v, "more-btn", p, btn_h, "More actions", glassy_icon_btn_style(p), on_toggle_menu()) { mut v =>
-            icon_more(mut v, "more-ico", 18.0, p.ink_primary)
+            icon_more(mut v, "more-ico", ICON_LG, p.ink_primary)
         }
         v.end(move g_acts)
         v.end(move g_hi)
@@ -361,8 +361,8 @@ pub fn detail_view<Msg>(
     v.label_styled("Volumes", section_st)
     v.label_styled("${props.volumes.len()}", vol_pct_st)
     v.end(move g_vh)
-    v.rect("vol-top-rule", ui.Box { w: .Fill, h: .Fixed { pt: 1.0 }, style: rule_st })
-    let vol_row_h: f32 = if is_phone { 56.0 } else { ROW_REGULAR_H }
+    hairline_divider_styled(mut v, "vol-top-rule", rule_st)
+    let vol_row_h: f32 = if is_phone { ROW_SETTINGS_H } else { ROW_REGULAR_H }
     let row_styles = intern_hairline_row_styles(mut v, p)
 
     loop (i: u64 = 0u64) {
@@ -378,8 +378,8 @@ pub fn detail_view<Msg>(
                 row_key: "content",
                 width: .Fill,
                 min_h: vol_row_h,
-                pad_x: 8.0,
-                pad_y: 10.0,
+                pad_x: SPACE_8,
+                pad_y: SPACE_10,
                 gap: SPACE_12,
                 selected: is_sel,
                 selectable: true,
@@ -390,11 +390,11 @@ pub fn detail_view<Msg>(
         )
         let g_left = v.open_row("left", ui.Box { w: .Fill, h: .Hug, gap: SPACE_12, align: .Center })
         if !vol.completed && vol.progress_pct > 0u64 {
-            v.rect("state-dot", ui.Box { w: .Fixed { pt: 7.0 }, h: .Fixed { pt: 7.0 }, style: dot_st })
+            v.rect("state-dot", ui.Box { w: .Fixed { pt: DOT_SIZE }, h: .Fixed { pt: DOT_SIZE }, style: dot_st })
         } else if !vol.completed && vol.is_new {
-            v.rect("new-dot", ui.Box { w: .Fixed { pt: 7.0 }, h: .Fixed { pt: 7.0 }, style: dot_new_st })
+            v.rect("new-dot", ui.Box { w: .Fixed { pt: DOT_SIZE }, h: .Fixed { pt: DOT_SIZE }, style: dot_new_st })
         } else {
-            v.spacer("dot-slot", .Fixed { pt: 7.0 }, .Fixed { pt: 7.0 })
+            v.spacer("dot-slot", .Fixed { pt: DOT_SIZE }, .Fixed { pt: DOT_SIZE })
         }
         if is_phone {
             let g_lt = v.open_col("label-stack", ui.Box { w: .Fill, h: .Hug, gap: SPACE_2, align: .Start })
@@ -438,11 +438,11 @@ pub fn detail_view<Msg>(
             let place = clamp_popover_anchor(PopoverAnchorInput {
                 anchor_top: props.menu_anchor_top,
                 anchor_left: props.menu_anchor_left,
-                anchor_w: 220.0,
-                default_w: 220.0,
-                est_h: 148.0,
-                fallback_top: 24.0 + back_pill_sz + 24.0 + 196.0,
-                fallback_side: pad_x + cover_w + 28.0,
+                anchor_w: DETAIL_MENU_W,
+                default_w: DETAIL_MENU_W,
+                est_h: DETAIL_MENU_EST_H,
+                fallback_top: SPACE_24 + back_pill_sz + SPACE_24 + 196.0,
+                fallback_side: pad_x + cover_w + DETAIL_HERO_GAP,
                 content_w: shell_content_width(props.viewport_w, props.rail_collapsed),
                 inner_h: ui.nonneg_f32(props.viewport_h - shell_content_top_inset(props.viewport_w, false) - shell_content_bottom_inset(props.viewport_w)),
             })
@@ -495,12 +495,12 @@ pub fn detail_overflow_sheet<Msg>(
     move on_request_reset_progress: Msg,
     move on_request_remove: Msg,
 ) {
-    let sheet_title_st = v.style(text_style(p, FONT_SECTION_TITLE, ui.FACE_SEMIBOLD, FONT_SECTION_TITLE * 1.25, p.ink_primary))
+    let sheet_title_st = v.style(section_title_style(p))
     let rule_st = v.style(hairline_divider_style(p))
     let (g_scrim, g_anchor, g_sheet) = open_bottom_sheet_shell(mut v, "overflow-sheet", p, on_toggle_menu)
     v.label_styled("Series Actions", sheet_title_st)
     detail_overflow_actions(mut v, p, TOUCH_MIN, move on_request_mark_all_read, move on_request_reset_progress, move on_request_remove)
-    v.rect("sep-cancel", ui.Box { w: .Fill, h: .Fixed { pt: 1.0 }, style: rule_st })
+    hairline_divider_styled(mut v, "sep-cancel", rule_st)
     ui_menu_button(mut v, "opt-cancel", "Cancel", p, .Ghost, TOUCH_MIN, on_toggle_menu())
     v.end(move g_sheet)
     v.end(move g_anchor)

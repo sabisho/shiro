@@ -21,11 +21,11 @@ pub fn continue_view<Msg>(
         .Tablet => 2u64,
         .Phone => 1u64,
     }
-    let gap: f32 = if is_phone { 10.0 } else { GRID_GAP }
+    let gap: f32 = if is_phone { CONTINUE_GAP_MOBILE } else { GRID_GAP }
     let card_w = card_width_for_grid(avail_w, cols, gap)
 
-    let page_title_st = v.style(text_style(p, FONT_PAGE_TITLE, ui.FACE_BOLD, FONT_PAGE_TITLE * 1.15, p.ink_primary))
-    let count_st = v.style(tabular_text_style(p, FONT_META, ui.FACE_MEDIUM, FONT_META * 1.25, p.ink_muted))
+    let page_title_st = v.style(page_title_style(p))
+    let count_st = v.style(tabular_meta_style(p, p.ink_muted))
     let (g_scroll, g_body) = open_page_shell(
         mut v,
         p,

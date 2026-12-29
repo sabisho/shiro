@@ -142,10 +142,10 @@ priv fn theme_swatch_dots<Msg>(mut v: ui.View<Msg>, key: str, p: ThemePalette) {
     let d4 = v.style(swatch_dot_style(p.ink_primary, border_c))
     let g = v.open_row(key, ui.Box { w: .Hug, h: .Hug, gap: SPACE_4, align: .Center })
     v.decorative()
-    v.rect("s1", ui.Box { w: .Fixed { pt: 12.0 }, h: .Fixed { pt: 12.0 }, style: d1 })
-    v.rect("s2", ui.Box { w: .Fixed { pt: 12.0 }, h: .Fixed { pt: 12.0 }, style: d2 })
-    v.rect("s3", ui.Box { w: .Fixed { pt: 12.0 }, h: .Fixed { pt: 12.0 }, style: d3 })
-    v.rect("s4", ui.Box { w: .Fixed { pt: 12.0 }, h: .Fixed { pt: 12.0 }, style: d4 })
+    v.rect("s1", ui.Box { w: .Fixed { pt: SWATCH_DOT_SIZE }, h: .Fixed { pt: SWATCH_DOT_SIZE }, style: d1 })
+    v.rect("s2", ui.Box { w: .Fixed { pt: SWATCH_DOT_SIZE }, h: .Fixed { pt: SWATCH_DOT_SIZE }, style: d2 })
+    v.rect("s3", ui.Box { w: .Fixed { pt: SWATCH_DOT_SIZE }, h: .Fixed { pt: SWATCH_DOT_SIZE }, style: d3 })
+    v.rect("s4", ui.Box { w: .Fixed { pt: SWATCH_DOT_SIZE }, h: .Fixed { pt: SWATCH_DOT_SIZE }, style: d4 })
     v.end(move g)
 }
 
@@ -162,7 +162,7 @@ priv fn setting_switch_row<Msg>(
     show_divider: bool,
     move on_toggle: Msg,
 ) {
-    let title_st = v.style(text_style(p, FONT_BODY, ui.FACE_SEMIBOLD, FONT_BODY * 1.3, p.ink_primary))
+    let title_st = v.style(row_title_style(p, p.ink_primary))
     let sub_st = v.style(text_style(p, FONT_META, ui.FACE_REGULAR, FONT_META * 1.35, p.ink_muted))
     let rule_st = v.style(hairline_divider_style(p))
 
@@ -186,7 +186,7 @@ priv fn setting_switch_row<Msg>(
     v.end(move g_ctl)
     v.end(move g_row)
     if show_divider {
-        v.rect("rule", ui.Box { w: .Fill, h: .Fixed { pt: 1.0 }, style: rule_st })
+        hairline_divider_styled(mut v, "rule", rule_st)
     }
     v.end(move g)
 }
@@ -206,7 +206,7 @@ priv fn setting_button_row<Msg>(
     show_divider: bool,
     move on_click: Msg,
 ) {
-    let title_st = v.style(text_style(p, FONT_BODY, ui.FACE_SEMIBOLD, FONT_BODY * 1.3, p.ink_primary))
+    let title_st = v.style(row_title_style(p, p.ink_primary))
     let sub_st = v.style(text_style(p, FONT_META, ui.FACE_REGULAR, FONT_META * 1.35, p.ink_muted))
     let rule_st = v.style(hairline_divider_style(p))
 
@@ -230,7 +230,7 @@ priv fn setting_button_row<Msg>(
     v.end(move g_ctl)
     v.end(move g_row)
     if show_divider {
-        v.rect("rule", ui.Box { w: .Fill, h: .Fixed { pt: 1.0 }, style: rule_st })
+        hairline_divider_styled(mut v, "rule", rule_st)
     }
     v.end(move g)
 }
@@ -253,7 +253,7 @@ priv fn setting_select_row<Msg>(
     show_divider: bool,
     on_toggle: || -> Msg from {},
 ) {
-    let title_st = v.style(text_style(p, FONT_BODY, ui.FACE_SEMIBOLD, FONT_BODY * 1.3, p.ink_primary))
+    let title_st = v.style(row_title_style(p, p.ink_primary))
     let sub_st = v.style(text_style(p, FONT_META, ui.FACE_REGULAR, FONT_META * 1.35, p.ink_muted))
     let rule_st = v.style(hairline_divider_style(p))
 
@@ -297,7 +297,7 @@ priv fn setting_select_row<Msg>(
     v.end(move g_ctl)
     v.end(move g_row)
     if show_divider {
-        v.rect("rule", ui.Box { w: .Fill, h: .Fixed { pt: 1.0 }, style: rule_st })
+        hairline_divider_styled(mut v, "rule", rule_st)
     }
     v.end(move g)
 }
@@ -345,11 +345,11 @@ pub fn settings_view<Msg>(
     let tab_bar_h: f32 = if is_phone { SETTINGS_TAB_H_MOBILE } else { SETTINGS_TAB_H }
     let btn_h: f32 = button_height(.Regular, is_phone)
 
-    let page_title_st = v.style(text_style(p, FONT_PAGE_TITLE, ui.FACE_BOLD, FONT_PAGE_TITLE * 1.15, p.ink_primary))
-    let section_st = v.style(text_style(p, FONT_SECTION_TITLE, ui.FACE_SEMIBOLD, FONT_SECTION_TITLE * 1.25, p.ink_primary))
-    let body_st = v.style(text_style(p, FONT_BODY, ui.FACE_REGULAR, FONT_BODY * 1.4, p.ink_secondary))
-    let row_title_st = v.style(text_style(p, FONT_BODY, ui.FACE_SEMIBOLD, FONT_BODY * 1.3, p.ink_primary))
-    let meta_st = v.style(tabular_text_style(p, FONT_META, ui.FACE_MEDIUM, FONT_META * 1.3, p.ink_muted))
+    let page_title_st = v.style(page_title_style(p))
+    let section_st = v.style(section_title_style(p))
+    let body_st = v.style(body_text_style(p, p.ink_secondary))
+    let row_title_st = v.style(row_title_style(p, p.ink_primary))
+    let meta_st = v.style(tabular_text_style(p, FONT_META, ui.FACE_MEDIUM, FONT_META * LH_TITLE, p.ink_muted))
     // Keep the outer `.glass-slab` rock-solid (no unmount/remount fade or enter_dy)
     // so tab switches have zero card flash and zero vertical text jitter.
     let slab_st = v.style(surface_slab(p, RADIUS_SLAB))
@@ -364,7 +364,7 @@ pub fn settings_view<Msg>(
     let g_layout = v.open_col("settings-layout", ui.Box {
         w: .Fill,
         h: .Fill,
-        gap: if is_phone { 12.0 } else { 16.0 },
+        gap: if is_phone { SPACE_12 } else { SPACE_16 },
         align: .Start,
     })
     v.label_styled("Settings", page_title_st)
@@ -419,7 +419,7 @@ pub fn settings_view<Msg>(
         align: .Start,
     })
 
-    let sel_w: f32 = if is_phone { 148.0 } else { 156.0 }
+    let sel_w: f32 = if is_phone { SELECT_W_MOBILE } else { SELECT_W }
 
     match props.active_tab {
         .Appearance => {
@@ -432,8 +432,8 @@ pub fn settings_view<Msg>(
                     msg_prefix: "warn-txt",
                     dismiss_key: "dismiss-theme-warns",
                     dismiss_label: "Dismiss theme warnings",
-                    pad_x: 12.0,
-                    pad_y: 8.0,
+                    pad_x: SPACE_12,
+                    pad_y: SPACE_8,
                     is_phone,
                 },
                 theme_warnings,
@@ -465,7 +465,7 @@ pub fn settings_view<Msg>(
             v.end(move g_ttxt)
             let g_tctl = v.open_row("ctl", ui.Box { w: .Hug, h: .Hug, gap: SPACE_8, align: .Center })
             theme_swatch_dots(mut v, "swatches", p)
-            let g_tsel = v.open_col("theme-sel-wrap", ui.Box { w: .Fixed { pt: if is_phone { 132.0 } else { 156.0 } }, h: .Hug })
+            let g_tsel = v.open_col("theme-sel-wrap", ui.Box { w: .Fixed { pt: if is_phone { LIB_CTRL_W } else { SELECT_W } }, h: .Hug })
             themed_select_trigger(
                 mut v,
                 "theme-select",
@@ -473,7 +473,7 @@ pub fn settings_view<Msg>(
                 theme_labels,
                 theme_sel_ix,
                 props.open_menu is .Theme,
-                if is_phone { 132.0 } else { 156.0 },
+                if is_phone { LIB_CTRL_W } else { SELECT_W },
                 btn_h,
                 || on_toggle_menu(.Theme),
             )
@@ -481,7 +481,7 @@ pub fn settings_view<Msg>(
             ui_button(mut v, "reload-themes", "Reload", p, .Ghost, .Regular, is_phone, false, move on_reload_themes)
             v.end(move g_tctl)
             v.end(move g_tr)
-            v.rect("rule-theme", ui.Box { w: .Fill, h: .Fixed { pt: 1.0 }, style: rule_st })
+            hairline_divider_styled(mut v, "rule-theme", rule_st)
 
             // Adaptive Backdrop toggle
             setting_switch_row(
@@ -511,7 +511,7 @@ pub fn settings_view<Msg>(
             })
             v.describe_click_label("Toggle custom theme guide")
             v.on_click(move on_toggle_guide)
-            icon_disclosure(mut v, "disc", 14.0, props.guide_expanded, p.ink_secondary)
+            icon_disclosure(mut v, "disc", ICON_SM, props.guide_expanded, p.ink_secondary)
             v.label_styled("Custom Theme Guide (.toml)", body_st)
             v.end(move g_gt)
             if props.guide_expanded {
@@ -666,7 +666,7 @@ pub fn settings_view<Msg>(
 
             // Flat 1pt hairline folder rows with live series counts
             if folders.is_empty() {
-                let g_ef = v.open_row("folders-empty", ui.Box { w: .Fill, h: .Fixed { pt: 52.0 }, align: .Center })
+                let g_ef = v.open_row("folders-empty", ui.Box { w: .Fill, h: .Fixed { pt: ROW_REGULAR_H }, align: .Center })
                 v.label_styled("No folders added yet", meta_st)
                 v.end(move g_ef)
             } else {
@@ -691,7 +691,7 @@ pub fn settings_view<Msg>(
                     v.end(move g_fl)
                     ui_button(mut v, "remove-$fid", "Remove", p, .Danger, .Regular, is_phone, false, on_request_remove_folder(fid))
                     v.end(move g_fc)
-                    v.rect("rule", ui.Box { w: .Fill, h: .Fixed { pt: 1.0 }, style: rule_st })
+                    hairline_divider_styled(mut v, "rule", rule_st)
                     v.end(move g_fr)
                     continue(fi + 1u64)
                 }
@@ -797,11 +797,11 @@ pub fn settings_view<Msg>(
                     let g_gh = v.open_row("sc-grp-hd-$gi", ui.Box {
                         w: .Fill,
                         h: .Hug,
-                        pad: ui.Insets { left: SPACE_0, top: if gi == 0u64 { SPACE_4 } else { RAIL_INSET }, right: 0.0, bottom: 2.0 },
+                        pad: ui.Insets { left: SPACE_0, top: if gi == 0u64 { SPACE_4 } else { RAIL_INSET }, right: SPACE_0, bottom: SPACE_2 },
                     })
                     v.label_styled(gname, grp_hd_st)
                     v.end(move g_gh)
-                    let g_scgrid = v.open_grid("sc-grid-$gi", ui.Box { w: .Fill, h: .Hug, gap: if is_phone { 0.0 } else { 20.0 } }, sc_tracks)
+                    let g_scgrid = v.open_grid("sc-grid-$gi", ui.Box { w: .Fill, h: .Hug, gap: if is_phone { SPACE_0 } else { SPACE_20 } }, sc_tracks)
                     loop (si: u64 = 0u64) {
                         if si >= sc_count { break }
                         let sc = shortcuts[si]
@@ -818,7 +818,7 @@ pub fn settings_view<Msg>(
                             v.text("action", sc.action_label, body_st)
                             keycap_chip(mut v, "key", sc.keys, p)
                             v.end(move g_sc)
-                            v.rect("rule", ui.Box { w: .Fill, h: .Fixed { pt: 1.0 }, style: rule_st })
+                            hairline_divider_styled(mut v, "rule", rule_st)
                             v.end(move g_sr)
                         }
                         continue(si + 1u64)
@@ -861,21 +861,21 @@ pub fn settings_view<Msg>(
     v.end(move g_layout)
 
     // Dropdown menus: bottom action sheets on `< 640pt` phones, trigger-anchored popovers on `>= 640pt`.
-    let card_pad: f32 = if is_phone { 16.0 } else { 24.0 }
-    let header_h: f32 = FONT_PAGE_TITLE * 1.15 + (if is_phone { SPACE_12 } else { SPACE_16 }) + tab_bar_h + (if is_phone { SPACE_12 } else { SPACE_16 })
+    let card_pad: f32 = if is_phone { SPACE_16 } else { SPACE_24 }
+    let header_h: f32 = FONT_PAGE_TITLE * LH_TIGHT + (if is_phone { SPACE_12 } else { SPACE_16 }) + tab_bar_h + (if is_phone { SPACE_12 } else { SPACE_16 })
     let content_w = shell_content_width(props.viewport_w, props.rail_collapsed)
     let inner_h = ui.nonneg_f32(props.viewport_h - shell_content_top_inset(props.viewport_w, false) - shell_content_bottom_inset(props.viewport_w))
     if !is_phone {
         match props.open_menu {
             .Theme => if props.active_tab is .Appearance {
-                let warn_h: f32 = if theme_warnings.is_empty() { 0.0 } else { 44.0 }
+                let warn_h: f32 = if theme_warnings.is_empty() { SPACE_0 } else { TOUCH_MIN }
                 let reload_w: f32 = SETTINGS_RELOAD_BTN_W
                 let place = clamp_popover_anchor(PopoverAnchorInput {
                     anchor_top: props.menu_anchor_top,
                     anchor_left: props.menu_anchor_left,
                     anchor_w: props.menu_anchor_w,
-                    default_w: 156.0,
-                    est_h: theme_labels.len().to_f32() * (btn_h + 2.0) + 12.0,
+                    default_w: SELECT_W,
+                    est_h: select_popover_height(theme_labels.len(), btn_h),
                     fallback_top: header_h + card_pad + warn_h + 100.0,
                     fallback_side: card_pad + reload_w + SPACE_8,
                     content_w,
@@ -905,7 +905,7 @@ pub fn settings_view<Msg>(
                     anchor_left: props.menu_anchor_left,
                     anchor_w: props.menu_anchor_w,
                     default_w: sel_w,
-                    est_h: MODE_LABELS.len().to_f32() * (btn_h + 2.0) + 12.0,
+                    est_h: select_popover_height(MODE_LABELS.len(), btn_h),
                     fallback_top: header_h + card_pad + 169.0,
                     fallback_side: card_pad,
                     content_w,
@@ -932,7 +932,7 @@ pub fn settings_view<Msg>(
                     anchor_left: props.menu_anchor_left,
                     anchor_w: props.menu_anchor_w,
                     default_w: sel_w,
-                    est_h: FIT_LABELS.len().to_f32() * (btn_h + 2.0) + 12.0,
+                    est_h: select_popover_height(FIT_LABELS.len(), btn_h),
                     fallback_top: header_h + card_pad + 307.0,
                     fallback_side: card_pad,
                     content_w,
@@ -959,7 +959,7 @@ pub fn settings_view<Msg>(
                     anchor_left: props.menu_anchor_left,
                     anchor_w: props.menu_anchor_w,
                     default_w: sel_w,
-                    est_h: PREFETCH_LABELS.len().to_f32() * (btn_h + 2.0) + 12.0,
+                    est_h: select_popover_height(PREFETCH_LABELS.len(), btn_h),
                     fallback_top: header_h + card_pad + 376.0,
                     fallback_side: card_pad,
                     content_w,

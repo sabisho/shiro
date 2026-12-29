@@ -142,8 +142,8 @@ pub fn gallery_view(
     let p = ThemePalette.for_preset(props.preset)
     let is_phone = viewport_tier(props.viewport_w) is .Phone
     let bg_st = v.style(p.backdrop_style())
-    let section_st = v.style(text_style(p, FONT_SECTION_TITLE, ui.FACE_SEMIBOLD, FONT_SECTION_TITLE * 1.25, p.ink_primary))
-    let meta_st = v.style(text_style(p, FONT_META, ui.FACE_MEDIUM, FONT_META * 1.3, p.ink_muted))
+    let section_st = v.style(section_title_style(p))
+    let meta_st = v.style(meta_text_style(p, p.ink_muted))
     let slab_st = v.style(surface_slab(p, RADIUS_SLAB))
     let card_pad = if is_phone { SPACE_16 } else { SPACE_24 }
 
@@ -294,8 +294,8 @@ pub fn gallery_view(
             anchor_top: props.select_anchor_top,
             anchor_left: props.select_anchor_left,
             anchor_w: props.select_anchor_w,
-            default_w: 148.0,
-            est_h: opt_labels.len().to_f32() * (ROW_COMPACT_H + SPACE_2) + SPACE_8,
+            default_w: SELECT_W_MOBILE,
+            est_h: select_popover_height(opt_labels.len(), ROW_COMPACT_H),
             fallback_top: props.select_anchor_top,
             fallback_side: props.select_anchor_left,
             content_w: props.viewport_w,

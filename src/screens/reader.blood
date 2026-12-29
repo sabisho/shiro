@@ -142,10 +142,10 @@ pub fn reader_scrubber_layout(
     page_label: str,
     total_pages: u64,
 ) -> ReaderScrubberLayout {
-    let pill_max_w: f32 = 840.0
-    let pad_x: f32 = if is_phone { 6.0 } else { 8.0 }
-    let gap: f32 = if is_phone { 6.0 } else { 10.0 }
-    let chev_size: f32 = if is_phone { TOUCH_MIN } else { 38.0 }
+    let pill_max_w: f32 = READER_PILL_MAX_W
+    let pad_x: f32 = if is_phone { SPACE_6 } else { SPACE_8 }
+    let gap: f32 = if is_phone { SPACE_6 } else { SPACE_10 }
+    let chev_size: f32 = if is_phone { TOUCH_MIN } else { READER_SCRUB_CHEV_SIZE }
     let raw_pill_w = ui.nonneg_f32(viewport_w - edge_pad * 2.0)
     let pill_w = if raw_pill_w > pill_max_w { pill_max_w } else { raw_pill_w }
     let digits = decimal_digit_count(if total_pages == 0u64 { 1u64 } else { total_pages }).to_f32()
@@ -157,11 +157,11 @@ pub fn reader_scrubber_layout(
     }
     let label_w = page_counter_text_w(page_label)
     let counter_base = if label_w > worst_text_w { label_w } else { worst_text_w }
-    let counter_w = counter_base + 8.0
-    // 4.0pt matches the border reservation on `scrubber-wrap` (`track_w + 4.0`).
-    let chrome_w = pad_x * 2.0 + gap * 3.0 + chev_size * 2.0 + 4.0
+    let counter_w = counter_base + SPACE_8
+    // `READER_SCRUB_BORDER_RES` matches the border reservation on `scrubber-wrap`.
+    let chrome_w = pad_x * 2.0 + gap * 3.0 + chev_size * 2.0 + READER_SCRUB_BORDER_RES
     let track_avail = ui.nonneg_f32(pill_w - chrome_w - counter_w)
-    let track_w = if track_avail > 640.0 { 640.0 } else { track_avail }
+    let track_w = if track_avail > READER_TRACK_MAX_W { READER_TRACK_MAX_W } else { track_avail }
     ReaderScrubberLayout {
         pill_max_w,
         pad_x,
@@ -287,7 +287,7 @@ pub fn reader_view<Msg>(
     let show_spread_toggle = reader_shows_spread_toggle(props.viewport_w, eff_mode)
     let wt_active = eff_mode is .Webtoon
     let hud_btn_h: f32 = if is_phone { TOUCH_MIN } else { HUD_BTN_H }
-    let edge_pad: f32 = if is_phone { 12.0 } else { 18.0 }
+    let edge_pad: f32 = if is_phone { READER_EDGE_PAD_MOBILE } else { READER_EDGE_PAD }
 
     // Pure matte reader backdrop — NEVER adaptive cover tint inside Reader.
     let canvas_st = v.style(reader_canvas_style(p))
@@ -321,7 +321,7 @@ pub fn reader_view<Msg>(
                 align: .Center,
                 justify: .Start,
             })
-            let slot_max_w = if props.viewport_w > 920.0 { 920.0 } else { ui.nonneg_f32(props.viewport_w) }
+            let slot_max_w = if props.viewport_w > WEBTOON_MAX_W { WEBTOON_MAX_W } else { ui.nonneg_f32(props.viewport_w) }
             let n_slots = webtoon_slots.len()
             if n_slots == 0u64 {
                 render_page_slot(mut v, "wt-fallback", p, props.left_slot, slot_max_w, props.viewport_h, 1.0)
@@ -348,7 +348,7 @@ pub fn reader_view<Msg>(
             v.end(move g_scroll)
         }
         .Spread => {
-            let spread_gap: f32 = 4.0
+            let spread_gap: f32 = READER_SPREAD_GAP
             let half_w = ui.nonneg_f32((props.viewport_w - spread_gap) * 0.5)
             let stage_st = v.style(plain_container_style())
             let stage_key = "spread-stage-${props.page_idx}-${props.mode_rev}"
@@ -453,7 +453,7 @@ pub fn reader_view<Msg>(
 
             // Circle 1: Back button (single frosted glass layer with Button role & Tab focus)
             glass_icon_button(mut v, "hud-back-pill", p, hud_btn_h, "Back", surface_pill(p), move on_back) { mut v =>
-                icon_chevron_left(mut v, "back-ico", 18.0, back_ink)
+                icon_chevron_left(mut v, "back-ico", ICON_LG, back_ink)
             }
 
             // Pill 2: Split-truncation Title pill
@@ -490,7 +490,7 @@ pub fn reader_view<Msg>(
 
             // Circle 3: Single direction button on Phone (no outer capsule pill)
             glass_icon_button(mut v, "dir-toggle", p, hud_btn_h, dir_label, single_dir_base, move on_cycle_direction) { mut v =>
-                icon_direction(mut v, "dir-ico", 17.0, props.rtl, wt_active, dir_ink)
+                icon_direction(mut v, "dir-ico", ICON_READER, props.rtl, wt_active, dir_ink)
             }
             v.end(move g_top)
         } else {
@@ -547,7 +547,7 @@ pub fn reader_view<Msg>(
                 justify: .SpaceBetween,
             })
             glass_icon_button(mut v, "hud-back-pill", p, hud_btn_h, "Back", surface_pill(p), move on_back) { mut v =>
-                icon_chevron_left(mut v, "back-ico", 18.0, back_ink)
+                icon_chevron_left(mut v, "back-ico", ICON_LG, back_ink)
             }
 
             if show_spread_toggle {
@@ -564,15 +564,15 @@ pub fn reader_view<Msg>(
                     align: .Center,
                 })
                 glass_icon_button(mut v, "dir-toggle", p, ctrl_btn_h, dir_label, glassy_icon_btn_style(p), move on_cycle_direction) { mut v =>
-                    icon_direction(mut v, "dir-ico", 17.0, props.rtl, wt_active, dir_ink)
+                    icon_direction(mut v, "dir-ico", ICON_READER, props.rtl, wt_active, dir_ink)
                 }
                 glass_icon_button(mut v, "spread-toggle", p, ctrl_btn_h, spread_label, spread_base, move on_toggle_spread) { mut v =>
-                    icon_page_mode(mut v, "mode-ico", 17.0, spread_active, spread_ink)
+                    icon_page_mode(mut v, "mode-ico", ICON_READER, spread_active, spread_ink)
                 }
                 v.end(move g_ctrl)
             } else {
                 glass_icon_button(mut v, "dir-toggle", p, hud_btn_h, dir_label, single_dir_base, move on_cycle_direction) { mut v =>
-                    icon_direction(mut v, "dir-ico", 17.0, props.rtl, wt_active, dir_ink)
+                    icon_direction(mut v, "dir-ico", ICON_READER, props.rtl, wt_active, dir_ink)
                 }
             }
             v.end(move g_sides)
@@ -598,7 +598,7 @@ pub fn reader_view<Msg>(
             v.label_styled(props.warning_label, warn_st)
             v.end(move g_wp)
         }
-        let scrub_h: f32 = if is_phone { TOUCH_MIN + 8.0 } else { 48.0 }
+        let scrub_h: f32 = if is_phone { READER_SCRUB_H_MOBILE } else { READER_SCRUB_H }
         let scrub_layout = reader_scrubber_layout(
             props.viewport_w,
             edge_pad,
@@ -630,12 +630,12 @@ pub fn reader_view<Msg>(
         let left_label = if props.rtl { "Next page" } else { "Previous page" }
         let left_msg = if props.rtl { on_next_page() } else { on_prev_page() }
         glass_icon_button(mut v, "scrub-left", p, chev_size, left_label, glassy_icon_btn_style(p), move left_msg) { mut v =>
-            icon_chevron_left(mut v, "ico", 17.0, p.ink_primary)
+            icon_chevron_left(mut v, "ico", ICON_READER, p.ink_primary)
         }
 
         // Wires official `scrubber_fraction` & `page_from_scrubber` for interactive RTL-mirrored drag seeking!
         let scrub_ratio = scrubber_fraction(props.page_idx, props.total_pages, props.rtl)
-        let thumb_sz: f32 = 14.0
+        let thumb_sz: f32 = READER_SCRUB_THUMB
         let thumb_st = v.style(reader_scrubber_thumb_style(p))
         let thumb_x = ui.nonneg_f32((track_w - thumb_sz) * scrub_ratio)
         let total_pgs = props.total_pages
@@ -643,8 +643,8 @@ pub fn reader_view<Msg>(
         let is_rtl = props.rtl
         let scrub_hit_st = v.style(scrubber_hit_style(p))
         let g_scrub_wrap = v.open_stack("scrubber-wrap", ui.Box {
-            w: .Fixed { pt: track_w + 4.0 },
-            h: .Fixed { pt: if is_phone { TOUCH_MIN } else { 32.0 } },
+            w: .Fixed { pt: track_w + READER_SCRUB_BORDER_RES },
+            h: .Fixed { pt: if is_phone { TOUCH_MIN } else { READER_SCRUB_HIT_H } },
             style: scrub_hit_st,
             align: .Center,
             justify: .Center,
@@ -677,13 +677,13 @@ pub fn reader_view<Msg>(
         })
         let g_track = v.open_row("scrubber-track", ui.Box {
             w: .Fixed { pt: track_w },
-            h: .Fixed { pt: 4.0 },
+            h: .Fixed { pt: READER_SCRUB_TRACK_H },
             style: track_st,
             align: .Center,
             justify: track_justify,
         })
         if fill_w > 0.0 {
-            v.rect("scrubber-fill", ui.Box { w: .Fixed { pt: fill_w }, h: .Fixed { pt: 4.0 }, style: fill_st })
+            v.rect("scrubber-fill", ui.Box { w: .Fixed { pt: fill_w }, h: .Fixed { pt: READER_SCRUB_TRACK_H }, style: fill_st })
         }
         v.end(move g_track)
         v.end(move g_track_box)
@@ -709,7 +709,7 @@ pub fn reader_view<Msg>(
         let right_label = if props.rtl { "Previous page" } else { "Next page" }
         let right_msg = if props.rtl { on_prev_page() } else { on_next_page() }
         glass_icon_button(mut v, "scrub-right", p, chev_size, right_label, glassy_icon_btn_style(p), move right_msg) { mut v =>
-            icon_chevron_right(mut v, "ico", 17.0, p.ink_primary)
+            icon_chevron_right(mut v, "ico", ICON_READER, p.ink_primary)
         }
         v.end(move g_scrub)
         v.end(move g_bot)

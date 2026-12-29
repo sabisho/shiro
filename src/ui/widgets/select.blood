@@ -3,6 +3,16 @@ namespace shiro
 // ThemePalette-styled select trigger, anchored dropdown popover, and `< 640pt` bottom sheet.
 // Uses `blocking_scrim` (`scrim.blood`) and `open_bottom_sheet_shell` (`modal.blood`).
 
+/// Exact logical height estimate matching `themed_select_popover`'s padding and `(count - 1)` item gaps.
+@budget(max_heap_allocs: 0)
+pub fn select_popover_height(item_count: u64, row_h: f32) -> f32 {
+    if item_count == 0u64 {
+        return POPOVER_PAD * 2.0
+    }
+    let eff_row_h = if row_h > ROW_COMPACT_H { row_h } else { POPOVER_ROW_MIN_H }
+    item_count.to_f32() * eff_row_h + (item_count - 1u64).to_f32() * POPOVER_GAP + POPOVER_PAD * 2.0
+}
+
 /// Renders the select trigger button (`menu_surface_style()`, `focus_ring` when open).
 pub fn themed_select_trigger<Msg>(
     mut v: ui.View<Msg>,
@@ -25,14 +35,14 @@ pub fn themed_select_trigger<Msg>(
         w: .Fixed { pt: width_pt },
         h: .Fixed { pt: height_pt },
         style: trigger_st,
-        gap: 8.0,
+        gap: SPACE_8,
         align: .Center,
         justify: .SpaceBetween,
     })
     v.describe_click_label(cur_label)
     v.on_click(on_toggle())
     v.label_styled(cur_label, lbl_st)
-    icon_chevron_dropdown(mut v, "chev", 12.0, open, p.ink_secondary)
+    icon_chevron_dropdown(mut v, "chev", SWATCH_DOT_SIZE, open, p.ink_secondary)
     v.end(move g_trig)
 }
 
@@ -55,16 +65,16 @@ pub fn themed_select_popover<Msg>(
     blocking_scrim(mut v, "${key}-scrim", 0.0, on_toggle())
 
     let pop_st = v.style(menu_overlay_style(p))
-    let item_active_st = v.style(selected_item_style(p, RADIUS_KEYCAP + 2.0, 1.0, false))
-    let item_idle_st = v.style(menu_item_style(p, RADIUS_KEYCAP + 2.0))
+    let item_active_st = v.style(selected_item_style(p, RADIUS_KEYCAP + SPACE_2, BORDER_HAIRLINE, false))
+    let item_idle_st = v.style(menu_item_style(p, RADIUS_KEYCAP + SPACE_2))
     let g_pos = v.open_col("${key}-pos", ui.Box {
         w: .Fill,
         h: .Fill,
         pad: ui.Insets {
-            left: if align_left { side_pt } else { 0.0 },
+            left: if align_left { side_pt } else { SPACE_0 },
             top: top_pt,
-            right: if align_left { 0.0 } else { side_pt },
-            bottom: 0.0,
+            right: if align_left { SPACE_0 } else { side_pt },
+            bottom: SPACE_0,
         },
         align: if align_left { .Start } else { .End },
         justify: .Start,
@@ -73,8 +83,8 @@ pub fn themed_select_popover<Msg>(
         w: .Fixed { pt: width_pt },
         h: .Hug,
         style: pop_st,
-        pad: ui.Insets.all(4.0),
-        gap: 2.0,
+        pad: ui.Insets.all(POPOVER_PAD),
+        gap: POPOVER_GAP,
         align: .Start,
     })
     loop (ix: u64 = 0u64) {
@@ -88,14 +98,14 @@ pub fn themed_select_popover<Msg>(
             p,
             FONT_META,
             ui.FACE_SEMIBOLD,
-            FONT_META * 1.25,
+            FONT_META * LH_META,
             if is_sel { p.ink_primary } else { p.menu_ink },
         ))
         let g_opt = v.open_row("opt-$ix", ui.Box {
             w: .Fill,
-            min_h: if row_h > 36.0 { row_h } else { 34.0 },
+            min_h: if row_h > ROW_COMPACT_H { row_h } else { POPOVER_ROW_MIN_H },
             style: it_st,
-            pad: ui.Insets.xy(10.0, 4.0),
+            pad: ui.Insets.xy(SPACE_10, SPACE_4),
             align: .Center,
             justify: .SpaceBetween,
         })
@@ -121,16 +131,14 @@ pub fn themed_select_sheet<Msg>(
     on_toggle: || -> Msg from {},
     on_select: |u64| -> Msg,
 ) {
-    let title_st = v.style(text_style(p, FONT_SECTION_TITLE, ui.FACE_SEMIBOLD, FONT_SECTION_TITLE * 1.25, p.ink_primary))
-    let item_active_st = v.style(selected_item_style(p, RADIUS_CARD, 1.0, false))
+    let title_st = v.style(section_title_style(p))
+    let item_active_st = v.style(selected_item_style(p, RADIUS_CARD, BORDER_HAIRLINE, false))
     let item_idle_st = v.style(menu_item_style(p, RADIUS_CARD))
-    let ghost_st = v.style(ghost_btn_style(p))
-    let rule_st = v.style(hairline_divider_style(p))
-    let max_list_h = ui.nonneg_f32(v.height() - 180.0)
+    let max_list_h = ui.nonneg_f32(v.height() - SHEET_LIST_RESERVE_H)
 
     let (g_scrim, g_anchor, g_sheet) = open_bottom_sheet_shell(mut v, "${key}-sheet", p, on_toggle)
     v.label_styled(title, title_st)
-    let g_list = v.open_scroll("${key}-list", ui.Box { w: .Fill, h: .Hug, max_h: max_list_h, gap: 4.0 })
+    let g_list = v.open_scroll("${key}-list", ui.Box { w: .Fill, h: .Hug, max_h: max_list_h, gap: SPACE_4 })
     loop (ix: u64 = 0u64) {
         if ix >= labels.len() { break }
         let is_sel = match selected_ix {
@@ -142,14 +150,14 @@ pub fn themed_select_sheet<Msg>(
             p,
             FONT_BODY,
             ui.FACE_SEMIBOLD,
-            FONT_BODY * 1.25,
+            FONT_BODY * LH_META,
             if is_sel { p.ink_primary } else { p.ink_secondary },
         ))
         let g_opt = v.open_row("opt-$ix", ui.Box {
             w: .Fill,
             min_h: TOUCH_MIN,
             style: it_st,
-            pad: ui.Insets.xy(12.0, 6.0),
+            pad: ui.Insets.xy(SPACE_12, SPACE_6),
             align: .Center,
             justify: .SpaceBetween,
         })
@@ -161,8 +169,8 @@ pub fn themed_select_sheet<Msg>(
         continue(ix + 1u64)
     }
     v.end(move g_list)
-    v.rect("sep-cancel", ui.Box { w: .Fill, h: .Fixed { pt: 1.0 }, style: rule_st })
-    v.button_box("sheet-cancel", "Cancel", .Fill, .Fixed { pt: TOUCH_MIN }, ghost_st, on_toggle())
+    hairline_divider(mut v, "sep-cancel", p)
+    ui_menu_button(mut v, "sheet-cancel", "Cancel", p, .Ghost, TOUCH_MIN, on_toggle())
     v.end(move g_sheet)
     v.end(move g_anchor)
     v.end(move g_scrim)

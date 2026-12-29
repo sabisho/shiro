@@ -28,17 +28,17 @@ pub fn warning_banner<Msg>(
     let warn_st = v.style(warning_banner_style(p, spec.pad_x, spec.pad_y))
     let warn_txt_st = v.style(untrimmed_text_style(p, FONT_META, ui.FACE_MEDIUM, FONT_META * 1.45, p.status_warning))
     let ghost_st = v.style(ghost_btn_style(p))
-    let dismiss_sz: f32 = if spec.is_phone { TOUCH_MIN } else { 28.0 }
+    let dismiss_sz: f32 = if spec.is_phone { TOUCH_MIN } else { BANNER_DISMISS_SIZE }
 
     let g_w = v.open_row(spec.key, ui.Box {
         w: .Fill,
         h: .Hug,
         style: warn_st,
-        gap: 10.0,
+        gap: SPACE_10,
         align: .Center,
         justify: .SpaceBetween,
     })
-    let g_wtxt = v.open_col("warn-msgs", ui.Box { w: .Fill, h: .Hug, gap: 4.0, align: .Start })
+    let g_wtxt = v.open_col("warn-msgs", ui.Box { w: .Fill, h: .Hug, gap: SPACE_4, align: .Start })
     loop (i: u64 = 0u64) {
         if i >= messages.len() { break }
         v.text("${spec.msg_prefix}-$i", messages[i], warn_txt_st)
@@ -54,7 +54,7 @@ pub fn warning_banner<Msg>(
     })
     v.describe_click_label(spec.dismiss_label)
     v.on_click(move on_dismiss)
-    icon_close(mut v, "ico", 14.0, p.status_warning)
+    icon_close(mut v, "ico", ICON_SM, p.status_warning)
     v.end(move g_wd)
     v.end(move g_w)
 }

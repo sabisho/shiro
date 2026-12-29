@@ -189,7 +189,7 @@ pub fn draw_app(mut s: AppState, mut v: ui.View<AppMsg>) {
         )
         let (toast_msg, toast_tone) = current_toast(s)
         if !toast_msg.is_empty() {
-            let reader_toast_top: f32 = if s.reader_hud_visible { 72.0 } else { 16.0 }
+            let reader_toast_top: f32 = if s.reader_hud_visible { TOAST_READER_TOP_HUD } else { TOAST_READER_TOP }
             toast_pill(mut v, "status-toast", s.palette, toast_msg, toast_tone, reader_toast_top, s.viewport_w, AppMsg.DismissToast)
         }
         render_global_modals(mut v, mut s)
@@ -404,11 +404,11 @@ pub fn draw_app(mut s: AppState, mut v: ui.View<AppMsg>) {
                         AppMsg.SettingsToggleAdaptive,
                         AppMsg.SettingsCopyToml,
                         AppMsg.SettingsToggleGuide,
-                        |ix| AppMsg.SettingsSelectReadMode { mode: if ix == 1u64 { .Spread } else if ix == 2u64 { .Webtoon } else { .Single } },
+                        |ix| AppMsg.SettingsSelectReadMode { mode: read_mode_at(ix) },
                         AppMsg.SettingsToggleDefaultRtl,
                         AppMsg.SettingsToggleCoverOffset,
-                        |ix| AppMsg.SettingsSelectFit { fit: if ix == 1u64 { .FitWidth } else if ix == 2u64 { .FitHeight } else if ix == 3u64 { .Original } else { .FitScreen } },
-                        |ix| AppMsg.SettingsSelectPrefetch { ahead: if ix == 0u64 { 1u64 } else if ix == 2u64 { 5u64 } else { 3u64 } },
+                        |ix| AppMsg.SettingsSelectFit { fit: fit_mode_at(ix) },
+                        |ix| AppMsg.SettingsSelectPrefetch { ahead: prefetch_at(ix) },
                         AppMsg.SettingsToggleAutoHide,
                         AppMsg.Rescan,
                         AppMsg.SettingsToggleAutoScan,
@@ -510,9 +510,9 @@ pub fn draw_app(mut s: AppState, mut v: ui.View<AppMsg>) {
         let tier = viewport_tier(s.viewport_w)
         let has_modal = s.switcher_open || s.help_open
         if has_modal {
-            toast_pill(mut v, "status-toast", s.palette, toast_msg, toast_tone, 14.0, s.viewport_w, AppMsg.DismissToast, false)
+            toast_pill(mut v, "status-toast", s.palette, toast_msg, toast_tone, TOAST_TOP_PAD, s.viewport_w, AppMsg.DismissToast, false)
         } else {
-            let bottom_off: f32 = if tier is .Phone { BOTTOM_NAV_H + DOCK_INSET * 2.0 } else { PAGE_PAD }
+            let bottom_off: f32 = if tier is .Phone { BOTTOM_NAV_H + DRAWER_INSET * 2.0 } else { PAGE_PAD }
             toast_pill(mut v, "status-toast", s.palette, toast_msg, toast_tone, bottom_off, s.viewport_w, AppMsg.DismissToast, true)
         }
     }

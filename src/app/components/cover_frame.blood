@@ -42,7 +42,7 @@ pub fn cover_frame_prestyled<Msg>(
         let g_bs = v.open_row("badge-slot", ui.Box {
             w: .Fill,
             h: .Hug,
-            pad: ui.Insets.all(8.0),
+            pad: ui.Insets.all(SPACE_8),
             justify: .End,
             align: .Start,
         })
@@ -63,18 +63,8 @@ pub fn cover_frame_with_placeholder<Msg>(
     shadow_dy: f32,
     shadow_alpha: f32,
 ) {
-    let cover_st = v.style(ui.Style {
-        shadow_blur,
-        shadow_dy,
-        shadow_alpha,
-        ..frame_base
-    })
-    let cover_img_st = v.style(ui.Style {
-        shadow_blur: 0.0,
-        shadow_dy: 0.0,
-        shadow_alpha: 0.0,
-        ..frame_base
-    })
+    let cover_st = v.style(cover_shadow_style(frame_base, shadow_blur, shadow_dy, shadow_alpha))
+    let cover_img_st = v.style(cover_flat_style(frame_base))
     cover_frame_prestyled(mut v, p, spec, cover_st, cover_img_st, placeholder_st)
 }
 
@@ -89,14 +79,6 @@ pub fn cover_frame<Msg>(
     shadow_dy: f32,
     shadow_alpha: f32,
 ) {
-    let placeholder_st = v.style(ui.Style {
-        bg: .Some(p.bg_bottom),
-        gradient: .Some(ui.Gradient {
-            from: p.bg_bottom,
-            to: p.bg_top,
-            vertical: true,
-            rim_alpha: 0.0,
-        }),
-    })
+    let placeholder_st = v.style(cover_placeholder_style(p))
     cover_frame_with_placeholder(mut v, p, spec, frame_base, placeholder_st, shadow_blur, shadow_dy, shadow_alpha)
 }

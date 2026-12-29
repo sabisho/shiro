@@ -310,31 +310,6 @@ pub fn icon_chevron_dropdown<Msg>(mut v: ui.View<Msg>, key: str, size_pt: f32, o
     }
 }
 
-/// Generic navigation icon role owned by `app-ui` (zero domain enums).
-@derive(Copy, Eq, Hash, Show)
-pub enum ShellNavIcon {
-    Grid
-    Clock
-    Bookmark
-    Sliders
-}
-
-/// Generic navigation destination descriptor owned by `app-ui` (one-way dep for Sidebar, Drawer, BottomNav).
-pub struct ShellNavItem {
-    pub label: str
-    pub count_label: str = ""
-    pub icon: ShellNavIcon = .Grid
-}
-
-/// Generic tab icon role owned by `app-ui` (zero domain enums).
-@derive(Copy, Eq, Hash, Show)
-pub enum TabIcon {
-    Palette
-    Book
-    Folder
-    Keyboard
-}
-
 /// Renders a generic tab icon for `TabIcon`.
 pub fn tab_icon<Msg>(mut v: ui.View<Msg>, key: str, icon: TabIcon, size_pt: f32, ink: ui.Color) {
     match icon {

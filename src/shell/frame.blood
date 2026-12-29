@@ -10,7 +10,6 @@ namespace shiro
 // All non-modal frosted surfaces set `overlay: true, blocks_input: false`. Never nest glass inside glass.
 
 pub const COLLAPSED_RAIL_W: f32 = 0.0
-pub const DOCK_INSET: f32 = 12.0
 pub const NAV_DEST_COUNT: u64 = 4u64
 priv const RAIL_MAIN_COUNT: u64 = 3u64
 
@@ -101,7 +100,7 @@ pub fn shell_content_top_inset(viewport_w: f32, show_search_bar: bool) -> f32 {
     match tier {
         .Desktop => if show_search_bar { TOPBAR_H + RAIL_INSET * 2.0 } else { PAGE_PAD },
         .Tablet => if show_search_bar { TOPBAR_H + DRAWER_INSET * 2.0 } else { TOPBAR_H + DRAWER_INSET * 2.0 },
-        .Phone => if show_search_bar { TOPBAR_H + DOCK_INSET * 2.0 } else { PAGE_PAD_MOBILE },
+        .Phone => if show_search_bar { TOPBAR_H + DRAWER_INSET * 2.0 } else { PAGE_PAD_MOBILE },
     }
 }
 
@@ -109,7 +108,7 @@ pub fn shell_content_top_inset(viewport_w: f32, show_search_bar: bool) -> f32 {
 @budget(max_heap_allocs: 0)
 pub fn shell_content_bottom_inset(viewport_w: f32) -> f32 {
     match viewport_tier(viewport_w) {
-        .Phone => BOTTOM_NAV_H + DOCK_INSET * 2.0,
+        .Phone => BOTTOM_NAV_H + DRAWER_INSET * 2.0,
         _ => PAGE_PAD,
     }
 }
@@ -146,7 +145,7 @@ priv fn shell_nav_row<Msg>(
     v.describe(if active { ui.SELECTABLE | ui.SELECTED } else { ui.SELECTABLE }, "")
     v.on_click(move on_press)
     let g_left = v.open_row("left", ui.Box { w: .Hug, h: .Hug, gap: SPACE_12, align: .Center })
-    shell_nav_icon(mut v, "ico", item.icon, 16.0, ico_ink)
+    shell_nav_icon(mut v, "ico", item.icon, ICON_MD, ico_ink)
     v.label_styled(item.label, label_st)
     v.end(move g_left)
     if !item.count_label.is_empty() {
@@ -235,23 +234,23 @@ priv fn shell_rail_contents<Msg>(
     // Brand lockup + collapse/close icon button
     let g_br = v.open_row("brand-row", ui.Box { w: .Fill, h: .Hug, pad: ui.Insets.xy(SPACE_4, SPACE_2), align: .Center, justify: .SpaceBetween })
     let g_bl = v.open_row("brand-left", ui.Box { w: .Hug, h: .Hug, gap: SPACE_8, align: .Center })
-    brand_mark(mut v, "mark", p, 28.0)
+    brand_mark(mut v, "mark", p, BRAND_MARK_SIZE)
     v.label_styled("shiro", brand_st)
     v.end(move g_bl)
     // Shared 44pt glass icon button (non-overlay inside frosted rail/drawer to avoid nested blur).
     let btn_ink = p.ink_primary
     if header_is_close {
         glass_icon_button(mut v, "hdr-btn", p, TOUCH_MIN, header_btn_label, glassy_icon_btn_style(p), on_header_action()) { mut v =>
-            icon_close(mut v, "ico", 18.0, btn_ink)
+            icon_close(mut v, "ico", ICON_LG, btn_ink)
         }
     } else {
         glass_icon_button(mut v, "hdr-btn", p, TOUCH_MIN, header_btn_label, glassy_icon_btn_style(p), on_header_action()) { mut v =>
-            icon_sidebar(mut v, "ico", 18.0, btn_ink)
+            icon_sidebar(mut v, "ico", ICON_LG, btn_ink)
         }
     }
     v.end(move g_br)
 
-    v.rect("rail-rule", ui.Box { w: .Fill, h: .Fixed { pt: 1.0 }, style: rule_st })
+    hairline_divider_styled(mut v, "rail-rule", rule_st)
     let nav_sc_st = v.style(scroll_stretch_style())
     let g_nav_sc = v.open_scroll("${key_prefix}-scroll", ui.Box { w: .Fill, h: .Fill, style: nav_sc_st, gap: SPACE_8 })
     let g_hd = v.open_row("nav-hd", ui.Box { w: .Fill, h: .Hug, pad: ui.Insets.xy(SPACE_12, SPACE_0) })
@@ -260,18 +259,19 @@ priv fn shell_rail_contents<Msg>(
 
     shell_main_nav_list(mut v, "${key_prefix}-main-nav", p, nav_items, props.active_nav_ix, row_h, on_nav_ix)
 
-    v.rect("grp-rule-1", ui.Box { w: .Fill, h: .Fixed { pt: 1.0 }, style: rule_st })
+    hairline_divider_styled(mut v, "grp-rule-1", rule_st)
     let g_shd = v.open_row("status-hd", ui.Box { w: .Fill, h: .Hug, pad: ui.Insets.xy(SPACE_12, SPACE_0) })
     v.label_styled("Status", hd_st)
     v.end(move g_shd)
     let status_active_st = v.style(sliding_plate_style(p, RADIUS_CARD, .Squircle))
-    let active_meta_st = v.style(text_style(p, FONT_META, ui.FACE_SEMIBOLD, FONT_META * 1.2, p.ink_primary))
-    let active_count_st = v.style(tabular_text_style(p, FONT_META, ui.FACE_SEMIBOLD, FONT_META * 1.2, p.accent_highlight))
+    let active_meta_st = v.style(text_style(p, FONT_META, ui.FACE_SEMIBOLD, FONT_META * LH_CONTROL, p.ink_primary))
+    let active_count_st = v.style(tabular_text_style(p, FONT_META, ui.FACE_SEMIBOLD, FONT_META * LH_CONTROL, p.accent_highlight))
     let unread_active = props.active_nav_ix == 0u64 && props.active_filter is .Unread
     let done_active = props.active_nav_ix == 0u64 && props.active_filter is .Completed
+    let sub_row_h: f32 = if header_is_close { RAIL_ROW_H } else { RAIL_SUB_ROW_H }
     let g_urow = v.open_row("status-unread", ui.Box {
         w: .Fill,
-        h: .Fixed { pt: row_h - 4.0 },
+        h: .Fixed { pt: sub_row_h },
         style: if unread_active { status_active_st } else { flat_ghost_st },
         pad: ui.Insets.xy(SPACE_12, SPACE_0),
         align: .Center,
@@ -288,7 +288,7 @@ priv fn shell_rail_contents<Msg>(
 
     let g_drow = v.open_row("status-completed", ui.Box {
         w: .Fill,
-        h: .Fixed { pt: row_h - 4.0 },
+        h: .Fixed { pt: sub_row_h },
         style: if done_active { status_active_st } else { flat_ghost_st },
         pad: ui.Insets.xy(SPACE_12, SPACE_0),
         align: .Center,
@@ -303,7 +303,7 @@ priv fn shell_rail_contents<Msg>(
     }
     v.end(move g_drow)
 
-    v.rect("grp-rule-2", ui.Box { w: .Fill, h: .Fixed { pt: 1.0 }, style: rule_st })
+    hairline_divider_styled(mut v, "grp-rule-2", rule_st)
     let g_chd = v.open_row("collections-hd", ui.Box { w: .Fill, h: .Hug, pad: ui.Insets.xy(SPACE_12, SPACE_0) })
     v.label_styled("Collections & Folders", hd_st)
     v.end(move g_chd)
@@ -318,7 +318,7 @@ priv fn shell_rail_contents<Msg>(
         }
         let g_cr = v.open_row("top-col-$cid", ui.Box {
             w: .Fill,
-            h: .Fixed { pt: row_h - 4.0 },
+            h: .Fixed { pt: sub_row_h },
             style: if is_col_active { status_active_st } else { flat_ghost_st },
             pad: ui.Insets.xy(SPACE_12, SPACE_0),
             align: .Center,
@@ -344,7 +344,7 @@ priv fn shell_rail_contents<Msg>(
         }
         let g_fr = v.open_row("top-fld-$fid", ui.Box {
             w: .Fill,
-            h: .Fixed { pt: row_h - 4.0 },
+            h: .Fixed { pt: sub_row_h },
             style: if is_fld_active { status_active_st } else { flat_ghost_st },
             pad: ui.Insets.xy(SPACE_12, SPACE_0),
             align: .Center,
@@ -361,7 +361,7 @@ priv fn shell_rail_contents<Msg>(
     }
     let g_crow = v.open_row("col-summary", ui.Box {
         w: .Fill,
-        h: .Fixed { pt: row_h - 4.0 },
+        h: .Fixed { pt: sub_row_h },
         style: flat_ghost_st,
         pad: ui.Insets.xy(SPACE_12, SPACE_0),
         align: .Center,
@@ -379,11 +379,11 @@ priv fn shell_rail_contents<Msg>(
 
     // Pinned footer: hairline rule + optional Quick Switch hint + Settings
     let g_foot = v.open_col("${key_prefix}-foot", ui.Box { w: .Fill, h: .Hug, gap: SPACE_4 })
-    v.rect("foot-rule", ui.Box { w: .Fill, h: .Fixed { pt: 1.0 }, style: rule_st })
+    hairline_divider_styled(mut v, "foot-rule", rule_st)
     if show_switcher_hint {
         let g_sw = v.open_row("switcher-trigger", ui.Box {
             w: .Fill,
-            h: .Fixed { pt: 36.0 },
+            h: .Fixed { pt: sub_row_h },
             style: flat_ghost_st,
             pad: ui.Insets.xy(SPACE_12, SPACE_0),
             align: .Center,
@@ -419,7 +419,7 @@ priv fn shell_search_capsule<Msg>(
         a11y_label: "Search library",
         width: .Fill,
         height_pt: TOPBAR_H,
-        pad_x: 16.0,
+        pad_x: SPACE_16,
         is_overlay: true,
     }
     search_input_bar(mut v, p, spec, query, on_search_change, on_focus_input)
@@ -433,7 +433,7 @@ priv fn shell_menu_button<Msg>(
     move on_toggle_drawer: Msg,
 ) {
     glass_icon_button(mut v, key, p, TOUCH_MIN, "Open menu", surface_pill(p), move on_toggle_drawer) { mut v =>
-        icon_menu(mut v, "menu-ico", 18.0, p.ink_primary)
+        icon_menu(mut v, "menu-ico", ICON_LG, p.ink_primary)
     }
 }
 
@@ -445,7 +445,7 @@ priv fn shell_expand_rail_button<Msg>(
     move on_toggle_rail: Msg,
 ) {
     glass_icon_button(mut v, key, p, TOUCH_MIN, "Show sidebar", surface_pill(p), move on_toggle_rail) { mut v =>
-        icon_sidebar(mut v, "sidebar-ico", 18.0, p.ink_primary)
+        icon_sidebar(mut v, "sidebar-ico", ICON_LG, p.ink_primary)
     }
 }
 
@@ -556,7 +556,7 @@ pub fn shell_frame<Msg>(
                     nav_items,
                     top_collections,
                     top_folders,
-                    40.0,
+                    RAIL_ROW_H,
                     "Hide sidebar",
                     on_toggle_rail,
                     false,
@@ -583,7 +583,7 @@ pub fn shell_frame<Msg>(
                     shell_expand_rail_button(mut v, "expand-rail", p, on_toggle_rail())
                     if props.show_back_btn {
                         glass_icon_button(mut v, "topbar-back", p, TOUCH_MIN, "Back to library", surface_pill(p), on_back()) { mut v =>
-                            icon_chevron_left(mut v, "back-ico", 18.0, p.ink_primary)
+                            icon_chevron_left(mut v, "back-ico", ICON_LG, p.ink_primary)
                         }
                     }
                 }
@@ -604,7 +604,7 @@ pub fn shell_frame<Msg>(
             shell_menu_button(mut v, "menu-btn", p, on_toggle_drawer())
             if props.show_back_btn {
                 glass_icon_button(mut v, "topbar-back", p, TOUCH_MIN, "Back to library", surface_pill(p), on_back()) { mut v =>
-                    icon_chevron_left(mut v, "back-ico", 18.0, p.ink_primary)
+                    icon_chevron_left(mut v, "back-ico", ICON_LG, p.ink_primary)
                 }
             }
             if props.show_search_bar {
@@ -616,7 +616,7 @@ pub fn shell_frame<Msg>(
             let dr_open = v.spring("drawer-open", if props.drawer_open { 1.0 } else { 0.0 }, motion.GLIDE)
             if props.drawer_open || dr_open > 0.005 {
                 // Deeper scrim separation (Linux WGSL has no intra-window backdrop blur pass — see UT-3).
-                let scrim_alpha = (if p.is_light { 0.36 } else { 0.58 }) * ui.clamp01(dr_open)
+                let scrim_alpha = (if p.is_light { SCRIM_DRAWER_LIGHT } else { SCRIM_DRAWER_DARK }) * ui.clamp01(dr_open)
                 let clip_st = v.style(clip_children_style())
                 let drawer_st = v.style(surface_slab(p, RADIUS_SLAB))
                 let drawer_h = ui.nonneg_f32(props.viewport_h - DRAWER_INSET * 2.0)
@@ -676,7 +676,7 @@ pub fn shell_frame<Msg>(
                 let g_tb = v.open_row("topbar-anchor", ui.Box {
                     w: .Fill,
                     h: .Hug,
-                    pad: ui.Insets { left: DOCK_INSET, top: DOCK_INSET, right: DOCK_INSET, bottom: SPACE_0 },
+                    pad: ui.Insets { left: DRAWER_INSET, top: DRAWER_INSET, right: DRAWER_INSET, bottom: SPACE_0 },
                     align: .Center,
                 })
                 shell_search_capsule(mut v, "search-capsule", p, props.search_query, on_search_change, on_focus_input)
@@ -687,7 +687,7 @@ pub fn shell_frame<Msg>(
             let g_da = v.open_col("dock-anchor", ui.Box {
                 w: .Fill,
                 h: .Fill,
-                pad: ui.Insets.all(DOCK_INSET),
+                pad: ui.Insets.all(DRAWER_INSET),
                 align: .Center,
                 justify: .End,
             })

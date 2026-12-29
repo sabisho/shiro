@@ -70,6 +70,17 @@ pub fn open_hairline_row_styled<Msg>(
     (move g_outer, move g_row)
 }
 
+/// Emits a flat `1pt` horizontal hairline divider rule reusing an interned `rule_st`.
+pub fn hairline_divider_styled<Msg>(mut v: ui.View<Msg>, key: str, rule_st: ui.StyleId) {
+    v.rect(key, ui.Box { w: .Fill, h: .Fixed { pt: BORDER_HAIRLINE }, style: rule_st })
+}
+
+/// Emits a flat `1pt` horizontal hairline divider rule styled from `ThemePalette`.
+pub fn hairline_divider<Msg>(mut v: ui.View<Msg>, key: str, p: ThemePalette) {
+    let rule_st = v.style(hairline_divider_style(p))
+    hairline_divider_styled(mut v, key, rule_st)
+}
+
 /// Closes a row opened by `open_hairline_row_styled`, reusing pre-interned `styles.rule_st`.
 pub fn close_hairline_row_styled<Msg>(
     mut v: ui.View<Msg>,
@@ -80,7 +91,7 @@ pub fn close_hairline_row_styled<Msg>(
 ) {
     v.end(move g_row)
     if show_divider {
-        v.rect("rule", ui.Box { w: .Fill, h: .Fixed { pt: 1.0 }, style: styles.rule_st })
+        hairline_divider_styled(mut v, "rule", styles.rule_st)
     }
     v.end(move g_outer)
 }
@@ -108,8 +119,7 @@ pub fn close_hairline_row<Msg>(
 ) {
     v.end(move g_row)
     if show_divider {
-        let rule_st = v.style(hairline_divider_style(p))
-        v.rect("rule", ui.Box { w: .Fill, h: .Fixed { pt: 1.0 }, style: rule_st })
+        hairline_divider(mut v, "rule", p)
     }
     v.end(move g_outer)
 }

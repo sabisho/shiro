@@ -32,29 +32,19 @@ pub fn continue_card_borrowed<Msg>(
     enable_shared: bool,
     move on_resume: Msg,
 ) {
-    let thumb_w: f32 = 56.0
+    let thumb_w: f32 = CONTINUE_THUMB_W
     let thumb_h = cover_height_for_width(thumb_w)
-    let card_w = if width_pt > thumb_w + 64.0 { width_pt } else { 280.0 }
-    let gap_x: f32 = 14.0
-    let pad_pt: f32 = 6.0
+    let card_w = if width_pt > thumb_w + SPACE_64 { width_pt } else { 280.0 }
+    let gap_x: f32 = CONTINUE_CARD_GAP
+    let pad_pt: f32 = CONTINUE_CARD_PAD
     let text_w = card_w - thumb_w - gap_x - (pad_pt * 2.0)
-    let title_lh = FONT_CARD_TITLE * 1.3
+    let title_lh = FONT_CARD_TITLE * LH_TITLE
     let title_box_h = title_lh * 2.0
 
-    let card_st = v.style(ui.Style {
-        hover_bg: .Some(p.surface_hover),
-        pressed_bg: .Some(p.surface_active),
-        border: .Some(ui.Color.clear()),
-        hover_border: .Some(p.active_rim),
-        pressed_border: .Some(p.focus_ring),
-        border_w: 1.5,
-        radius: RADIUS_CARD,
-        corners: .Squircle,
-        pad: ui.Insets.all(pad_pt),
-    })
+    let card_st = v.style(continue_card_style(p, pad_pt))
     let thumb_base = cover_art_style(p)
     let title_st = v.style(text_style(p, FONT_CARD_TITLE, ui.FACE_SEMIBOLD, title_lh, p.ink_primary))
-    let meta_st = v.style(tabular_text_style(p, FONT_META, ui.FACE_MEDIUM, FONT_META * 1.25, p.ink_muted))
+    let meta_st = v.style(tabular_meta_style(p, p.ink_muted))
 
     v.row(key, ui.Box {
         w: .Fixed { pt: card_w },
@@ -84,7 +74,7 @@ pub fn continue_card_borrowed<Msg>(
         v.col("info", ui.Box {
             w: .Fixed { pt: text_w },
             h: .Hug,
-            gap: 6.0,
+            gap: SPACE_6,
             align: .Start,
             justify: .Center,
         }) { mut v =>
