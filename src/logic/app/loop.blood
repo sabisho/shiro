@@ -1202,20 +1202,21 @@ pub fn drain_worker_results(
                 s.thumb_retries.insert(series_id, prev + 1u8)
             }
             .PageReady { gen, chapter_id, page_idx, w, h, rgba } => {
-                let _ = s.page_inflight.remove(page_idx)
                 if chapter_id != s.reader_chapter_id || !s.reader_prefetch.is_current(gen) {
                     continue
                 }
+                let _ = s.page_inflight.remove(page_idx)
                 s.pending_page_uploads.push(PendingPageUpload {
                     gen, chapter_id, page_idx, w, h, rgba: move rgba,
                 })
             }
             .PageError { gen, chapter_id, page_idx, message } => {
-                let _ = s.page_inflight.remove(page_idx)
-                if chapter_id == s.reader_chapter_id && s.reader_prefetch.is_current(gen) {
-                    s.reader_warning = message.clone()
-                    set_toast(mut s, .Error, move message)
+                if chapter_id != s.reader_chapter_id || !s.reader_prefetch.is_current(gen) {
+                    continue
                 }
+                let _ = s.page_inflight.remove(page_idx)
+                s.reader_warning = message.clone()
+                set_toast(mut s, .Error, move message)
             }
             .ScanDone { warnings, added_total, cancelled } => {
                 s.is_scanning = false
@@ -2470,10 +2471,7 @@ pub fn handle_app_msg(
             open_chapter_reader(mut s, mut sh, chapter_id)
             ensure_reader_visible_textures(mut s, mut sh)
         }
-        .ReaderToggleHud => {
-            s.reader_hud_visible = !s.reader_hud_visible
-            s.hud_hide_at_ms = if s.reader_hud_visible && s.auto_hide_hud { mono_now_ms() + HUD_AUTOHIDE_MS } else { 0u64 }
-        }
+        .ReaderToggleHud => toggle_reader_hud(mut s),
         .ReaderCycleDirection => cycle_reader_direction(mut s, mut sh),
         .ReaderToggleSpread => toggle_reader_spread(mut s, mut sh),
         .ReaderToggleCoverOffset => {
@@ -2702,10 +2700,20 @@ pub fn active_filter_display_label(s: AppState) -> str {
     }
 }
 
-/// Cycles Reader direction/mode: RTL (`←`) → LTR (`→`) → Webtoon (`↓`) → RTL (`←`).
+/// Toggles Reader HUD visibility and updates the auto-hide monotonic deadline consistently.
+pub fn toggle_reader_hud(mut s: AppState) needs { std.sys.Clock } {
+    s.reader_hud_visible = !s.reader_hud_visible
+    s.hud_hide_at_ms = if s.reader_hud_visible && s.auto_hide_hud {
+        mono_now_ms() + HUD_AUTOHIDE_MS
+    } else {
+        0u64
+    }
+}
+
+/// Pure state transition cycling Reader direction/mode: RTL (`←`) → LTR (`→`) → Webtoon (`↓`) → RTL (`←`).
 /// Preserves `reader_page_idx` and resets `webtoon_has_scrolled` so opening Webtoon at the top
 /// never overwrites the previous page or saved progress.
-pub fn cycle_reader_direction(mut s: AppState, mut sh: ui.Window) needs { std.sys.Fs, ui.WindowHost } {
+pub fn cycle_reader_direction_state(mut s: AppState) {
     if s.reader_mode is .Webtoon {
         s.reader_mode = if s.reader_last_paged_mode is .Webtoon { .Single } else { s.reader_last_paged_mode }
         s.reader_rtl = true
@@ -2722,21 +2730,34 @@ pub fn cycle_reader_direction(mut s: AppState, mut sh: ui.Window) needs { std.sy
     }
     s.reader_mode_rev += 1u64
     s.reader_prefetch.mode = s.reader_mode
+}
+
+/// Cycles Reader direction/mode synchronously (used by headless tests and non-async dispatch).
+pub fn cycle_reader_direction(mut s: AppState, mut sh: ui.Window) needs { std.sys.Fs, ui.WindowHost } {
+    cycle_reader_direction_state(mut s)
     ensure_reader_visible_textures(mut s, mut sh)
 }
 
-/// Toggles Single ↔ Spread when in a paged mode; no-op in Webtoon so `d` never silently leaves Webtoon.
-pub fn toggle_reader_spread(mut s: AppState, mut sh: ui.Window) needs { std.sys.Fs, ui.WindowHost } {
+/// Pure state transition toggling Single ↔ Spread in paged modes (no-op in Webtoon).
+pub fn toggle_reader_spread_state(mut s: AppState) {
     if s.reader_mode is .Webtoon { return }
     s.reader_mode = if s.reader_mode is .Spread { .Single } else { .Spread }
     s.reader_last_paged_mode = s.reader_mode
     s.reader_mode_rev += 1u64
     s.reader_prefetch.mode = s.reader_mode
-    ensure_reader_visible_textures(mut s, mut sh)
 }
 
-/// Toggles Webtoon on/off while preserving `reader_page_idx`, `reader_rtl`, and `reader_last_paged_mode`.
-pub fn toggle_reader_webtoon(mut s: AppState, mut sh: ui.Window) needs { std.sys.Fs, ui.WindowHost } {
+/// Toggles Single ↔ Spread when in a paged mode; no-op in Webtoon so `d` never silently leaves Webtoon.
+pub fn toggle_reader_spread(mut s: AppState, mut sh: ui.Window) needs { std.sys.Fs, ui.WindowHost } {
+    let prev_rev = s.reader_mode_rev
+    toggle_reader_spread_state(mut s)
+    if s.reader_mode_rev != prev_rev {
+        ensure_reader_visible_textures(mut s, mut sh)
+    }
+}
+
+/// Pure state transition toggling Webtoon on/off while preserving `reader_page_idx` and `reader_rtl`.
+pub fn toggle_reader_webtoon_state(mut s: AppState) {
     if s.reader_mode is .Webtoon {
         s.reader_mode = if s.reader_last_paged_mode is .Webtoon { .Single } else { s.reader_last_paged_mode }
     } else {
@@ -2747,7 +2768,50 @@ pub fn toggle_reader_webtoon(mut s: AppState, mut sh: ui.Window) needs { std.sys
     s.reader_vp.scroll_y = 0.0
     s.webtoon_has_scrolled = false
     s.reader_prefetch.mode = s.reader_mode
+}
+
+/// Toggles Webtoon on/off while preserving `reader_page_idx`, `reader_rtl`, and `reader_last_paged_mode`.
+pub fn toggle_reader_webtoon(mut s: AppState, mut sh: ui.Window) needs { std.sys.Fs, ui.WindowHost } {
+    toggle_reader_webtoon_state(mut s)
     ensure_reader_visible_textures(mut s, mut sh)
+}
+
+/// Shared async page-turn helper: advances generation, clears stale inflight/pending uploads,
+/// dispatches background page jobs, and schedules debounced progress persistence.
+/// Preserves the active `OpenChapter` generation while `chapter_opening` is true.
+pub fn advance_reader_page_async(
+    mut s: AppState,
+    pool: WorkerPool,
+    next_idx: u64,
+) needs { std.sys.Clock } {
+    s.reader_page_idx = next_idx
+    s.reader_prefetch.active_page = next_idx
+    if !s.chapter_opening {
+        let gen = s.tex_cache.advance_generation()
+        s.reader_prefetch.gen = gen
+        s.page_inflight.clear()
+        s.pending_page_uploads.clear()
+        dispatch_reader_page_jobs(mut s, pool)
+    }
+    s.progress_dirty = true
+    s.progress_flush_at_ms = mono_now_ms() + PROGRESS_FLUSH_MS
+}
+
+/// Shared async mode-toggle helper: invalidates stale in-flight page jobs and queues
+/// the new mode's visible window without touching the UI thread for archive I/O.
+/// Preserves the active `OpenChapter` generation while `chapter_opening` is true.
+pub fn apply_reader_mode_change_async(
+    mut s: AppState,
+    pool: WorkerPool,
+) {
+    s.reader_prefetch.mode = s.reader_mode
+    if !s.chapter_opening {
+        let gen = s.tex_cache.advance_generation()
+        s.reader_prefetch.gen = gen
+        s.page_inflight.clear()
+        s.pending_page_uploads.clear()
+        dispatch_reader_page_jobs(mut s, pool)
+    }
 }
 
 /// Updates `reader_vp.scroll_y` from `Scene.scroll_of(wt_id)` and syncs `reader_page_idx` +
@@ -3018,7 +3082,7 @@ pub fn apply_input_action(
             let _ = ldb.set_setting("reader.cover_offset", if s.cover_offset { "1" } else { "0" }) catch { _ => () }
             set_toast(mut s, .Info, if s.cover_offset { "Cover offset on" } else { "Cover offset off" })
         }
-        .ToggleHud => s.reader_hud_visible = !s.reader_hud_visible,
+        .ToggleHud => toggle_reader_hud(mut s),
         .ZoomIn => zoom_by(mut s.reader_vp, 1.25, s.viewport_w, s.viewport_h, s.viewport_w, s.viewport_h),
         .ZoomOut => zoom_by(mut s.reader_vp, 0.8, s.viewport_w, s.viewport_h, s.viewport_w, s.viewport_h),
         .ZoomReset => s.reader_vp = ReaderViewport.default(),
@@ -3163,44 +3227,34 @@ pub fn handle_app_msg_async(
                 }
             }
         }
+        .ReaderCycleDirection => {
+            cycle_reader_direction_state(mut s)
+            apply_reader_mode_change_async(mut s, pool)
+        }
+        .ReaderToggleSpread => {
+            let prev_rev = s.reader_mode_rev
+            toggle_reader_spread_state(mut s)
+            if s.reader_mode_rev != prev_rev {
+                apply_reader_mode_change_async(mut s, pool)
+            }
+        }
         .ReaderPrev => {
             let np = prev_page(s.reader_slots, s.reader_page_idx, s.reader_mode)
             if np != s.reader_page_idx {
-                s.reader_page_idx = np
-                let gen = s.tex_cache.advance_generation()
-                s.reader_prefetch.gen = gen
-                s.reader_prefetch.active_page = np
-                s.page_inflight.clear()
-                dispatch_reader_page_jobs(mut s, pool)
-                s.progress_dirty = true
-                s.progress_flush_at_ms = mono_now_ms() + PROGRESS_FLUSH_MS
+                advance_reader_page_async(mut s, pool, np)
             }
         }
         .ReaderNext => {
             let np = next_page(s.reader_slots, s.reader_page_idx, s.reader_mode)
             if np != s.reader_page_idx {
-                s.reader_page_idx = np
-                let gen = s.tex_cache.advance_generation()
-                s.reader_prefetch.gen = gen
-                s.reader_prefetch.active_page = np
-                s.page_inflight.clear()
-                dispatch_reader_page_jobs(mut s, pool)
-                s.progress_dirty = true
-                s.progress_flush_at_ms = mono_now_ms() + PROGRESS_FLUSH_MS
+                advance_reader_page_async(mut s, pool, np)
             }
         }
         .ReaderSeek { page_idx } => {
             if s.reader_page_count > 0u64 {
                 let clamped = if page_idx >= s.reader_page_count { s.reader_page_count - 1u64 } else { page_idx }
                 if clamped != s.reader_page_idx {
-                    s.reader_page_idx = clamped
-                    let gen = s.tex_cache.advance_generation()
-                    s.reader_prefetch.gen = gen
-                    s.reader_prefetch.active_page = clamped
-                    s.page_inflight.clear()
-                    dispatch_reader_page_jobs(mut s, pool)
-                    s.progress_dirty = true
-                    s.progress_flush_at_ms = mono_now_ms() + PROGRESS_FLUSH_MS
+                    advance_reader_page_async(mut s, pool, clamped)
                 }
             }
         }
@@ -3233,6 +3287,58 @@ pub fn handle_app_msg_async(
                     set_toast(mut s, .Info, "Scanning library…")
                 }
                 return
+            }
+            if scope is .Reader {
+                match action {
+                    .PrevPage => {
+                        let np = prev_page(s.reader_slots, s.reader_page_idx, s.reader_mode)
+                        if np != s.reader_page_idx {
+                            advance_reader_page_async(mut s, pool, np)
+                        }
+                        return
+                    }
+                    .NextPage => {
+                        let np = next_page(s.reader_slots, s.reader_page_idx, s.reader_mode)
+                        if np != s.reader_page_idx {
+                            advance_reader_page_async(mut s, pool, np)
+                        }
+                        return
+                    }
+                    .JumpTop => {
+                        if s.reader_page_idx != 0u64 {
+                            advance_reader_page_async(mut s, pool, 0u64)
+                        }
+                        return
+                    }
+                    .JumpBottom => {
+                        if s.reader_page_count > 0u64 {
+                            let last = s.reader_page_count - 1u64
+                            if last != s.reader_page_idx {
+                                advance_reader_page_async(mut s, pool, last)
+                            }
+                        }
+                        return
+                    }
+                    .ToggleDirection => {
+                        cycle_reader_direction_state(mut s)
+                        apply_reader_mode_change_async(mut s, pool)
+                        return
+                    }
+                    .ToggleSpread => {
+                        let prev_rev = s.reader_mode_rev
+                        toggle_reader_spread_state(mut s)
+                        if s.reader_mode_rev != prev_rev {
+                            apply_reader_mode_change_async(mut s, pool)
+                        }
+                        return
+                    }
+                    .ToggleWebtoon => {
+                        toggle_reader_webtoon_state(mut s)
+                        apply_reader_mode_change_async(mut s, pool)
+                        return
+                    }
+                    _ => (),
+                }
             }
             let was_reader = s.route is .Reader { .. }
             apply_input_action(mut s, mut ldb, mut sh, scope, action)
@@ -3350,16 +3456,18 @@ pub fn run_shiro() -> u8 needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys
                         }
                         maybe_load_more_series(mut state, mut ldb)
                     } else if state.route is .Detail { .. } {
-                        let root_id = detail_root_id(mut scene.draft)
-                        let more_id = detail_more_button_id(mut scene.draft, state.viewport_w < BP_COMPACT_STACK)
-                        match (scene.rect_of(root_id), scene.rect_of(more_id)) {
-                            (.Some(rr), .Some(mr)) => {
-                                state.detail_props.menu_anchor_top = ui.nonneg_f32(mr.y + mr.h + 6.0 - rr.y)
-                                state.detail_props.menu_anchor_left = ui.nonneg_f32(mr.x - rr.x)
-                            }
-                            _ => {
-                                state.detail_props.menu_anchor_top = -1.0
-                                state.detail_props.menu_anchor_left = -1.0
+                        if state.detail_props.menu_open {
+                            let root_id = detail_root_id(mut scene.draft)
+                            let more_id = detail_more_button_id(mut scene.draft, state.viewport_w < BP_COMPACT_STACK)
+                            match (scene.rect_of(root_id), scene.rect_of(more_id)) {
+                                (.Some(rr), .Some(mr)) => {
+                                    state.detail_props.menu_anchor_top = ui.nonneg_f32(mr.y + mr.h + 6.0 - rr.y)
+                                    state.detail_props.menu_anchor_left = ui.nonneg_f32(mr.x - rr.x)
+                                }
+                                _ => {
+                                    state.detail_props.menu_anchor_top = -1.0
+                                    state.detail_props.menu_anchor_left = -1.0
+                                }
                             }
                         }
                     } else if state.route is .Settings {

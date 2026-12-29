@@ -394,3 +394,133 @@ test "phone draw_app with Spread mode shows single-page counter and skips right 
     assert cnt_text == "13 / 148"
     let _ = sh.is_open()
 }
+
+test "rapid keyboard reader turns and mode toggles stay async and reject stale jobs (F4)" {
+    provide { std.sys.Host, ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live } {
+        let td = std.r#test.TempDir.with_prefix("shiro-f4-") catch { _ => assert false }
+        let base = td.path().clone()
+        let db_path = std.path.join(base, "library.db")
+        let ldb = LibraryDb.open(db_path) catch { _ => { std.r#test.TempDir.close(move td) catch { _ => () }; assert false } }
+        let paths = AppPaths {
+            data_dir: base.clone(),
+            db_path,
+            thumb_dir: std.path.join(base, "thumbs"),
+            themes_dir: std.path.join(base, "themes"),
+            home_dir: base.clone(),
+        }
+        let s = AppState.new(move paths)
+        let sh = ui.Window.headless(s.palette.ui_theme())
+        s.route = .Reader { series_id: 1i64, chapter_id: 42i64 }
+        s.viewport_w = 1280.0
+        s.viewport_h = 800.0
+        s.reader_series_id = 1i64
+        s.reader_chapter_id = 42i64
+        s.reader_source_kind = .Cbz
+        s.reader_source_path = "/nonexistent/never-opened-on-ui-thread.cbz"
+        s.reader_mode = .Single
+        s.reader_last_paged_mode = .Single
+        s.reader_rtl = false
+        s.reader_page_idx = 0u64
+        s.reader_page_count = 20u64
+        s.chapter_opening = false
+        for pi in 0u64..20u64 {
+            s.reader_page_sizes.push(PageSize { w: 800u32, h: 1200u32 })
+            s.reader_pages.push(PageEntry { name: "p$pi.png", index: pi, support: .Supported, zip_index: pi })
+        }
+        s.reader_slots = build_spread_layout(s.reader_page_sizes, false)
+        s.reader_prefetch = PrefetchPlanner.new(20u64, .Single)
+        s.reader_prefetch.gen = s.tex_cache.generation
+
+        let (pool, rx) = WorkerPool.channels()
+        let WorkerReceivers {
+            page_ch, page_res_tx,
+            thumb_ch_a, thumb_res_tx_a,
+            thumb_ch_b, thumb_res_tx_b,
+            io_ch, io_res_tx,
+            archive_slot,
+            cancel,
+        } = move rx
+
+        // Queue a pending upload at the initial generation.
+        let gen0 = s.reader_prefetch.gen
+        s.pending_page_uploads.push(PendingPageUpload {
+            gen: gen0, chapter_id: 42i64, page_idx: 0u64, w: 1u32, h: 1u32, rgba: [0u8, 0u8, 0u8, 255u8],
+        })
+
+        // Rapid keyboard page turns & mode toggles (LTR: `l` = next, `h` = prev, `d` = spread, `w` = webtoon, `r` = cycle).
+        handle_app_msg_async(mut s, mut ldb, mut sh, pool, .KeyInput { key: "l", ctrl: false, shift: false })
+        assert s.reader_page_idx == 1u64
+        assert s.pending_page_uploads.is_empty()
+        let gen1 = s.reader_prefetch.gen
+        assert gen1 > gen0
+
+        handle_app_msg_async(mut s, mut ldb, mut sh, pool, .KeyInput { key: "l", ctrl: false, shift: false })
+        assert s.reader_page_idx == 2u64
+        let gen2 = s.reader_prefetch.gen
+        assert gen2 > gen1
+
+        // Rapid mode toggles bump gen each time and invalidate older page jobs.
+        handle_app_msg_async(mut s, mut ldb, mut sh, pool, .KeyInput { key: "d", ctrl: false, shift: false })
+        assert s.reader_mode is .Spread
+        let gen_spread = s.reader_prefetch.gen
+        assert gen_spread > gen2
+
+        handle_app_msg_async(mut s, mut ldb, mut sh, pool, .KeyInput { key: "w", ctrl: false, shift: false })
+        assert s.reader_mode is .Webtoon
+        let gen_wt = s.reader_prefetch.gen
+        assert gen_wt > gen_spread
+
+        handle_app_msg_async(mut s, mut ldb, mut sh, pool, .KeyInput { key: "r", ctrl: false, shift: false })
+        assert s.reader_mode is .Spread
+        assert s.reader_rtl
+        let gen_final = s.reader_prefetch.gen
+        assert gen_final > gen_wt
+
+        // Push stale PageReady from earlier page/mode generations AND a stale wrong-chapter result.
+        let _ = page_res_tx.try_send(.PageReady { gen: gen0, chapter_id: 42i64, page_idx: 2u64, w: 1u32, h: 1u32, rgba: [0u8, 0u8, 0u8, 255u8] })
+        let _ = page_res_tx.try_send(.PageReady { gen: gen1, chapter_id: 42i64, page_idx: 2u64, w: 1u32, h: 1u32, rgba: [0u8, 0u8, 0u8, 255u8] })
+        let _ = page_res_tx.try_send(.PageReady { gen: gen_wt, chapter_id: 42i64, page_idx: 2u64, w: 1u32, h: 1u32, rgba: [0u8, 0u8, 0u8, 255u8] })
+        let _ = page_res_tx.try_send(.PageReady { gen: gen_final, chapter_id: 99i64, page_idx: 2u64, w: 1u32, h: 1u32, rgba: [0u8, 0u8, 0u8, 255u8] })
+        let _ = s.page_inflight.insert(2u64)
+
+        drain_worker_results(mut s, mut ldb, mut sh, pool)
+        assert s.pending_page_uploads.is_empty()
+        assert s.page_inflight.contains(2u64)
+        assert s.reader_page_idx == 2u64
+        assert s.reader_mode is .Spread
+
+        // While chapter_opening == true, mode/page keys must NOT invalidate OpenChapter's generation.
+        s.chapter_opening = true
+        let open_gen = s.reader_prefetch.gen
+        handle_app_msg_async(mut s, mut ldb, mut sh, pool, .KeyInput { key: "w", ctrl: false, shift: false })
+        assert s.reader_mode is .Webtoon
+        assert s.reader_prefetch.gen == open_gen
+        assert s.tex_cache.generation == open_gen
+
+        // Also test F25: keyboard HUD toggle updates hud_hide_at_ms consistently.
+        s.auto_hide_hud = true
+        s.reader_hud_visible = true
+        s.hud_hide_at_ms = 12345u64
+        handle_app_msg_async(mut s, mut ldb, mut sh, pool, .KeyInput { key: "m", ctrl: false, shift: false })
+        assert !s.reader_hud_visible
+        assert s.hud_hide_at_ms == 0u64
+        handle_app_msg_async(mut s, mut ldb, mut sh, pool, .KeyInput { key: "m", ctrl: false, shift: false })
+        assert s.reader_hud_visible
+        assert s.hud_hide_at_ms > 0u64
+
+        pool.signal_shutdown()
+        pool.close()
+        page_ch.release()
+        page_res_tx.release()
+        thumb_ch_a.release()
+        thumb_res_tx_a.release()
+        thumb_ch_b.release()
+        thumb_res_tx_b.release()
+        io_ch.release()
+        io_res_tx.release()
+        std.sync.Shared.release_mutex(move archive_slot)
+        std.sync.Shared.release_atomic(move cancel)
+        ldb.close()
+        std.r#test.TempDir.close(move td) catch { _ => () }
+    }
+}
