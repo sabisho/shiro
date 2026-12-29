@@ -25,6 +25,22 @@ priv fn assert_preset_wcag_aa(p: ThemePalette) {
     let mut_on_bg = ui.Color.over_srgb(p.bg_bottom, p.ink_muted, p.ink_muted.a)
     assert contrast_ratio(sec_on_bg, p.bg_top) >= 4.5
     assert contrast_ratio(mut_on_bg, p.bg_bottom) >= 4.5
+
+    // F26: tinted danger, warning banner, and active selection surfaces.
+    let warn_bg = ui.Color.scale_alpha(p.status_warning, 0.12)
+    let bases: [ui.Color; 4] = [p.bg_top, p.bg_bottom, p.glass_fallback, p.menu_bg]
+    for base in bases {
+        let d_surf = ui.Color.over_srgb(base, p.danger_bg, p.danger_bg.a)
+        assert contrast_ratio(p.danger_ink, d_surf) >= 4.5
+
+        let w_surf = ui.Color.over_srgb(base, warn_bg, warn_bg.a)
+        assert contrast_ratio(p.status_warning, w_surf) >= 4.5
+
+        let a_surf = ui.Color.over_srgb(base, p.surface_active, p.surface_active.a)
+        let sec_on_active = ui.Color.over_srgb(a_surf, p.ink_secondary, p.ink_secondary.a)
+        assert contrast_ratio(p.ink_primary, a_surf) >= 4.5
+        assert contrast_ratio(sec_on_active, a_surf) >= 4.5
+    }
 }
 
 test "all four built-in presets meet WCAG AA contrast across every text surface" {

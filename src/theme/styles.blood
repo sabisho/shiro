@@ -146,11 +146,18 @@ pub fn glassy_button_style(
     }
 }
 
-/// Borderless ghost button style at rest with shared glassy accent hover/pressed/focus states.
+/// Borderless flat ghost button style at rest (zero `.Pill` rim) with shared faded glassy accent
+/// hover/pressed/focus tokens matching the sidebar unhide button.
 @budget(max_heap_allocs: 0)
 pub fn ghost_btn_style(p: ThemePalette) -> ui.Style {
-    let base = ui.Style {
+    ui.Style {
+        bg: .None,
+        hover_bg: .Some(p.surface_hover),
+        pressed_bg: .Some(p.surface_active),
         border: .Some(ui.Color.clear()),
+        hover_border: .Some(p.active_rim),
+        pressed_border: .Some(p.focus_ring),
+        border_w: 1.0,
         color: .Some(p.ink_secondary),
         hover_color: .Some(p.ink_primary),
         text_align: .Some(.Center),
@@ -164,7 +171,57 @@ pub fn ghost_btn_style(p: ThemePalette) -> ui.Style {
         },
         pad: ui.Insets.xy(12.0, 8.0),
     }
-    glassy_button_style(base, p, p.surface_hover, p.surface_active, p.active_rim, p.focus_ring)
+}
+
+/// Flat menu/sheet row style at rest (zero `.Pill` rim) with shared faded glassy accent hover.
+@budget(max_heap_allocs: 0)
+pub fn menu_item_style(p: ThemePalette, radius: f32) -> ui.Style {
+    ui.Style {
+        bg: .None,
+        hover_bg: .Some(p.surface_hover),
+        pressed_bg: .Some(p.surface_active),
+        border: .Some(ui.Color.clear()),
+        hover_border: .Some(p.active_rim),
+        pressed_border: .Some(p.focus_ring),
+        border_w: 1.0,
+        color: .Some(p.menu_ink),
+        hover_color: .Some(p.ink_primary),
+        text_align: .Some(.Left),
+        radius,
+        corners: .Squircle,
+        font: ui.Font {
+            size_pt: FONT_BODY,
+            face: ui.FACE_MEDIUM,
+            explicit_face: true,
+            ..ui.Font.body()
+        },
+        pad: ui.Insets.xy(12.0, 8.0),
+    }
+}
+
+/// Flat destructive menu/sheet row style at rest (zero `.Pill` rim) with faded glassy danger hover.
+@budget(max_heap_allocs: 0)
+pub fn danger_menu_item_style(p: ThemePalette, radius: f32) -> ui.Style {
+    ui.Style {
+        bg: .None,
+        hover_bg: .Some(p.danger_bg),
+        pressed_bg: .Some(ui.Color.scale_alpha(p.danger_ink, 0.24)),
+        border: .Some(ui.Color.clear()),
+        hover_border: .Some(p.danger_border),
+        pressed_border: .Some(p.danger_ink),
+        border_w: 1.0,
+        color: .Some(p.danger_ink),
+        text_align: .Some(.Left),
+        radius,
+        corners: .Squircle,
+        font: ui.Font {
+            size_pt: FONT_BODY,
+            face: ui.FACE_SEMIBOLD,
+            explicit_face: true,
+            ..ui.Font.body()
+        },
+        pad: ui.Insets.xy(12.0, 8.0),
+    }
 }
 
 /// Destructive / danger action button style using shared glassy interaction finish with red tokens
@@ -425,13 +482,14 @@ pub fn glassy_icon_btn_style(p: ThemePalette) -> ui.Style {
     glassy_button_style(base, p, p.surface_hover, p.surface_active, p.active_rim, p.focus_ring)
 }
 
-/// Shared flat hover/press/focus row style used in rail navigation and action items.
+/// Shared flat hover/press/focus row style used in rail navigation, accordions, and hairline rows.
 @budget(max_heap_allocs: 0)
 pub fn flat_ghost_row_style(p: ThemePalette) -> ui.Style {
     ui.Style {
         hover_bg: .Some(p.surface_hover),
         pressed_bg: .Some(p.surface_active),
         border: .Some(ui.Color.clear()),
+        hover_border: .Some(p.active_rim),
         pressed_border: .Some(p.focus_ring),
         border_w: 1.0,
         radius: RADIUS_CARD,
@@ -446,6 +504,7 @@ pub fn idle_pill_tab_style(p: ThemePalette) -> ui.Style {
         hover_bg: .Some(p.surface_hover),
         pressed_bg: .Some(p.surface_active),
         border: .Some(ui.Color.clear()),
+        hover_border: .Some(p.active_rim),
         pressed_border: .Some(p.focus_ring),
         border_w: 1.0,
         radius: RADIUS_PILL,
@@ -485,6 +544,22 @@ pub fn dot_new_style(p: ThemePalette) -> ui.Style {
         border_w: 1.5,
         radius: RADIUS_PILL,
         corners: .Circle,
+    }
+}
+
+/// Visible border token for theme preview swatch dots so dark `bg_top` dots remain distinct.
+@budget(max_heap_allocs: 0)
+pub fn swatch_border_color(p: ThemePalette) -> ui.Color {
+    ui.Color.with_alpha(p.ink_primary, 0.28)
+}
+
+/// Untrimmed single-line typography helper so underscores and descenders never clip at 1x scale.
+@budget(max_heap_allocs: 0)
+pub fn untrimmed_text_style(p: ThemePalette, size: f32, face: u8, line_h: f32, ink: ui.Color) -> ui.Style {
+    let base = text_style(p, size, face, line_h, ink)
+    ui.Style {
+        font: ui.Font { trim_line_height: false, ..base.font },
+        ..base
     }
 }
 

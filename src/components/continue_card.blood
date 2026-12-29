@@ -45,6 +45,7 @@ pub fn continue_card_borrowed<Msg>(
         hover_bg: .Some(p.surface_hover),
         pressed_bg: .Some(p.surface_active),
         border: .Some(ui.Color.clear()),
+        hover_border: .Some(p.active_rim),
         pressed_border: .Some(p.focus_ring),
         border_w: 1.5,
         radius: RADIUS_CARD,

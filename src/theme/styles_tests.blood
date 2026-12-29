@@ -67,19 +67,27 @@ test "interactive styles use surface_hover, react when selected, and expose focu
     for id in ids {
         let p = ThemePalette.for_preset(id)
         let ghost = ghost_btn_style(p)
+        let menu_it = menu_item_style(p, RADIUS_CARD)
+        let danger_it = danger_menu_item_style(p, RADIUS_CARD)
         let circ = glassy_icon_btn_style(p)
         let row = flat_ghost_row_style(p)
         let tab = idle_pill_tab_style(p)
         let scrub = scrubber_hit_style(p)
         assert ghost.hover_bg == .Some(p.surface_hover)
-        assert ghost.glass == .Pill && ghost.frost == 0.0 && !ghost.overlay
+        assert ghost.glass == .Flat && ghost.frost == 0.0 && !ghost.overlay && ghost.glass_rim.is_none()
+        assert ghost.border == .Some(ui.Color.clear()) && ghost.hover_border == .Some(p.active_rim)
+        assert menu_it.glass == .Flat && menu_it.border == .Some(ui.Color.clear()) && menu_it.hover_border == .Some(p.active_rim)
+        assert menu_it.hover_bg == .Some(p.surface_hover) && menu_it.pressed_bg == .Some(p.surface_active)
+        assert danger_it.glass == .Flat && danger_it.border == .Some(ui.Color.clear()) && danger_it.hover_border == .Some(p.danger_border)
+        assert danger_it.hover_bg == .Some(p.danger_bg) && danger_it.pressed_border == .Some(p.danger_ink)
         assert circ.glass == .Pill && circ.frost == 0.0 && !circ.overlay
         assert circ.hover_bg == .Some(ui.Color.over_srgb(p.glass_fallback, p.surface_hover, p.surface_hover.a))
-        assert row.hover_bg == .Some(p.surface_hover) && row.glass == .Flat && row.border_w == 1.0
-        assert tab.hover_bg == .Some(p.surface_hover) && tab.glass == .Flat && tab.border_w == 1.0
+        assert row.hover_bg == .Some(p.surface_hover) && row.glass == .Flat && row.border_w == 1.0 && row.hover_border == .Some(p.active_rim)
+        assert tab.hover_bg == .Some(p.surface_hover) && tab.glass == .Flat && tab.border_w == 1.0 && tab.hover_border == .Some(p.active_rim)
         assert scrub.hover_bg == .Some(p.surface_hover)
 
         assert ghost.pressed_border == .Some(p.focus_ring) && ghost.border_w == 1.0
+        assert menu_it.pressed_border == .Some(p.focus_ring) && menu_it.border_w == 1.0
         assert circ.pressed_border == .Some(p.focus_ring) && circ.border_w == 1.0
         assert row.pressed_border == .Some(p.focus_ring) && row.border_w == 1.0
         assert tab.pressed_border == .Some(p.focus_ring) && tab.border_w == 1.0

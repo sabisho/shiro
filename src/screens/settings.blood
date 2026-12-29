@@ -136,7 +136,7 @@ pub fn settings_frosted_overlay_count(props: SettingsViewProps) -> u64 {
 
 /// Renders 4 compact palette preview swatch dots beside the Theme dropdown.
 priv fn theme_swatch_dots<Msg>(mut v: ui.View<Msg>, key: str, p: ThemePalette) {
-    let border_c = p.glass_rim
+    let border_c = swatch_border_color(p)
     let d1 = v.style(swatch_dot_style(p.bg_top, border_c))
     let d2 = v.style(swatch_dot_style(p.accent_a, border_c))
     let d3 = v.style(swatch_dot_style(p.accent_highlight, border_c))
@@ -527,10 +527,11 @@ pub fn settings_view<Msg>(
 
             // Collapsible Custom Theme Guide accordion with Copy button (no vertical jitter or fade blur)
             let g_acc = v.open_col("custom-theme-guide", ui.Box { w: .Fill, h: .Hug, gap: 8.0, pad: ui.Insets.xy(0.0, 8.0) })
+            let guide_row_st = v.style(flat_ghost_row_style(p))
             let g_gt = v.open_row("guide-toggle", ui.Box {
                 w: .Fill,
                 h: .Fixed { pt: btn_h },
-                style: ghost_st,
+                style: guide_row_st,
                 pad: ui.Insets.xy(10.0, 0.0),
                 gap: 8.0,
                 align: .Center,
@@ -560,7 +561,7 @@ pub fn settings_view<Msg>(
                 v.button_box("copy-toml", "Copy", .Hug, .Fixed { pt: btn_h }, ghost_st, move on_copy_toml)
                 v.end(move g_gbtns)
                 v.end(move g_ghdr)
-                v.text("guide-toml", TOML_SAMPLE_TEXT, code_st)
+                v.text_box("guide-toml", TOML_SAMPLE_TEXT, .Fill, .Hug, code_st)
                 v.text("guide-line-2", "Malformed files are skipped safely with a warning banner so your library stays usable.", meta_st)
                 v.end(move g_gb)
             }

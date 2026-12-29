@@ -86,15 +86,7 @@ pub fn themed_select_popover<Msg>(
         radius: RADIUS_KEYCAP + 2.0,
         corners: .Squircle,
     })
-    let item_idle_st = v.style(ui.Style {
-        hover_bg: .Some(p.surface_hover),
-        pressed_bg: .Some(p.surface_active),
-        border: .Some(ui.Color.clear()),
-        pressed_border: .Some(p.focus_ring),
-        border_w: 1.0,
-        radius: RADIUS_KEYCAP + 2.0,
-        corners: .Squircle,
-    })
+    let item_idle_st = v.style(menu_item_style(p, RADIUS_KEYCAP + 2.0))
     let g_pos = v.open_col("${key}-pos", ui.Box {
         w: .Fill,
         h: .Fill,
@@ -172,15 +164,7 @@ pub fn themed_select_sheet<Msg>(
         radius: RADIUS_CARD,
         corners: .Squircle,
     })
-    let item_idle_st = v.style(ui.Style {
-        hover_bg: .Some(p.surface_hover),
-        pressed_bg: .Some(p.surface_active),
-        border: .Some(ui.Color.clear()),
-        pressed_border: .Some(p.focus_ring),
-        border_w: 1.0,
-        radius: RADIUS_CARD,
-        corners: .Squircle,
-    })
+    let item_idle_st = v.style(menu_item_style(p, RADIUS_CARD))
     let ghost_st = v.style(ghost_btn_style(p))
     let rule_st = v.style(hairline_divider_style(p))
     let max_list_h = ui.nonneg_f32(v.height() - 180.0)

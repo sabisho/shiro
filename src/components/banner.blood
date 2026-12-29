@@ -33,7 +33,7 @@ pub fn warning_banner<Msg>(
         corners: .Squircle,
         pad: ui.Insets.xy(spec.pad_x, spec.pad_y),
     })
-    let warn_txt_st = v.style(text_style(p, FONT_META, ui.FACE_MEDIUM, FONT_META * 1.35, p.status_warning))
+    let warn_txt_st = v.style(untrimmed_text_style(p, FONT_META, ui.FACE_MEDIUM, FONT_META * 1.45, p.status_warning))
     let ghost_st = v.style(ghost_btn_style(p))
     let dismiss_sz: f32 = if spec.is_phone { TOUCH_MIN } else { 28.0 }
 

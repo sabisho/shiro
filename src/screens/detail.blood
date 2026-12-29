@@ -68,13 +68,13 @@ pub fn detail_overflow_actions<Msg>(
     move on_request_reset_progress: Msg,
     move on_request_remove: Msg,
 ) {
-    let ghost_st = v.style(ghost_btn_style(p))
-    let danger_st = v.style(danger_btn_style(p))
+    let item_st = v.style(menu_item_style(p, RADIUS_CARD))
+    let danger_item_st = v.style(danger_menu_item_style(p, RADIUS_CARD))
     let rule_st = v.style(hairline_divider_style(p))
-    v.button_box("opt-mark-all", "Mark All Read", .Fill, .Fixed { pt: row_h }, ghost_st, move on_request_mark_all_read)
-    v.button_box("opt-reset", "Reset Progress", .Fill, .Fixed { pt: row_h }, ghost_st, move on_request_reset_progress)
+    v.button_box("opt-mark-all", "Mark All Read", .Fill, .Fixed { pt: row_h }, item_st, move on_request_mark_all_read)
+    v.button_box("opt-reset", "Reset Progress", .Fill, .Fixed { pt: row_h }, item_st, move on_request_reset_progress)
     v.rect("sep", ui.Box { w: .Fill, h: .Fixed { pt: 1.0 }, style: rule_st })
-    v.button_box("opt-remove", "Remove Series", .Fill, .Fixed { pt: row_h }, danger_st, move on_request_remove)
+    v.button_box("opt-remove", "Remove Series", .Fill, .Fixed { pt: row_h }, danger_item_st, move on_request_remove)
 }
 
 /// Props for the pure `detail_view` function.
@@ -197,7 +197,7 @@ pub fn detail_view<Msg>(
     let body_st = v.style(align_style(text_style(p, FONT_BODY, ui.FACE_REGULAR, FONT_BODY * 1.48, p.ink_secondary), title_align))
     let section_st = v.style(text_style(p, FONT_SECTION_TITLE, ui.FACE_SEMIBOLD, FONT_SECTION_TITLE * 1.25, p.ink_primary))
     let vol_label_st = v.style(tabular_text_style(p, FONT_BODY, ui.FACE_SEMIBOLD, FONT_BODY * 1.25, p.ink_primary))
-    let vol_sub_st = v.style(text_style(p, FONT_META, ui.FACE_REGULAR, FONT_META * 1.35, p.ink_secondary))
+    let vol_sub_st = v.style(untrimmed_text_style(p, FONT_META, ui.FACE_REGULAR, FONT_META * 1.45, p.ink_secondary))
     let vol_pct_st = v.style(tabular_text_style(p, FONT_META, ui.FACE_MEDIUM, FONT_META * 1.25, p.ink_muted))
     let dot_st = v.style(dot_reading_style(p))
     let dot_new_st = v.style(dot_new_style(p))
