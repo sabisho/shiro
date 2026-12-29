@@ -243,7 +243,7 @@ priv fn render_page_slot<Msg>(
             style: err_st,
             align: .Center,
             justify: .Center,
-            gap: 6.0,
+            gap: SPACE_4,
         })
         v.text("err-msg", msg, err_txt_st)
         v.end(move g_err)
@@ -310,14 +310,14 @@ pub fn reader_view<Msg>(
                 w: .Fill,
                 h: .Fill,
                 style: scroll_st,
-                gap: 0.0,
+                gap: SPACE_0,
                 align: .Center,
                 justify: .Start,
             })
             let g_strip = v.open_col("wt-strip", ui.Box {
                 w: .Fill,
                 h: .Hug,
-                gap: 0.0,
+                gap: SPACE_0,
                 align: .Center,
                 justify: .Start,
             })
@@ -446,7 +446,7 @@ pub fn reader_view<Msg>(
             let g_top = v.open_row("hud-top", ui.Box {
                 w: .Fill,
                 h: .Hug,
-                gap: 8.0,
+                gap: SPACE_8,
                 align: .Center,
                 justify: .SpaceBetween,
             })
@@ -459,18 +459,18 @@ pub fn reader_view<Msg>(
             // Pill 2: Split-truncation Title pill
             let g_title = v.open_row("hud-title-pill", ui.Box {
                 w: .Fill,
-                min_w: 0.0,
-                max_w: 560.0,
+                min_w: SPACE_0,
+                max_w: DIALOG_MAX_W,
                 h: .Fixed { pt: hud_btn_h },
                 style: top_pill_st,
-                pad: ui.Insets.xy(10.0, 0.0),
-                gap: 6.0,
+                pad: ui.Insets.xy(SPACE_8, SPACE_0),
+                gap: SPACE_4,
                 align: .Center,
                 justify: .Center,
             })
             let g_sname = v.open_row("series-wrap", ui.Box {
                 w: .Fill,
-                min_w: 0.0,
+                min_w: SPACE_0,
                 h: .Fixed { pt: FONT_BODY * 1.4 },
                 style: shrink_wrap_st,
                 align: .Center,
@@ -502,25 +502,25 @@ pub fn reader_view<Msg>(
             let g_tc = v.open_row("hud-title-center", ui.Box {
                 w: .Fill,
                 h: .Fixed { pt: top_h },
-                pad: ui.Insets.xy(148.0, 0.0),
+                pad: ui.Insets.xy(READER_TITLE_SIDE_PAD, SPACE_0),
                 align: .Center,
                 justify: .Center,
             })
             let g_title = v.open_row("hud-title-pill", ui.Box {
                 w: .Hug,
-                min_w: 0.0,
-                max_w: 560.0,
+                min_w: SPACE_0,
+                max_w: DIALOG_MAX_W,
                 h: .Fixed { pt: hud_btn_h },
                 style: top_pill_st,
-                pad: ui.Insets.xy(16.0, 0.0),
-                gap: 6.0,
+                pad: ui.Insets.xy(SPACE_16, SPACE_0),
+                gap: SPACE_4,
                 align: .Center,
                 justify: .Center,
             })
             let g_sname = v.open_row("series-wrap", ui.Box {
                 w: .Hug,
-                min_w: 0.0,
-                max_w: 440.0,
+                min_w: SPACE_0,
+                max_w: DIALOG_SM_MAX_W,
                 h: .Fixed { pt: FONT_BODY * 1.4 },
                 style: shrink_wrap_st,
                 align: .Center,
@@ -559,8 +559,8 @@ pub fn reader_view<Msg>(
                     w: .Hug,
                     h: .Fixed { pt: ctrl_pill_h },
                     style: top_pill_st,
-                    pad: ui.Insets.all(2.0),
-                    gap: 2.0,
+                    pad: ui.Insets.all(SPACE_2),
+                    gap: SPACE_2,
                     align: .Center,
                 })
                 glass_icon_button(mut v, "dir-toggle", p, ctrl_btn_h, dir_label, glassy_icon_btn_style(p), move on_cycle_direction) { mut v =>
@@ -583,7 +583,7 @@ pub fn reader_view<Msg>(
         let g_bot = v.open_col("hud-bottom-wrap", ui.Box {
             w: .Fill,
             h: .Hug,
-            gap: 6.0,
+            gap: SPACE_4,
             align: .Center,
         })
         if !props.warning_label.is_empty() {
@@ -621,7 +621,7 @@ pub fn reader_view<Msg>(
             max_w: scrub_layout.pill_max_w,
             h: .Fixed { pt: scrub_h },
             style: bot_pill_st,
-            pad: ui.Insets.xy(scrub_layout.pad_x, 0.0),
+            pad: ui.Insets.xy(scrub_layout.pad_x, SPACE_0),
             gap: scrub_layout.gap,
             align: .Center,
             justify: .SpaceBetween,

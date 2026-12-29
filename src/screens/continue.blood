@@ -58,7 +58,7 @@ pub fn continue_view<Msg>(
                 body: "Open any series from your library to pick up where you left off.",
                 cta_key: "browse-lib-cta",
                 cta_label: "Browse Library",
-                min_h: 220.0,
+                min_h: EMPTY_STATE_MIN_H,
                 gap: SPACE_12,
                 show_brand_mark: false,
                 is_phone,

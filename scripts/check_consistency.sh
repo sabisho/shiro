@@ -87,6 +87,20 @@ if strip_comments src/link/workers.blood | grep -nE '\bui\.|ThemePalette'; then
   fail_check "ui.* or ThemePalette reference found in src/link/workers.blood"
 fi
 
+# 9. Zero raw non-zero numeric spacing/padding/size literals in Layer 6 screens/shell
+check_dir_forbidden \
+  "raw non-zero numeric spacing/size literal found in src/screens/ or src/shell/" \
+  '\b(gap|min_h|max_h|min_w|max_w)\s*:\s*[1-9][0-9]*\.0\b|Insets\.(all|xy)\([^)]*[1-9][0-9]*\.0|Insets \{[^}]*[1-9][0-9]*\.0' \
+  no-tests \
+  src/screens src/shell
+
+# 10. Zero direct v.button_box calls in Layer 6 screens/shell (use ui_button / ui_menu_button)
+check_dir_forbidden \
+  "direct v.button_box call found in src/screens/ or src/shell/ (use ui_button / ui_menu_button)" \
+  '\bv\.button_box\(' \
+  no-tests \
+  src/screens src/shell
+
 if [[ "$failed" -ne 0 ]]; then
   exit 1
 fi

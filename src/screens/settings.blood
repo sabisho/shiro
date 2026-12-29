@@ -140,7 +140,7 @@ priv fn theme_swatch_dots<Msg>(mut v: ui.View<Msg>, key: str, p: ThemePalette) {
     let d2 = v.style(swatch_dot_style(p.accent_a, border_c))
     let d3 = v.style(swatch_dot_style(p.accent_highlight, border_c))
     let d4 = v.style(swatch_dot_style(p.ink_primary, border_c))
-    let g = v.open_row(key, ui.Box { w: .Hug, h: .Hug, gap: 5.0, align: .Center })
+    let g = v.open_row(key, ui.Box { w: .Hug, h: .Hug, gap: SPACE_4, align: .Center })
     v.decorative()
     v.rect("s1", ui.Box { w: .Fixed { pt: 12.0 }, h: .Fixed { pt: 12.0 }, style: d1 })
     v.rect("s2", ui.Box { w: .Fixed { pt: 12.0 }, h: .Fixed { pt: 12.0 }, style: d2 })
@@ -166,22 +166,22 @@ priv fn setting_switch_row<Msg>(
     let sub_st = v.style(text_style(p, FONT_META, ui.FACE_REGULAR, FONT_META * 1.35, p.ink_muted))
     let rule_st = v.style(hairline_divider_style(p))
 
-    let g = v.open_col(key, ui.Box { w: .Fill, h: .Hug, gap: 0.0 })
+    let g = v.open_col(key, ui.Box { w: .Fill, h: .Hug, gap: SPACE_0 })
     let g_row = v.open_row("row", ui.Box {
         w: .Fill,
-        min_h: 56.0,
-        pad: ui.Insets.xy(0.0, 12.0),
-        gap: 16.0,
+        min_h: ROW_SETTINGS_H,
+        pad: ui.Insets.xy(SPACE_0, SPACE_12),
+        gap: SPACE_16,
         align: .Center,
         justify: .SpaceBetween,
     })
-    let g_txt = v.open_col("text", ui.Box { w: .Fill, h: .Hug, gap: 3.0, align: .Start })
+    let g_txt = v.open_col("text", ui.Box { w: .Fill, h: .Hug, gap: SPACE_2, align: .Start })
     v.label_styled(title, title_st)
     if !subtitle.is_empty() {
         v.text("sub", subtitle, sub_st)
     }
     v.end(move g_txt)
-    let g_ctl = v.open_row("ctl", ui.Box { w: .Hug, h: .Hug, gap: 8.0, align: .Center })
+    let g_ctl = v.open_row("ctl", ui.Box { w: .Hug, h: .Hug, gap: SPACE_8, align: .Center })
     themed_switch(mut v, switch_key, p, checked, min_touch_h, move on_toggle)
     v.end(move g_ctl)
     v.end(move g_row)
@@ -213,7 +213,7 @@ priv fn setting_button_row<Msg>(
     let g = v.open_col(key, ui.Box { w: .Fill, h: .Hug, gap: SPACE_0 })
     let g_row = v.open_row("row", ui.Box {
         w: .Fill,
-        min_h: 56.0,
+        min_h: ROW_SETTINGS_H,
         pad: ui.Insets.xy(SPACE_0, SPACE_12),
         gap: SPACE_16,
         align: .Center,
@@ -257,32 +257,32 @@ priv fn setting_select_row<Msg>(
     let sub_st = v.style(text_style(p, FONT_META, ui.FACE_REGULAR, FONT_META * 1.35, p.ink_muted))
     let rule_st = v.style(hairline_divider_style(p))
 
-    let g = v.open_col(key, ui.Box { w: .Fill, h: .Hug, gap: 0.0 })
+    let g = v.open_col(key, ui.Box { w: .Fill, h: .Hug, gap: SPACE_0 })
     let g_row = if is_phone {
         v.open_col("row", ui.Box {
             w: .Fill,
-            min_h: 56.0,
-            pad: ui.Insets.xy(0.0, 12.0),
-            gap: 10.0,
+            min_h: ROW_SETTINGS_H,
+            pad: ui.Insets.xy(SPACE_0, SPACE_12),
+            gap: SPACE_8,
             align: .Start,
         })
     } else {
         v.open_row("row", ui.Box {
             w: .Fill,
-            min_h: 56.0,
-            pad: ui.Insets.xy(0.0, 12.0),
-            gap: 16.0,
+            min_h: ROW_SETTINGS_H,
+            pad: ui.Insets.xy(SPACE_0, SPACE_12),
+            gap: SPACE_16,
             align: .Center,
             justify: .SpaceBetween,
         })
     }
-    let g_txt = v.open_col("text", ui.Box { w: .Fill, h: .Hug, gap: 3.0, align: .Start })
+    let g_txt = v.open_col("text", ui.Box { w: .Fill, h: .Hug, gap: SPACE_2, align: .Start })
     v.label_styled(title, title_st)
     if !subtitle.is_empty() {
         v.text("sub", subtitle, sub_st)
     }
     v.end(move g_txt)
-    let g_ctl = v.open_row("ctl", ui.Box { w: .Hug, h: .Hug, gap: 8.0, align: .Center })
+    let g_ctl = v.open_row("ctl", ui.Box { w: .Hug, h: .Hug, gap: SPACE_8, align: .Center })
     themed_select_trigger(
         mut v,
         sel_key,
@@ -403,7 +403,7 @@ pub fn settings_view<Msg>(
                 w: .Fill,
                 h: .Fill,
                 style: idle_tab_st,
-                gap: 3.0,
+                gap: SPACE_2,
                 align: .Center,
                 justify: .Center,
             })
@@ -412,7 +412,7 @@ pub fn settings_view<Msg>(
                 w: .Fill,
                 h: .Fill,
                 style: idle_tab_st,
-                gap: 8.0,
+                gap: SPACE_8,
                 align: .Center,
                 justify: .Center,
             })
@@ -449,8 +449,8 @@ pub fn settings_view<Msg>(
         w: .Fill,
         h: .Hug,
         style: slab_st,
-        pad: ui.Insets.all(if is_phone { 16.0 } else { 24.0 }),
-        gap: 8.0,
+        pad: ui.Insets.all(if is_phone { SPACE_16 } else { SPACE_24 }),
+        gap: SPACE_8,
         align: .Start,
     })
 
@@ -479,26 +479,26 @@ pub fn settings_view<Msg>(
             let g_tr = if is_phone {
                 v.open_col("row-theme", ui.Box {
                     w: .Fill,
-                    min_h: 56.0,
-                    pad: ui.Insets.xy(0.0, 12.0),
-                    gap: 10.0,
+                    min_h: ROW_SETTINGS_H,
+                    pad: ui.Insets.xy(SPACE_0, SPACE_12),
+                    gap: SPACE_8,
                     align: .Start,
                 })
             } else {
                 v.open_row("row-theme", ui.Box {
                     w: .Fill,
-                    min_h: 56.0,
-                    pad: ui.Insets.xy(0.0, 12.0),
-                    gap: 16.0,
+                    min_h: ROW_SETTINGS_H,
+                    pad: ui.Insets.xy(SPACE_0, SPACE_12),
+                    gap: SPACE_16,
                     align: .Center,
                     justify: .SpaceBetween,
                 })
             }
-            let g_ttxt = v.open_col("text", ui.Box { w: .Fill, h: .Hug, gap: 3.0 })
+            let g_ttxt = v.open_col("text", ui.Box { w: .Fill, h: .Hug, gap: SPACE_2 })
             v.label_styled("Theme", row_title_st)
             v.text("sub", "Built-in presets and custom themes in your themes folder", meta_st)
             v.end(move g_ttxt)
-            let g_tctl = v.open_row("ctl", ui.Box { w: .Hug, h: .Hug, gap: 10.0, align: .Center })
+            let g_tctl = v.open_row("ctl", ui.Box { w: .Hug, h: .Hug, gap: SPACE_8, align: .Center })
             theme_swatch_dots(mut v, "swatches", p)
             let g_tsel = v.open_col("theme-sel-wrap", ui.Box { w: .Fixed { pt: if is_phone { 132.0 } else { 156.0 } }, h: .Hug })
             themed_select_trigger(
@@ -533,14 +533,14 @@ pub fn settings_view<Msg>(
             )
 
             // Collapsible Custom Theme Guide accordion with Copy button (no vertical jitter or fade blur)
-            let g_acc = v.open_col("custom-theme-guide", ui.Box { w: .Fill, h: .Hug, gap: 8.0, pad: ui.Insets.xy(0.0, 8.0) })
+            let g_acc = v.open_col("custom-theme-guide", ui.Box { w: .Fill, h: .Hug, gap: SPACE_8, pad: ui.Insets.xy(SPACE_0, SPACE_8) })
             let guide_row_st = v.style(flat_ghost_row_style(p))
             let g_gt = v.open_row("guide-toggle", ui.Box {
                 w: .Fill,
                 h: .Fixed { pt: btn_h },
                 style: guide_row_st,
-                pad: ui.Insets.xy(10.0, 0.0),
-                gap: 8.0,
+                pad: ui.Insets.xy(SPACE_8, SPACE_0),
+                gap: SPACE_8,
                 align: .Center,
                 justify: .Start,
             })
@@ -555,16 +555,16 @@ pub fn settings_view<Msg>(
                 let g_gb = v.open_col("guide-body", ui.Box {
                     w: .Fill,
                     h: .Hug,
-                    pad: ui.Insets.xy(10.0, 6.0),
-                    gap: 8.0,
+                    pad: ui.Insets.xy(SPACE_8, SPACE_4),
+                    gap: SPACE_8,
                 })
                 let g_ghdr = if is_phone {
-                    v.open_col("guide-hdr", ui.Box { w: .Fill, h: .Hug, align: .Start, gap: 8.0 })
+                    v.open_col("guide-hdr", ui.Box { w: .Fill, h: .Hug, align: .Start, gap: SPACE_8 })
                 } else {
-                    v.open_row("guide-hdr", ui.Box { w: .Fill, h: .Hug, align: .Center, justify: .SpaceBetween, gap: 10.0 })
+                    v.open_row("guide-hdr", ui.Box { w: .Fill, h: .Hug, align: .Center, justify: .SpaceBetween, gap: SPACE_8 })
                 }
                 v.text("guide-line-1", "Drop a custom theme file in your themes folder and select Reload above.", body_st)
-                let g_gbtns = v.open_row("guide-acts", ui.Box { w: .Hug, h: .Hug, gap: 6.0, align: .Center })
+                let g_gbtns = v.open_row("guide-acts", ui.Box { w: .Hug, h: .Hug, gap: SPACE_4, align: .Center })
                 ui_button(mut v, "open-themes-dir", "Open Themes Folder", p, .Ghost, .Regular, is_phone, false, move on_open_themes_folder)
                 ui_button(mut v, "copy-toml", "Copy", p, .Ghost, .Regular, is_phone, false, move on_copy_toml)
                 v.end(move g_gbtns)
@@ -675,7 +675,7 @@ pub fn settings_view<Msg>(
                     w: .Fill,
                     h: .Hug,
                     align: .Start,
-                    gap: 10.0,
+                    gap: SPACE_8,
                 })
             } else {
                 v.open_row("lib-header", ui.Box {
@@ -683,11 +683,11 @@ pub fn settings_view<Msg>(
                     h: .Hug,
                     align: .Center,
                     justify: .SpaceBetween,
-                    gap: 12.0,
+                    gap: SPACE_12,
                 })
             }
             v.label_styled("Library", section_st)
-            let g_lacts = v.open_row("lib-acts", ui.Box { w: .Hug, h: .Hug, gap: 8.0, align: .Center })
+            let g_lacts = v.open_row("lib-acts", ui.Box { w: .Hug, h: .Hug, gap: SPACE_8, align: .Center })
             let rescan_label = if props.is_scanning { "Scanning…" } else { "Rescan" }
             ui_button(mut v, "rescan-btn", rescan_label, p, .Ghost, .Regular, is_phone, props.is_scanning, move on_rescan)
             ui_button(mut v, "add-folder", "Add Folder", p, .Primary, .Regular, is_phone, false, move on_add_folder)
@@ -695,7 +695,7 @@ pub fn settings_view<Msg>(
             v.end(move g_lh)
 
             let grp_hd_st = v.style(text_style(p, FONT_META, ui.FACE_SEMIBOLD, FONT_META * 1.25, p.accent_highlight))
-            let g_fhd = v.open_row("lib-folders-hd", ui.Box { w: .Fill, h: .Hug, pad: ui.Insets { left: 0.0, top: 8.0, right: 0.0, bottom: 2.0 } })
+            let g_fhd = v.open_row("lib-folders-hd", ui.Box { w: .Fill, h: .Hug, pad: ui.Insets { left: SPACE_0, top: SPACE_8, right: SPACE_0, bottom: SPACE_2 } })
             v.label_styled("Folders", grp_hd_st)
             v.end(move g_fhd)
 
@@ -712,13 +712,13 @@ pub fn settings_view<Msg>(
                     let g_fr = v.open_col("folder-$fid", ui.Box { w: .Fill, h: .Hug })
                     let g_fc = v.open_row("content", ui.Box {
                         w: .Fill,
-                        min_h: 52.0,
-                        pad: ui.Insets.xy(0.0, 8.0),
-                        gap: 12.0,
+                        min_h: ROW_REGULAR_H,
+                        pad: ui.Insets.xy(SPACE_0, SPACE_8),
+                        gap: SPACE_12,
                         align: .Center,
                         justify: .SpaceBetween,
                     })
-                    let g_fl = v.open_col("info", ui.Box { w: .Fill, h: .Hug, gap: 2.0 })
+                    let g_fl = v.open_col("info", ui.Box { w: .Fill, h: .Hug, gap: SPACE_2 })
                     v.text("name", folder.name, body_st)
                     if !folder.series_count_label.is_empty() {
                         v.label_styled(folder.series_count_label, meta_st)
@@ -732,7 +732,7 @@ pub fn settings_view<Msg>(
                 }
             }
 
-            let g_shd = v.open_row("lib-scan-hd", ui.Box { w: .Fill, h: .Hug, pad: ui.Insets { left: 0.0, top: 14.0, right: 0.0, bottom: 2.0 } })
+            let g_shd = v.open_row("lib-scan-hd", ui.Box { w: .Fill, h: .Hug, pad: ui.Insets { left: SPACE_0, top: RAIL_INSET, right: SPACE_0, bottom: SPACE_2 } })
             v.label_styled("Scanning", grp_hd_st)
             v.end(move g_shd)
 
@@ -780,7 +780,7 @@ pub fn settings_view<Msg>(
             v.end(move g_frow)
             v.end(move g_fmt)
 
-            let g_sthd = v.open_row("lib-storage-hd", ui.Box { w: .Fill, h: .Hug, pad: ui.Insets { left: 0.0, top: 14.0, right: 0.0, bottom: 2.0 } })
+            let g_sthd = v.open_row("lib-storage-hd", ui.Box { w: .Fill, h: .Hug, pad: ui.Insets { left: SPACE_0, top: RAIL_INSET, right: SPACE_0, bottom: SPACE_2 } })
             v.label_styled("Storage", grp_hd_st)
             v.end(move g_sthd)
 
@@ -832,7 +832,7 @@ pub fn settings_view<Msg>(
                     let g_gh = v.open_row("sc-grp-hd-$gi", ui.Box {
                         w: .Fill,
                         h: .Hug,
-                        pad: ui.Insets { left: 0.0, top: if gi == 0u64 { 6.0 } else { 14.0 }, right: 0.0, bottom: 2.0 },
+                        pad: ui.Insets { left: SPACE_0, top: if gi == 0u64 { SPACE_4 } else { RAIL_INSET }, right: 0.0, bottom: 2.0 },
                     })
                     v.label_styled(gname, grp_hd_st)
                     v.end(move g_gh)
@@ -844,9 +844,9 @@ pub fn settings_view<Msg>(
                             let g_sr = v.open_col("sc-$si", ui.Box { w: .Fill, h: .Hug })
                             let g_sc = v.open_row("content", ui.Box {
                                 w: .Fill,
-                                min_h: 44.0,
-                                pad: ui.Insets.xy(0.0, 6.0),
-                                gap: 12.0,
+                                min_h: TOUCH_MIN,
+                                pad: ui.Insets.xy(SPACE_0, SPACE_4),
+                                gap: SPACE_12,
                                 align: .Center,
                                 justify: .SpaceBetween,
                             })
@@ -867,22 +867,22 @@ pub fn settings_view<Msg>(
             let g_rd = if is_phone {
                 v.open_col("row-reset-data", ui.Box {
                     w: .Fill,
-                    min_h: 56.0,
-                    pad: ui.Insets.xy(0.0, 14.0),
-                    gap: 10.0,
+                    min_h: ROW_SETTINGS_H,
+                    pad: ui.Insets.xy(SPACE_0, RAIL_INSET),
+                    gap: SPACE_8,
                     align: .Start,
                 })
             } else {
                 v.open_row("row-reset-data", ui.Box {
                     w: .Fill,
-                    min_h: 56.0,
-                    pad: ui.Insets.xy(0.0, 14.0),
-                    gap: 16.0,
+                    min_h: ROW_SETTINGS_H,
+                    pad: ui.Insets.xy(SPACE_0, RAIL_INSET),
+                    gap: SPACE_16,
                     align: .Center,
                     justify: .SpaceBetween,
                 })
             }
-            let g_rtxt = v.open_col("text", ui.Box { w: .Fill, h: .Hug, gap: 3.0 })
+            let g_rtxt = v.open_col("text", ui.Box { w: .Fill, h: .Hug, gap: SPACE_2 })
             v.label_styled("Default Preferences", row_title_st)
             v.text("sub", "Restore default appearance, reader, and library settings.", meta_st)
             v.end(move g_rtxt)
@@ -904,7 +904,7 @@ pub fn settings_view<Msg>(
         match props.open_menu {
             .Theme => if props.active_tab is .Appearance {
                 let warn_h: f32 = if theme_warnings.is_empty() { 0.0 } else { 44.0 }
-                let reload_w: f32 = 74.0
+                let reload_w: f32 = 72.0
                 let place = clamp_popover_anchor(PopoverAnchorInput {
                     anchor_top: props.menu_anchor_top,
                     anchor_left: props.menu_anchor_left,
@@ -912,7 +912,7 @@ pub fn settings_view<Msg>(
                     default_w: 156.0,
                     est_h: theme_labels.len().to_f32() * (btn_h + 2.0) + 12.0,
                     fallback_top: header_h + card_pad + warn_h + 100.0,
-                    fallback_side: card_pad + reload_w + 8.0,
+                    fallback_side: card_pad + reload_w + SPACE_8,
                     content_w,
                     inner_h,
                 })

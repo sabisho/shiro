@@ -76,7 +76,7 @@ pub fn switcher_modal_ranked<Msg>(
     let g_hdr = v.open_row("palette-header", ui.Box {
         w: .Fixed { pt: inner_w },
         h: .Hug,
-        gap: 10.0,
+        gap: SPACE_8,
         align: .Center,
         justify: .SpaceBetween,
     })
@@ -123,7 +123,7 @@ pub fn switcher_modal_ranked<Msg>(
         let g_res = v.open_col("results", ui.Box {
             w: .Fixed { pt: inner_w },
             h: .Hug,
-            gap: 0.0,
+            gap: SPACE_0,
         })
         let row_styles = intern_hairline_row_styles(mut v, p)
         loop (i: u64 = 0u64) {
@@ -142,7 +142,7 @@ pub fn switcher_modal_ranked<Msg>(
                     min_h: row_h,
                     pad_x: 10.0,
                     pad_y: 0.0,
-                    gap: 10.0,
+                    gap: SPACE_8,
                     selected: is_sel,
                     selectable: true,
                     focus_ring_selected: false,
@@ -150,10 +150,10 @@ pub fn switcher_modal_ranked<Msg>(
                 "",
                 on_select_id(id),
             )
-            let g_left = v.open_row("left", ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center })
+            let g_left = v.open_row("left", ui.Box { w: .Fill, h: .Hug, gap: SPACE_8, align: .Center })
             v.text("title", item.title, title_st)
             v.end(move g_left)
-            let g_right = v.open_row("right", ui.Box { w: .Hug, h: .Hug, gap: 10.0, align: .Center })
+            let g_right = v.open_row("right", ui.Box { w: .Hug, h: .Hug, gap: SPACE_8, align: .Center })
             if !item.kind_label.is_empty() {
                 v.label_styled(item.kind_label, kind_st)
             }

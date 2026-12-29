@@ -268,7 +268,7 @@ pub fn library_view<Msg>(
                 cta_key: "add-folder-cta",
                 cta_label: "Add Folder",
                 min_h: ui.nonneg_f32(props.viewport_h * 0.56),
-                gap: 14.0,
+                gap: RAIL_INSET,
                 show_brand_mark: true,
                 is_phone,
             },
@@ -285,7 +285,7 @@ pub fn library_view<Msg>(
         let c_gap: f32 = if is_phone { 10.0 } else { GRID_GAP }
         let c_card_w = card_width_for_grid(avail_w, c_cols, c_gap)
         let max_continue = std.num.min<u64>(continue_items.len(), if is_phone { 1u64 } else { c_cols })
-        let g_cs = v.open_col("continue-section", ui.Box { w: .Fill, h: .Hug, gap: 12.0 })
+        let g_cs = v.open_col("continue-section", ui.Box { w: .Fill, h: .Hug, gap: SPACE_12 })
         v.label_styled("Continue", section_title_st)
         let g_cont = if is_phone {
             v.open_col("continue-stack", ui.Box { w: .Fill, h: .Hug, gap: c_gap })
@@ -320,14 +320,14 @@ pub fn library_view<Msg>(
         v.open_col("library-header", ui.Box {
             w: .Fill,
             h: .Hug,
-            gap: 10.0,
+            gap: SPACE_8,
             align: .Start,
         })
     } else {
         v.open_row("library-header", ui.Box {
             w: .Fill,
             h: .Hug,
-            gap: 12.0,
+            gap: SPACE_12,
             align: .Center,
             justify: .SpaceBetween,
         })
@@ -382,7 +382,7 @@ pub fn library_view<Msg>(
         let g_fe = v.open_col("filtered-empty", ui.Box {
             w: .Fill,
             h: .Fixed { pt: 180.0 },
-            gap: 12.0,
+            gap: SPACE_12,
             align: .Center,
             justify: .Center,
         })

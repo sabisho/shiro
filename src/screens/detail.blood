@@ -262,7 +262,7 @@ pub fn detail_view<Msg>(
         let g_hc = v.open_col("hero-centered", ui.Box {
             w: .Fill,
             h: .Hug,
-            gap: 14.0,
+            gap: RAIL_INSET,
             align: .Center,
             justify: .Center,
         })
@@ -289,7 +289,7 @@ pub fn detail_view<Msg>(
         if !props.status_label.is_empty() {
             v.label_styled(props.status_label, status_st)
         }
-        let g_acts = v.open_row("hero-actions", ui.Box { w: .Hug, h: .Hug, gap: 10.0, align: .Center, justify: .Center })
+        let g_acts = v.open_row("hero-actions", ui.Box { w: .Hug, h: .Hug, gap: SPACE_8, align: .Center, justify: .Center })
         ui_button(mut v, "continue-cta", "Continue", p, .Primary, .Chrome, is_phone, false, move on_continue)
         glass_icon_button(mut v, "more-btn", p, TOUCH_MIN, "More actions", glassy_icon_btn_style(p), on_toggle_menu()) { mut v =>
             icon_more(mut v, "more-ico", 18.0, p.ink_primary)
@@ -327,7 +327,7 @@ pub fn detail_view<Msg>(
         let g_hi = v.open_col("hero-info", ui.Box {
             w: .Fixed { pt: text_col_w },
             h: .Hug,
-            gap: 10.0,
+            gap: SPACE_8,
             align: .Start,
         })
         v.text("hero-title", props.title, title_st)
@@ -342,7 +342,7 @@ pub fn detail_view<Msg>(
             v.text("hero-summary", props.summary, body_st)
             v.end(move g_sw)
         }
-        let g_acts = v.open_row("hero-actions", ui.Box { w: .Hug, h: .Hug, gap: 10.0, align: .Center })
+        let g_acts = v.open_row("hero-actions", ui.Box { w: .Hug, h: .Hug, gap: SPACE_8, align: .Center })
         ui_button(mut v, "continue-cta", "Continue", p, .Primary, .Regular, is_phone, false, move on_continue)
         glass_icon_button(mut v, "more-btn", p, btn_h, "More actions", glassy_icon_btn_style(p), on_toggle_menu()) { mut v =>
             icon_more(mut v, "more-ico", 18.0, p.ink_primary)
@@ -356,10 +356,10 @@ pub fn detail_view<Msg>(
     let g_vs = v.open_col("volumes-section", ui.Box {
         w: .Fill,
         h: .Hug,
-        gap: 8.0,
+        gap: SPACE_8,
         align: .Start,
     })
-    let g_vh = v.open_row("vol-header", ui.Box { w: .Fill, h: .Hug, gap: 10.0, align: .Baseline })
+    let g_vh = v.open_row("vol-header", ui.Box { w: .Fill, h: .Hug, gap: SPACE_8, align: .Baseline })
     v.label_styled("Volumes", section_st)
     v.label_styled("${props.volumes.len()}", vol_pct_st)
     v.end(move g_vh)
@@ -382,7 +382,7 @@ pub fn detail_view<Msg>(
                 min_h: vol_row_h,
                 pad_x: 8.0,
                 pad_y: 10.0,
-                gap: 12.0,
+                gap: SPACE_12,
                 selected: is_sel,
                 selectable: true,
                 focus_ring_selected: true,
@@ -390,7 +390,7 @@ pub fn detail_view<Msg>(
             "${vol.label} ($pct%)",
             on_open_chapter(vol.chapter_id),
         )
-        let g_left = v.open_row("left", ui.Box { w: .Fill, h: .Hug, gap: 12.0, align: .Center })
+        let g_left = v.open_row("left", ui.Box { w: .Fill, h: .Hug, gap: SPACE_12, align: .Center })
         if !vol.completed && vol.progress_pct > 0u64 {
             v.rect("state-dot", ui.Box { w: .Fixed { pt: 7.0 }, h: .Fixed { pt: 7.0 }, style: dot_st })
         } else if !vol.completed && vol.is_new {
@@ -399,7 +399,7 @@ pub fn detail_view<Msg>(
             v.spacer("dot-slot", .Fixed { pt: 7.0 }, .Fixed { pt: 7.0 })
         }
         if is_phone {
-            let g_lt = v.open_col("label-stack", ui.Box { w: .Fill, h: .Hug, gap: 2.0, align: .Start })
+            let g_lt = v.open_col("label-stack", ui.Box { w: .Fill, h: .Hug, gap: SPACE_2, align: .Start })
             v.text("vol-label", vol.label, vol_label_st)
             if !vol.subtitle.is_empty() {
                 v.text_box("vol-sub", vol.subtitle, .Fill, .Hug, vol_sub_st)
@@ -412,7 +412,7 @@ pub fn detail_view<Msg>(
             }
         }
         v.end(move g_left)
-        let g_right = v.open_row("right", ui.Box { w: .Hug, h: .Hug, gap: 8.0, align: .Center })
+        let g_right = v.open_row("right", ui.Box { w: .Hug, h: .Hug, gap: SPACE_8, align: .Center })
         if vol.completed {
             let g_done = v.open_row("done", ui.Box { w: .Hug, h: .Hug, style: done_st, align: .Center, justify: .Center })
             v.label_styled("Done", done_txt)
@@ -451,7 +451,7 @@ pub fn detail_view<Msg>(
             let g_mpos = v.open_col("overflow-menu-pos", ui.Box {
                 w: .Fill,
                 h: .Fill,
-                pad: ui.Insets { left: place.side_pt, top: place.top_pt, right: pad_x, bottom: 16.0 },
+                pad: ui.Insets { left: place.side_pt, top: place.top_pt, right: pad_x, bottom: SPACE_16 },
                 align: .Start,
                 justify: .Start,
             })
@@ -459,8 +459,8 @@ pub fn detail_view<Msg>(
                 w: .Fixed { pt: place.width_pt },
                 h: .Hug,
                 style: menu_st,
-                pad: ui.Insets.all(8.0),
-                gap: 4.0,
+                pad: ui.Insets.all(SPACE_8),
+                gap: SPACE_4,
                 align: .Start,
             })
             detail_overflow_actions(mut v, p, btn_h, move on_request_mark_all_read, move on_request_reset_progress, move on_request_remove)
