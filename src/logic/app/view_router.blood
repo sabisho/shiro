@@ -1,0 +1,516 @@
+namespace shiro
+
+priv fn app_key_msg(key: str, ctrl: bool, shift: bool) -> AppMsg {
+    AppMsg.KeyInput { key: key.clone(), ctrl, shift }
+}
+
+priv fn render_global_modals(mut v: ui.View<AppMsg>, mut s: AppState) {
+    if s.switcher_open {
+        if s.switcher_results_dirty {
+            s.switcher_results = rank_switcher_titles(s.switcher_titles.view_of(), s.switcher_query, SWITCHER_MAX_RESULTS)
+            s.switcher_results_dirty = false
+        }
+        let sw_props = SwitcherProps {
+            open: true,
+            query: s.switcher_query.clone(),
+            selected_index: s.switcher_index,
+            viewport_w: s.viewport_w,
+            viewport_h: s.viewport_h,
+        }
+        switcher_modal_ranked(
+            mut v,
+            "quick-switcher",
+            s.palette,
+            sw_props,
+            s.switcher_all,
+            s.switcher_results,
+            || AppMsg.CloseSwitcher,
+            AppMsg.SwitcherUp,
+            AppMsg.SwitcherDown,
+            |move query| AppMsg.SwitcherQuery { query },
+            |id| AppMsg.FocusField { id },
+            |id| AppMsg.SwitcherSelect { id },
+        )
+    }
+
+    if s.help_open {
+        help_modal(mut v, "help-modal", s.palette, s.shortcuts, s.viewport_w, || AppMsg.ToggleHelp)
+    }
+}
+
+fn current_input_scope(s: AppState) -> InputScope {
+    if s.switcher_open || s.help_open || s.settings_confirm_open || s.detail_props.confirm_dialog_open {
+        .Modal
+    } else {
+        match s.route {
+            .Library => .Library,
+            .Continue => .Continue,
+            .Collections => .Collections,
+            .Detail { .. } => .Detail,
+            .Reader { .. } => .Reader,
+            .Settings => .Settings,
+        }
+    }
+}
+
+fn resolve_key_input(mut s: AppState, key: str, ctrl: bool, shift: bool) -> (InputScope, InputAction, bool) {
+    if s.help_open && key == "?" && !ctrl {
+        s.help_open = false
+        return (.Modal, .None, true)
+    }
+    let scope = current_input_scope(s)
+    let action = resolve_key(mut s.key_state, scope, key, ctrl, shift, s.reader_rtl)
+    (scope, action, false)
+}
+
+/// Draws the current `AppState` route into `v`.
+pub fn draw_app(mut s: AppState, mut v: ui.View<AppMsg>) {
+    if s.route is .Reader { .. } {
+        let eff_mode = reader_effective_mode(to_reader_view_mode(s.reader_mode), s.viewport_w)
+        let eff_domain_mode = to_domain_read_mode(eff_mode)
+        let slot = if eff_mode is .Spread && !s.reader_slots.is_empty() {
+            let si = slot_index_for_page(s.reader_slots, s.reader_page_idx)
+            s.reader_slots[si]
+        } else {
+            SpreadSlot { first: s.reader_page_idx, second: .None, is_solo_wide: false }
+        }
+        let left_key = "page:${s.reader_chapter_id}:${slot.first}"
+        let left_img = s.tex_cache.pages.peek(left_key) ?? ui.ImageId.none()
+        let left_sz = if slot.first < s.reader_page_sizes.len() {
+            s.reader_page_sizes[slot.first]
+        } else {
+            PageSize { w: 1200u32, h: 1800u32 }
+        }
+        let left_slot = ReaderPageSlot {
+            page_idx: slot.first,
+            image: left_img,
+            width: left_sz.w.to_f32(),
+            height: left_sz.h.to_f32(),
+            is_loading: left_img.is_none(),
+        }
+        let right_slot: Option<ReaderPageSlot> = if eff_mode is .Spread {
+            match slot.second {
+                .Some(ridx) => {
+                    let rk = "page:${s.reader_chapter_id}:$ridx"
+                    let rimg = s.tex_cache.pages.peek(rk) ?? ui.ImageId.none()
+                    let rsz = if ridx < s.reader_page_sizes.len() {
+                        s.reader_page_sizes[ridx]
+                    } else {
+                        PageSize { w: 1200u32, h: 1800u32 }
+                    }
+                    .Some(ReaderPageSlot {
+                        page_idx: ridx,
+                        image: rimg,
+                        width: rsz.w.to_f32(),
+                        height: rsz.h.to_f32(),
+                        is_loading: rimg.is_none(),
+                    })
+                }
+                .None => .None,
+            }
+        } else {
+            .None
+        }
+        let page_lbl = format_page_counter(slot, s.reader_page_count, eff_domain_mode)
+        let wt_slots: Vec<ReaderPageSlot> = []
+        let wt_total_h: f32 = 0.0
+        let wt_top_pad: f32 = 0.0
+        if eff_mode is .Webtoon && s.reader_page_count > 0u64 {
+            let (heights, total_h) = take_filled_webtoon_heights(mut s)
+            wt_total_h = total_h
+            let (start_i, end_i) = webtoon_visible_range(
+                heights,
+                s.reader_vp.scroll_y,
+                s.viewport_h,
+                s.viewport_h * 0.75,
+            )
+            loop (ti: u64 = 0u64) {
+                if ti >= start_i { break }
+                wt_top_pad += heights[ti]
+                continue(ti + 1u64)
+            }
+            s.wt_heights_buf = move heights
+            loop (wi: u64 = start_i) {
+                if wi >= end_i { break }
+                let wk = "page:${s.reader_chapter_id}:$wi"
+                let wimg = s.tex_cache.pages.peek(wk) ?? ui.ImageId.none()
+                let wsz = if wi < s.reader_page_sizes.len() {
+                    s.reader_page_sizes[wi]
+                } else {
+                    PageSize { w: 1200u32, h: 1800u32 }
+                }
+                wt_slots.push(ReaderPageSlot {
+                    page_idx: wi,
+                    image: wimg,
+                    width: wsz.w.to_f32(),
+                    height: wsz.h.to_f32(),
+                    is_loading: wimg.is_none(),
+                })
+                continue(wi + 1u64)
+            }
+        }
+        let rprops = ReaderViewProps {
+            series_name: s.reader_series_name.clone(),
+            volume_label: s.reader_volume_label.clone(),
+            mode: eff_mode,
+            rtl: s.reader_rtl,
+            hud_visible: s.reader_hud_visible,
+            viewport_w: s.viewport_w,
+            viewport_h: s.viewport_h,
+            zoom: s.reader_vp.zoom,
+            pan_x: s.reader_vp.pan_x,
+            pan_y: s.reader_vp.pan_y,
+            page_label: page_lbl,
+            page_idx: s.reader_page_idx,
+            total_pages: if s.reader_page_count > 0u64 { s.reader_page_count } else { 1u64 },
+            left_slot,
+            right_slot,
+            webtoon_total_h: wt_total_h,
+            webtoon_scroll_y: wt_top_pad,
+            warning_label: s.reader_warning.clone(),
+            mode_rev: s.reader_mode_rev,
+        }
+        let g_rk = v.open_stack("reader-keys", ui.Box { w: .Fill, h: .Fill })
+        let reader_modal = s.switcher_open || s.help_open
+        let rk_scope: InputScope = if reader_modal { .Modal } else { .Reader }
+        bind_scope_keys(mut v, rk_scope, true, s.help_open, app_key_msg)
+        reader_view(
+            mut v,
+            s.palette,
+            rprops,
+            wt_slots,
+            AppMsg.ReaderExit,
+            AppMsg.ReaderToggleHud,
+            AppMsg.ReaderCycleDirection,
+            AppMsg.ReaderToggleSpread,
+            || AppMsg.ReaderPrev,
+            || AppMsg.ReaderNext,
+            |page_idx| AppMsg.ReaderSeek { page_idx },
+        )
+        let (toast_msg, toast_tone) = current_toast(s)
+        if !toast_msg.is_empty() {
+            let reader_toast_top: f32 = if s.reader_hud_visible { 72.0 } else { 16.0 }
+            toast_pill(mut v, "status-toast", s.palette, toast_msg, toast_tone, reader_toast_top, s.viewport_w, AppMsg.DismissToast)
+        }
+        render_global_modals(mut v, mut s)
+        v.end(move g_rk)
+        return
+    }
+
+    let show_search = match s.route {
+        .Library | .Continue | .Collections => s.has_folders,
+        _ => false,
+    }
+    let tier_now = viewport_tier(s.viewport_w)
+    let is_phone = tier_now is .Phone
+    let is_detail = s.route is .Detail { .. }
+    let detail_topbar_back = is_detail && (tier_now is .Tablet || (tier_now is .Desktop && s.rail_collapsed))
+    let detail_backdrop: Option<ui.Style> = if is_detail {
+        let bd = if s.detail_props.use_adaptive_backdrop {
+            s.detail_props.adaptive_backdrop.to_style(s.palette.ink_primary)
+        } else {
+            s.palette.backdrop_style()
+        }
+        .Some(bd)
+    } else {
+        .None
+    }
+    let has_any_modal = s.switcher_open || s.help_open || s.settings_confirm_open || s.detail_props.confirm_dialog_open
+    let browse_total = s.collections.len() + s.browse_folders.len()
+    let sp = ShellProps {
+        active: s.nav,
+        viewport_w: s.viewport_w,
+        viewport_h: s.viewport_h,
+        rail_collapsed: s.rail_collapsed,
+        drawer_open: s.drawer_open,
+        show_search_bar: show_search,
+        search_query: s.search_query.clone(),
+        has_modal: has_any_modal,
+        has_toast: !s.toast_queue.is_empty(),
+        library_count_label: if s.all_series_total > 0u64 { "${s.all_series_total}" } else { "" },
+        continue_count_label: if !s.continue_items.is_empty() { "${s.continue_items.len()}" } else { "" },
+        collections_count_label: if browse_total > 0u64 { "$browse_total" } else { "" },
+        unread_count_label: if s.unread_total > 0u64 { "${s.unread_total}" } else { "" },
+        completed_count_label: if s.completed_total > 0u64 { "${s.completed_total}" } else { "" },
+        active_filter: s.filter,
+        backdrop_override: detail_backdrop,
+        show_back_btn: detail_topbar_back,
+    }
+
+    if is_detail {
+        s.detail_props.selected_idx = s.selected_detail_idx
+        s.detail_props.show_selection = s.show_detail_selection
+        s.detail_props.paint_backdrop = false
+        s.detail_props.hide_inline_back = detail_topbar_back
+        s.detail_props.host_overlays = true
+    }
+    let g_sk = v.open_stack("shell-keys", ui.Box { w: .Fill, h: .Fill })
+    let sk_scope = current_input_scope(s)
+    let allow_bs = (s.route is .Detail { .. } || s.route is .Settings) && !s.detail_props.menu_open && (s.open_menu is .None) && (s.library_open_menu is .None)
+    bind_scope_keys(mut v, sk_scope, allow_bs, s.help_open, app_key_msg)
+    shell_frame(
+        mut v,
+        s.palette,
+        sp,
+        s.collections,
+        s.browse_folders,
+        |dest| AppMsg.Nav { dest },
+        |filter| AppMsg.FilterBy { filter },
+        || AppMsg.ToggleRail,
+        || AppMsg.ToggleDrawer,
+        |move query| AppMsg.SearchQuery { query },
+        |id| AppMsg.FocusField { id },
+        || AppMsg.OpenSwitcher,
+        || AppMsg.Back,
+        |mut v| {
+            match s.route {
+                .Library => {
+                    let active_filter_lbl = active_filter_display_label(s)
+                    let f_ix = filter_index(s.filter)
+                    let s_ix = sort_index(s.sort)
+                    let lib_props = LibraryViewProps {
+                        total_count: s.total_series,
+                        filter_label: active_filter_lbl,
+                        sort_label: sort_label(s.sort),
+                        filter_ix: f_ix,
+                        sort_ix: .Some(s_ix),
+                        open_menu: if is_phone { .None } else { s.library_open_menu },
+                        has_active_filter: !(s.filter is .All),
+                        search_query: s.search_query.clone(),
+                        scroll_offset: s.library_scroll_y,
+                        viewport_w: s.viewport_w,
+                        viewport_h: s.viewport_h,
+                        has_folders: s.has_folders,
+                        rail_collapsed: s.rail_collapsed,
+                        selected_idx: s.selected_library_idx,
+                        show_selection: s.show_library_selection,
+                        menu_anchor_top: s.library_menu_anchor_top,
+                        menu_anchor_left: s.library_menu_anchor_left,
+                        menu_anchor_w: s.library_menu_anchor_w,
+                        host_overlays: true,
+                    }
+                    library_view(
+                        mut v,
+                        s.palette,
+                        lib_props,
+                        s.library_items,
+                        s.continue_items,
+                        s.scan_warnings,
+                        AppMsg.OpenFolderPicker,
+                        |menu| AppMsg.LibraryToggleMenu { menu },
+                        |filter| AppMsg.LibrarySelectFilter { filter },
+                        |sort| AppMsg.LibrarySelectSort { sort },
+                        AppMsg.LibraryClearFilters,
+                        |id| AppMsg.OpenSeries { id },
+                        |id| AppMsg.ResumeSeries { id },
+                        AppMsg.DismissScanWarnings,
+                    )
+                }
+                .Continue => {
+                    continue_view(
+                        mut v,
+                        s.palette,
+                        s.continue_items,
+                        s.viewport_w,
+                        s.rail_collapsed,
+                        |id| AppMsg.ResumeSeries { id },
+                        AppMsg.Nav { dest: .Library },
+                    )
+                }
+                .Collections => {
+                    collections_view(
+                        mut v,
+                        s.palette,
+                        s.viewport_w,
+                        s.unread_total,
+                        s.completed_total,
+                        s.collections,
+                        s.browse_folders,
+                        |filter| AppMsg.FilterBy { filter },
+                        |id| AppMsg.FilterBy { filter: .Collection { id } },
+                        |id| AppMsg.FilterBy { filter: .Folder { id } },
+                    )
+                }
+                .Detail { .. } => {
+                    detail_view(
+                        mut v,
+                        s.palette,
+                        s.detail_props,
+                        AppMsg.Back,
+                        AppMsg.DetailContinue,
+                        || AppMsg.DetailToggleMenu,
+                        AppMsg.DetailRequestConfirm { action: .MarkAllRead },
+                        AppMsg.DetailRequestConfirm { action: .ResetProgress },
+                        AppMsg.DetailRequestConfirm { action: .RemoveSeries },
+                        || AppMsg.DetailCancelConfirm,
+                        AppMsg.DetailConfirm,
+                        |chapter_id| AppMsg.OpenChapter { chapter_id },
+                    )
+                }
+                .Settings => {
+                    let read_mode_ix = read_mode_index(s.default_read_mode)
+                    let fit_ix = fit_mode_index(s.image_scaling)
+                    let prefetch_ix = prefetch_index(s.prefetch_ahead)
+                    let set_props = SettingsViewProps {
+                        active_tab: s.settings_tab,
+                        viewport_w: s.viewport_w,
+                        rail_collapsed: s.rail_collapsed,
+                        active_theme_key: s.theme_key.clone(),
+                        open_menu: if is_phone { .None } else { s.open_menu },
+                        adaptive_backdrop_enabled: s.adaptive_backdrop_enabled,
+                        default_read_mode_ix: read_mode_ix,
+                        default_rtl: s.default_rtl,
+                        cover_offset: s.cover_offset,
+                        image_scaling_ix: fit_ix,
+                        prefetch_ix,
+                        auto_hide_hud: s.auto_hide_hud,
+                        auto_scan: s.auto_scan,
+                        group_folders: s.group_folders,
+                        import_comic_info: s.import_comic_info,
+                        thumb_cache_label: s.thumb_cache_label.clone(),
+                        is_scanning: s.is_scanning,
+                        is_clearing_thumbs: s.is_clearing_thumbs,
+                        guide_expanded: s.guide_accordion.is_open(0u64),
+                        confirm_dialog_open: false,
+                        confirm_title: s.settings_confirm_kind.title(),
+                        confirm_label: s.settings_confirm_kind.body(),
+                        confirm_action_label: s.settings_confirm_kind.confirm_label(),
+                        viewport_h: s.viewport_h,
+                        menu_anchor_top: s.settings_menu_anchor_top,
+                        menu_anchor_left: s.settings_menu_anchor_left,
+                        menu_anchor_w: s.settings_menu_anchor_w,
+                        host_overlays: true,
+                    }
+                    settings_view(
+                        mut v,
+                        s.palette,
+                        set_props,
+                        s.theme_options,
+                        s.theme_labels,
+                        s.theme_sel_ix,
+                        s.folders,
+                        s.shortcuts,
+                        s.theme_warnings,
+                        |tab| AppMsg.SettingsSelectTab { tab },
+                        |menu| AppMsg.SettingsToggleMenu { menu },
+                        |key| AppMsg.SettingsSelectTheme { key: key.clone() },
+                        AppMsg.SettingsReloadThemes,
+                        AppMsg.SettingsOpenThemesFolder,
+                        AppMsg.SettingsToggleAdaptive,
+                        AppMsg.SettingsCopyToml,
+                        AppMsg.SettingsToggleGuide,
+                        |ix| AppMsg.SettingsSelectReadMode { mode: if ix == 1u64 { .Spread } else if ix == 2u64 { .Webtoon } else { .Single } },
+                        AppMsg.SettingsToggleDefaultRtl,
+                        AppMsg.SettingsToggleCoverOffset,
+                        |ix| AppMsg.SettingsSelectFit { fit: if ix == 1u64 { .FitWidth } else if ix == 2u64 { .FitHeight } else if ix == 3u64 { .Original } else { .FitScreen } },
+                        |ix| AppMsg.SettingsSelectPrefetch { ahead: if ix == 0u64 { 1u64 } else if ix == 2u64 { 5u64 } else { 3u64 } },
+                        AppMsg.SettingsToggleAutoHide,
+                        AppMsg.Rescan,
+                        AppMsg.SettingsToggleAutoScan,
+                        AppMsg.SettingsToggleGroupFolders,
+                        AppMsg.SettingsToggleComicInfo,
+                        AppMsg.SettingsClearThumbs,
+                        AppMsg.OpenFolderPicker,
+                        |id| AppMsg.SettingsRequestRemoveFolder { id },
+                        AppMsg.SettingsRequestResetAll,
+                        AppMsg.SettingsRequestResetPrefs,
+                        || AppMsg.SettingsCancelConfirm,
+                        AppMsg.SettingsConfirm,
+                        AppMsg.DismissThemeWarnings,
+                    )
+                }
+                .Reader { .. } => (),
+            }
+        },
+    )
+
+    render_global_modals(mut v, mut s)
+
+    // Hoisted full-viewport confirmation dialogs (centered cleanly above sidebar & bottom dock)
+    if s.route is .Detail { .. } && s.detail_props.confirm_dialog_open && !(s.detail_props.confirm_action is .None) {
+        let act = s.detail_props.confirm_action
+        confirm_modal(
+            mut v,
+            "detail-confirm",
+            s.palette,
+            act.title(),
+            act.body(),
+            act.confirm_label(),
+            act is .MarkAllRead,
+            s.viewport_w,
+            || AppMsg.DetailCancelConfirm,
+            AppMsg.DetailConfirm,
+        )
+    }
+    if s.route is .Settings && s.settings_confirm_open {
+        let kind = s.settings_confirm_kind
+        confirm_modal(
+            mut v,
+            "settings-confirm",
+            s.palette,
+            kind.title(),
+            kind.body(),
+            kind.confirm_label(),
+            false,
+            s.viewport_w,
+            || AppMsg.SettingsCancelConfirm,
+            AppMsg.SettingsConfirm,
+        )
+    }
+
+    // Hoisted `< 640pt` phone bottom action sheets (full-viewport scrim covers bottom dock cleanly)
+    if is_phone {
+        if s.route is .Library {
+            library_phone_sheet(
+                mut v,
+                s.palette,
+                s.library_open_menu,
+                filter_index(s.filter),
+                .Some(sort_index(s.sort)),
+                |menu| AppMsg.LibraryToggleMenu { menu },
+                |filter| AppMsg.LibrarySelectFilter { filter },
+                |sort| AppMsg.LibrarySelectSort { sort },
+            )
+        } else if s.route is .Detail { .. } && s.detail_props.menu_open {
+            detail_overflow_sheet(
+                mut v,
+                s.palette,
+                || AppMsg.DetailToggleMenu,
+                AppMsg.DetailRequestConfirm { action: .MarkAllRead },
+                AppMsg.DetailRequestConfirm { action: .ResetProgress },
+                AppMsg.DetailRequestConfirm { action: .RemoveSeries },
+            )
+        } else if s.route is .Settings {
+            settings_phone_sheet(
+                mut v,
+                s.palette,
+                s.open_menu,
+                s.theme_options,
+                s.theme_labels,
+                s.theme_sel_ix,
+                read_mode_index(s.default_read_mode),
+                fit_mode_index(s.image_scaling),
+                prefetch_index(s.prefetch_ahead),
+                |menu| AppMsg.SettingsToggleMenu { menu },
+                |key| AppMsg.SettingsSelectTheme { key: key.clone() },
+                |ix| AppMsg.SettingsSelectReadMode { mode: read_mode_at(ix) },
+                |ix| AppMsg.SettingsSelectFit { fit: fit_mode_at(ix) },
+                |ix| AppMsg.SettingsSelectPrefetch { ahead: prefetch_at(ix) },
+            )
+        }
+    }
+
+    let (toast_msg, toast_tone) = current_toast(s)
+    if !toast_msg.is_empty() {
+        let tier = viewport_tier(s.viewport_w)
+        let has_modal = s.switcher_open || s.help_open
+        if has_modal {
+            toast_pill(mut v, "status-toast", s.palette, toast_msg, toast_tone, 14.0, s.viewport_w, AppMsg.DismissToast, false)
+        } else {
+            let bottom_off: f32 = if tier is .Phone { BOTTOM_NAV_H + DOCK_INSET * 2.0 } else { PAGE_PAD }
+            toast_pill(mut v, "status-toast", s.palette, toast_msg, toast_tone, bottom_off, s.viewport_w, AppMsg.DismissToast, true)
+        }
+    }
+    v.end(move g_sk)
+}
+

@@ -1,0 +1,460 @@
+namespace shiro
+
+/// Flushes batched adaptive backdrop hex pairs to SQLite in ONE transaction instead of N individual commits.
+pub fn flush_pending_accents(mut s: AppState, mut ldb: LibraryDb) needs { std.sys.Fs } {
+    if s.pending_accents.is_empty() { return }
+    let batch = std.mem.take(mut s.pending_accents)
+    let tx_ok = match (try ldb.begin_tx()) {
+        .Ok(_) => true,
+        .Err(_) => false,
+    }
+    for entry in move batch {
+        let (sid, th, bh) = move entry
+        let _ = ldb.set_series_accents(sid, .Some(th), .Some(bh)) catch { _ => () }
+    }
+    if tx_ok {
+        let _ = ldb.commit_tx() catch { _ => ldb.rollback_tx() }
+    }
+}
+
+/// Queues up to 8 missing cover thumbnails across the 2 parallel thumb worker lanes (non-blocking),
+/// prioritizing the currently visible row window first.
+pub fn dispatch_cover_jobs(mut s: AppState, pool: WorkerPool) {
+    if s.route is .Reader { .. } || s.thumbs_all_loaded { return }
+    if s.thumb_inflight.len() >= 16u64 { return }
+    let n = s.cover_sources.len()
+    if n == 0u64 {
+        s.thumbs_all_loaded = true
+        return
+    }
+    let tier = viewport_tier(s.viewport_w)
+    let avail_w = shell_content_width(s.viewport_w, s.rail_collapsed)
+    let cols = grid_columns(avail_w, tier)
+    let card_w = card_width_for_grid(avail_w, cols, grid_gap_for_tier(tier))
+    let row_h = grid_row_height(card_w, grid_gap_for_tier(tier))
+    let start_row: u64 = if s.library_scroll_y > 0.0 && row_h > 0.0 {
+        (s.library_scroll_y / row_h).to_u64()
+    } else {
+        0u64
+    }
+    let start_idx = start_row * cols
+    let origin = if start_idx < n { start_idx } else { s.last_thumb_cursor % n }
+    let sent: u64 = 0u64
+    let pending: u64 = 0u64
+    let checked: u64 = 0u64
+    loop {
+        if checked >= n { break }
+        if sent >= 8u64 {
+            pending += 1u64
+            break
+        }
+        let i = (origin + checked) % n
+        checked += 1u64
+        let sid = s.cover_sources[i].series_id
+        if s.thumb_inflight.contains(sid) {
+            pending += 1u64
+            continue
+        }
+        let retries = s.thumb_retries.lookup(sid) ?? 0u8
+        if retries >= MAX_THUMB_RETRIES {
+            continue
+        }
+        // Fast zero-alloc check: skip string formatting + Map lookup if cover ImageId is already wired.
+        if s.library_idx_by_id.lookup(sid) is .Some(lix) {
+            if lix < s.library_items.len() && !s.library_items[lix].cover_image.is_none() {
+                continue
+            }
+        }
+        let key = "thumb:$sid"
+        if s.tex_cache.thumbs.contains(key) {
+            continue
+        }
+        let job = ThumbJob.LoadThumb {
+            series_id: sid,
+            source_path: s.cover_sources[i].source_path.clone(),
+            entry_name: s.cover_sources[i].entry_name.clone(),
+            thumb_dir: s.paths.thumb_dir.clone(),
+            needs_accent: s.cover_sources[i].needs_accent,
+            palette_is_light: s.palette.is_light,
+            bg_top: s.palette.bg_top,
+            bg_bot: s.palette.bg_bottom,
+            ink: s.palette.ink_primary,
+        }
+        if pool.submit_thumb(s.thumb_rr, move job) {
+            s.thumb_rr = !s.thumb_rr
+            let _ = s.thumb_inflight.insert(sid)
+            s.last_thumb_cursor = (i + 1u64) % n
+            sent += 1u64
+        } else {
+            pending += 1u64
+            break
+        }
+    }
+    if pending == 0u64 && sent == 0u64 {
+        s.thumbs_all_loaded = true
+    }
+}
+
+/// Reuses `s.wt_heights_buf` to compute fitted webtoon page heights and total strip height.
+/// Caller returns the buffer to `s.wt_heights_buf` after reading.
+fn take_filled_webtoon_heights(mut s: AppState) -> (Vec<f32>, f32) {
+    let max_w = if s.viewport_w > 920.0 { 920.0 } else { ui.nonneg_f32(s.viewport_w) }
+    let heights = std.mem.take(mut s.wt_heights_buf)
+    heights.clear()
+    let total_h: f32 = 0.0
+    loop (hi: u64 = 0u64) {
+        if hi >= s.reader_page_count { break }
+        let hsz = if hi < s.reader_page_sizes.len() {
+            s.reader_page_sizes[hi]
+        } else {
+            PageSize { w: 1200u32, h: 1800u32 }
+        }
+        let fsz = fit_page_size(hsz.w.to_f32(), hsz.h.to_f32(), max_w, 10000.0, 1.0)
+        heights.push(fsz.h)
+        total_h += fsz.h
+        continue(hi + 1u64)
+    }
+    (heights, total_h)
+}
+
+/// Returns `false` only when the page worker queue is full; skips already-cached or inflight pages.
+priv fn enqueue_reader_page_job(
+    mut s: AppState,
+    pool: WorkerPool,
+    gen: u64,
+    pi: u64,
+    is_cbz: bool,
+) -> bool {
+    if pi >= s.reader_pages.len() || s.page_inflight.contains(pi) { return true }
+    let key = "page:${s.reader_chapter_id}:$pi"
+    if s.tex_cache.pages.contains(key) { return true }
+    let entry = s.reader_pages[pi]
+    if !(entry.support is .Supported) { return true }
+    let wjob = PageJob.LoadPage {
+        gen,
+        chapter_id: s.reader_chapter_id,
+        page_idx: pi,
+        is_cbz,
+        source_path: if is_cbz { s.reader_source_path.clone() } else { entry.name.clone() },
+        entry_name: entry.name.clone(),
+    }
+    if pool.submit_page(move wjob) {
+        let _ = s.page_inflight.insert(pi)
+        true
+    } else {
+        false
+    }
+}
+
+/// Queues active + sliding-window reader pages onto the dedicated Page Worker lane (non-blocking).
+/// In Webtoon mode, queues the visible scroll range (plus overscan and prefetch ahead) rather than
+/// `active_page`, so scrolling past page 3 loads subsequent pages seamlessly.
+pub fn dispatch_reader_page_jobs(mut s: AppState, pool: WorkerPool) {
+    if !(s.route is .Reader { .. }) || s.chapter_opening || s.reader_page_count == 0u64 { return }
+    let is_cbz = s.reader_source_kind is .Cbz
+    if s.reader_mode is .Webtoon {
+        let (heights, _total_h) = take_filled_webtoon_heights(mut s)
+        let (vis_start, vis_end) = webtoon_visible_range(
+            heights,
+            s.reader_vp.scroll_y,
+            s.viewport_h,
+            s.viewport_h * 0.75,
+        )
+        s.wt_heights_buf = move heights
+        let ahead_end = vis_end.saturating_add(s.prefetch_ahead)
+        let clamped_end = if ahead_end > s.reader_page_count { s.reader_page_count } else { ahead_end }
+        let cur_gen = s.reader_prefetch.gen
+        loop (pi: u64 = vis_start) {
+            if pi >= clamped_end { break }
+            if !enqueue_reader_page_job(mut s, pool, cur_gen, pi, is_cbz) { return }
+            continue(pi + 1u64)
+        }
+        if vis_start > 0u64 {
+            let _ = enqueue_reader_page_job(mut s, pool, cur_gen, vis_start - 1u64, is_cbz)
+        }
+        return
+    }
+    let eff_mode = to_domain_read_mode(reader_effective_mode(to_reader_view_mode(s.reader_mode), s.viewport_w))
+    s.prefetch_buf.clear()
+    let prev_mode = s.reader_prefetch.mode
+    s.reader_prefetch.mode = eff_mode
+    s.reader_prefetch.plan_window(mut s.prefetch_buf)
+    s.reader_prefetch.mode = prev_mode
+    for job in s.prefetch_buf {
+        if !s.reader_prefetch.is_current(job.gen) { return }
+        if !enqueue_reader_page_job(mut s, pool, job.gen, job.page_idx, is_cbz) { break }
+    }
+}
+
+/// Queues an asynchronous full folder diff scan on the isolated I/O lane (non-blocking).
+pub fn dispatch_scan_job(mut s: AppState, pool: WorkerPool) {
+    if s.is_scanning || s.folder_paths.is_empty() { return }
+    let list: Vec<WorkerFolder> = Vec.with_capacity(s.folder_paths.len())
+    for fr in s.folder_paths {
+        list.push(WorkerFolder { id: fr.id, path: fr.path.clone() })
+    }
+    let db_path = s.paths.db_path.clone()
+    let thumb_dir = s.paths.thumb_dir.clone()
+    if pool.submit_io(.ScanFolders {
+        folders: move list,
+        db_path,
+        thumb_dir,
+        group_folders: s.group_folders,
+        import_comic_info: s.import_comic_info,
+    }) {
+        s.is_scanning = true
+        s.thumb_retries.clear()
+        s.thumbs_all_loaded = false
+    }
+}
+
+/// Queues a lazy thumbnail cache size measurement on the isolated I/O lane (never on startup/keystroke).
+pub fn dispatch_thumb_cache_size_job(mut s: AppState, pool: WorkerPool) {
+    if s.thumb_cache_size_known || !s.thumb_cache_dirty { return }
+    if pool.submit_io(.ThumbCacheSize { thumb_dir: s.paths.thumb_dir.clone() }) {
+        s.thumb_cache_dirty = false
+    }
+}
+
+/// Adds a newly chosen native folder path to SQLite and triggers an async scan.
+fn add_chosen_folder_async(mut s: AppState, mut ldb: LibraryDb, pool: WorkerPool, chosen: str) needs { std.sys.Fs } {
+    let _ = ldb.add_folder(chosen, 0i64) catch {
+        _ => {
+            set_toast(mut s, .Error, "Could not add folder")
+            return
+        }
+    }
+    let _ = refresh_library_from_db(mut s, mut ldb) catch {
+        _ => set_toast(mut s, .Error, "Could not refresh library")
+    }
+    dispatch_scan_job(mut s, pool)
+    set_toast(mut s, .Info, "Scanning new folder…")
+}
+
+/// Queues the temporary Linux XDG Desktop Portal folder chooser on the isolated I/O lane (UT-1).
+pub fn dispatch_pick_folder_job(mut s: AppState, pool: WorkerPool) {
+    if s.picker_busy { return }
+    s.picker_req_token += 1u64
+    let req_token = s.picker_req_token
+    if pool.submit_io(.PickFolder { req_token, title: "Add Manga Folder" }) {
+        s.picker_busy = true
+    } else {
+        set_toast(mut s, .Warning, "No system file chooser portal is available")
+    }
+}
+
+/// Uploads up to `MAX_PAGES_PER_FRAME` pending pages and `MAX_THUMBS_PER_FRAME` pending thumbs
+/// per draw pass so GPU texture uploads (measured 7.65 ms/page, 1.64 ms/thumb) never stall a frame.
+priv fn upload_pending_textures(
+    mut s: AppState,
+    mut ldb: LibraryDb,
+    mut sh: ui.Window,
+) needs { std.sys.Fs, ui.WindowHost } {
+    // 1. Prioritize active reader pages (discard stale generations without touching the GPU).
+    let uploaded_pages: u64 = 0u64
+    let pages = std.mem.take(mut s.pending_page_uploads)
+    let page_cap = if pages.len() > MAX_PAGES_PER_FRAME { pages.len() - MAX_PAGES_PER_FRAME } else { 0u64 }
+    let kept_pages: Vec<PendingPageUpload> = if page_cap > 0u64 { Vec.with_capacity(page_cap) } else { [] }
+    for item in move pages {
+        if item.chapter_id != s.reader_chapter_id || !s.reader_prefetch.is_current(item.gen) {
+            continue
+        }
+        if uploaded_pages >= MAX_PAGES_PER_FRAME {
+            kept_pages.push(move item)
+            continue
+        }
+        let PendingPageUpload { gen, chapter_id, page_idx, w, h, rgba } = move item
+        if page_idx < s.reader_page_sizes.len() {
+            let prev = s.reader_page_sizes[page_idx]
+            if prev.w != w || prev.h != h {
+                let prev_land = is_landscape(prev)
+                let next_sz = PageSize { w, h }
+                s.reader_page_sizes[page_idx] = next_sz
+                if is_landscape(next_sz) != prev_land {
+                    s.reader_slots = build_spread_layout(s.reader_page_sizes, s.cover_offset)
+                }
+            }
+        }
+        let key = "page:$chapter_id:$page_idx"
+        let img_id = sh.upload_image(rgba, w.to_u64(), h.to_u64())
+        let byte_sz = rgba8_byte_size(w, h)
+        let _ = s.tex_cache.put_page_if_current(gen, key, img_id, w, h, byte_sz)
+        uploaded_pages += 1u64
+    }
+    s.pending_page_uploads = move kept_pages
+
+    // 2. Upload bounded covers per frame.
+    let uploaded_thumbs: u64 = 0u64
+    let thumbs = std.mem.take(mut s.pending_thumb_uploads)
+    let thumb_cap = if thumbs.len() > MAX_THUMBS_PER_FRAME { thumbs.len() - MAX_THUMBS_PER_FRAME } else { 0u64 }
+    let kept_thumbs: Vec<PendingThumbUpload> = if thumb_cap > 0u64 { Vec.with_capacity(thumb_cap) } else { [] }
+    for item in move thumbs {
+        if uploaded_thumbs >= MAX_THUMBS_PER_FRAME {
+            kept_thumbs.push(move item)
+            continue
+        }
+        let PendingThumbUpload { series_id, w, h, rgba, accent_top, accent_bot, cache_delta_bytes } = move item
+        if cache_delta_bytes != 0i64 && s.thumb_cache_size_known {
+            s.thumb_cache_bytes = apply_byte_delta(s.thumb_cache_bytes, cache_delta_bytes)
+            s.thumb_cache_label = format_thumb_bytes_label(s.thumb_cache_bytes)
+        }
+        let key = "thumb:$series_id"
+        let img_id = sh.upload_image(rgba, w.to_u64(), h.to_u64())
+        let byte_sz = rgba8_byte_size(w, h)
+        s.tex_cache.thumbs.put(key, img_id, w, h, byte_sz)
+        apply_cover_image_id(mut s, series_id, img_id)
+        match (accent_top, accent_bot) {
+            (.Some(th), .Some(bh)) => {
+                if s.detail_props.series_id == series_id {
+                    if AdaptiveBackdrop.from_hex_pair(th, bh) is .Some(ab) {
+                        s.detail_props.adaptive_backdrop = ab
+                    }
+                }
+                s.pending_accents.push((series_id, th, bh))
+                if s.pending_accents.len() >= 16u64 {
+                    flush_pending_accents(mut s, mut ldb)
+                }
+                let accent_cleared = false
+                if s.library_idx_by_id.lookup(series_id) is .Some(lix) {
+                    if lix < s.cover_sources.len() && s.cover_sources[lix].series_id == series_id {
+                        s.cover_sources[lix].needs_accent = false
+                        accent_cleared = true
+                    }
+                }
+                if !accent_cleared {
+                    loop (ci: u64 = 0u64) {
+                        if ci >= s.cover_sources.len() { break }
+                        if s.cover_sources[ci].series_id == series_id {
+                            s.cover_sources[ci].needs_accent = false
+                            break
+                        }
+                        continue(ci + 1u64)
+                    }
+                }
+            }
+            _ => (),
+        }
+        uploaded_thumbs += 1u64
+    }
+    s.pending_thumb_uploads = move kept_thumbs
+    if uploaded_pages > 0u64 || uploaded_thumbs > 0u64 {
+        s.tex_cache.flush_evictions(mut sh)
+    }
+}
+
+/// Non-blocking drain of completed worker results on the UI thread (state sync + capped GPU uploads).
+pub fn drain_worker_results(
+    mut s: AppState,
+    mut ldb: LibraryDb,
+    mut sh: ui.Window,
+    pool: WorkerPool,
+) needs { std.sys.Fs, ui.WindowHost } {
+    loop {
+        let .Some(res) = pool.try_recv() else { break }
+        match move res {
+            .ChapterOpened { gen, chapter_id, pages, has_unsupported, error_message } => {
+                if chapter_id != s.reader_chapter_id || !s.reader_prefetch.is_current(gen) {
+                    continue
+                }
+                s.chapter_opening = false
+                if !error_message.is_empty() {
+                    s.reader_warning = error_message
+                    continue
+                }
+                if has_unsupported {
+                    s.reader_warning = "Some pages use an unsupported image format"
+                }
+                let n = pages.len()
+                s.reader_pages = move pages
+                s.reader_page_count = n
+                let start_pg = s.reader_page_idx
+                s.reader_page_idx = if n == 0u64 { 0u64 } else if start_pg >= n { n - 1u64 } else { start_pg }
+                s.reader_page_sizes.clear()
+                for _i in 0u64..n {
+                    s.reader_page_sizes.push(PageSize { w: 1200u32, h: 1800u32 })
+                }
+                s.reader_slots = build_spread_layout(s.reader_page_sizes, s.cover_offset)
+                s.reader_prefetch = PrefetchPlanner.new(n, s.reader_mode)
+                s.reader_prefetch.prefetch_ahead = s.prefetch_ahead
+                s.reader_prefetch.gen = gen
+                s.reader_prefetch.active_page = s.reader_page_idx
+                s.page_inflight.clear()
+                dispatch_reader_page_jobs(mut s, pool)
+            }
+            .ThumbReady { series_id, w, h, rgba, accent_top, accent_bot, cache_delta_bytes } => {
+                let _ = s.thumb_inflight.remove(series_id)
+                let _ = s.thumb_retries.remove(series_id)
+                s.pending_thumb_uploads.push(PendingThumbUpload {
+                    series_id, w, h, rgba: move rgba, accent_top, accent_bot, cache_delta_bytes,
+                })
+            }
+            .ThumbFailed { series_id } => {
+                let _ = s.thumb_inflight.remove(series_id)
+                let prev = s.thumb_retries.lookup(series_id) ?? 0u8
+                s.thumb_retries.insert(series_id, prev + 1u8)
+            }
+            .PageReady { gen, chapter_id, page_idx, w, h, rgba } => {
+                if chapter_id != s.reader_chapter_id || !s.reader_prefetch.is_current(gen) {
+                    continue
+                }
+                let _ = s.page_inflight.remove(page_idx)
+                s.pending_page_uploads.push(PendingPageUpload {
+                    gen, chapter_id, page_idx, w, h, rgba: move rgba,
+                })
+            }
+            .PageError { gen, chapter_id, page_idx, message } => {
+                if chapter_id != s.reader_chapter_id || !s.reader_prefetch.is_current(gen) {
+                    continue
+                }
+                let _ = s.page_inflight.remove(page_idx)
+                s.reader_warning = message.clone()
+                set_toast(mut s, .Error, move message)
+            }
+            .ScanDone { warnings, added_total, cancelled } => {
+                s.is_scanning = false
+                if cancelled { continue }
+                let warn_count = warnings.len()
+                s.scan_warnings = move warnings
+                s.thumb_retries.clear()
+                s.thumbs_all_loaded = false
+                s.thumb_cache_dirty = true
+                s.library_dirty = true
+                let _ = refresh_library_from_db(mut s, mut ldb) catch {
+                    _ => set_toast(mut s, .Error, "Could not refresh library after scan")
+                }
+                if added_total > 0u64 {
+                    set_toast(mut s, .Success, "Added $added_total new items")
+                } else if warn_count > 0u64 {
+                    set_toast(mut s, .Warning, "Scan finished with $warn_count warning(s)")
+                }
+            }
+            .ThumbCacheSizeReady { total_bytes, label } => {
+                s.thumb_cache_bytes = total_bytes
+                s.thumb_cache_size_known = true
+                s.thumb_cache_label = label
+            }
+            .ThumbsCleared { removed, label, failed } => {
+                s.is_clearing_thumbs = false
+                if failed {
+                    set_toast(mut s, .Error, "Could not clear thumbnail cache")
+                } else {
+                    s.thumb_cache_bytes = 0u64
+                    s.thumb_cache_size_known = true
+                    s.thumb_cache_label = label
+                    s.thumb_cache_dirty = false
+                    if removed == 0u64 { set_toast(mut s, .Info, "Thumbnail cache is already clean") } else { set_toast(mut s, .Success, "Cleared $removed cached thumbnails") }
+                }
+            }
+            .FolderPicked { result } => {
+                s.picker_busy = false
+                match move result {
+                    .Selected { path } => add_chosen_folder_async(mut s, mut ldb, pool, path),
+                    .Cancelled => (),
+                    .Failed { message } => set_toast(mut s, .Error, move message),
+                }
+            }
+        }
+    }
+    upload_pending_textures(mut s, mut ldb, mut sh)
+}
+

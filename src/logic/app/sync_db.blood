@@ -1,0 +1,739 @@
+namespace shiro
+
+/// Computes local thumbnail cache size label without blocking render paths.
+pub fn format_thumb_cache_label(dir: str) -> str needs { std.sys.Fs } {
+    if !(std.sys.Fs.exists(dir) catch { _ => false }) {
+        return "0 KB stored locally"
+    }
+    let entries = std.sys.Fs.list(dir) catch { _ => return "0 KB stored locally" }
+    let total_bytes: u64 = 0u64
+    for ent in entries {
+        if ent.kind == .Dir || !ent.name.ends_with(".webp") { continue }
+        let full = std.path.join(dir, ent.name)
+        let st = std.sys.Fs.stat(full) catch { _ => continue }
+        total_bytes += st.len
+    }
+    format_thumb_bytes_label(total_bytes)
+}
+
+/// Appends built-in Views, built-in Themes, and discovered custom `.toml` themes to Command Palette.
+fn append_switcher_commands(mut out: Vec<SwitcherItem>, mut titles: Vec<str>, customs: [CustomThemeEntry]) {
+    out.push(SwitcherItem { id: -4i64, title: "Library", meta_label: "", kind_label: "View" })
+    titles.push("Library")
+    out.push(SwitcherItem { id: -1i64, title: "Continue Reading", meta_label: "", kind_label: "View" })
+    titles.push("Continue Reading")
+    out.push(SwitcherItem { id: -2i64, title: "Collections & Folders", meta_label: "", kind_label: "View" })
+    titles.push("Collections & Folders")
+    out.push(SwitcherItem { id: -3i64, title: "Settings", meta_label: "", kind_label: "View" })
+    titles.push("Settings")
+    for bt in BUILTIN_THEMES {
+        let name = preset_name(bt.id)
+        let polarity = if ThemePalette.for_preset(bt.id).is_light { "Light" } else { "Dark" }
+        out.push(SwitcherItem { id: bt.switcher_id, title: name.clone(), meta_label: polarity, kind_label: "Theme" })
+        titles.push(name)
+    }
+    loop (ci: u64 = 0u64) {
+        if ci >= customs.len() { break }
+        let ct = customs[ci]
+        let polarity = if ct.palette.is_light { "Light" } else { "Dark" }
+        titles.push(ct.name.clone())
+        out.push(SwitcherItem {
+            id: -200i64 - ci.to_i64(),
+            title: ct.name.clone(),
+            meta_label: polarity,
+            kind_label: "Theme",
+        })
+        continue(ci + 1u64)
+    }
+}
+
+const SWITCHER_COL_BASE: i64 = -1_000_000_000i64
+const SWITCHER_FOLDER_BASE: i64 = -2_000_000_000i64
+
+/// Builds the full Command Palette index (views, themes, collections, folders, and ALL series)
+/// lazily on open, reusing the in-memory `(search_ids, search_titles)` index so repeat opens
+/// perform zero database queries.
+pub fn ensure_switcher_index(mut s: AppState, mut ldb: LibraryDb) needs { std.sys.Fs } {
+    if s.switcher_index_loaded {
+        return
+    }
+    if !s.search_index_loaded {
+        let loaded_opt = try {
+            ldb.list_series_titles_with_cap(s.all_series_total)?
+        } catch {
+            _ => {
+                set_toast(mut s, .Error, "Could not load series list for Command Palette")
+                return
+            }
+        }
+        let (ids, titles) = move loaded_opt
+        s.search_ids = move ids
+        s.search_titles = move titles
+        s.search_index_loaded = true
+    }
+    s.switcher_all.clear()
+    s.switcher_titles.clear()
+    append_switcher_commands(mut s.switcher_all, mut s.switcher_titles, s.custom_themes)
+    for col in s.collections {
+        let meta = if col.series_count == 1i64 { "1 series" } else { "${col.series_count} series" }
+        s.switcher_titles.push(col.name.clone())
+        s.switcher_all.push(SwitcherItem {
+            id: SWITCHER_COL_BASE - col.id,
+            title: col.name.clone(),
+            meta_label: meta,
+            kind_label: "Collection",
+        })
+    }
+    for fld in s.browse_folders {
+        let meta = if fld.series_count == 1u64 { "1 series" } else { "${fld.series_count} series" }
+        s.switcher_titles.push(fld.name.clone())
+        s.switcher_all.push(SwitcherItem {
+            id: SWITCHER_FOLDER_BASE - fld.id,
+            title: fld.name.clone(),
+            meta_label: meta,
+            kind_label: "Folder",
+        })
+    }
+    let n = std.num.min<u64>(s.search_ids.len(), s.search_titles.len())
+    loop (i: u64 = 0u64) {
+        if i >= n { break }
+        s.switcher_titles.push(s.search_titles[i].clone())
+        s.switcher_all.push(SwitcherItem {
+            id: s.search_ids[i],
+            title: s.search_titles[i].clone(),
+            meta_label: "",
+            kind_label: "Series",
+        })
+        continue(i + 1u64)
+    }
+    s.switcher_index_loaded = true
+    s.switcher_results_dirty = true
+}
+
+/// Appends one `SeriesSummary` row into cached library, switcher, and cover-source vectors.
+fn push_series_row(mut s: AppState, row: SeriesSummary, add_switcher: bool) {
+    let img = s.tex_cache.thumbs.peek("thumb:${row.id}") ?? ui.ImageId.none()
+    let ch_count = if row.chapter_count > 0i64 { row.chapter_count.to_u64() } else { 0u64 }
+    let rd_count = if row.read_count > 0i64 { row.read_count.to_u64() } else { 0u64 }
+    let un_count = if row.unread_count > 0i64 { row.unread_count.to_u64() } else { 0u64 }
+    let prog = if ch_count > 0u64 { rd_count.to_f32() / ch_count.to_f32() } else { 0.0 }
+    let idx = s.library_items.len()
+    s.library_items.push(LibraryItem {
+        id: row.id,
+        title: row.title.clone(),
+        meta_label: "$rd_count / $ch_count",
+        unread_count: un_count,
+        progress: prog,
+        cover_image: img,
+    })
+    s.library_idx_by_id.insert(row.id, idx)
+    if add_switcher {
+        s.switcher_titles.push(row.title.clone())
+        s.switcher_all.push(SwitcherItem {
+            id: row.id,
+            title: row.title.clone(),
+            meta_label: "$rd_count / $ch_count",
+            kind_label: "Series",
+        })
+        s.switcher_results_dirty = true
+    }
+    if row.cover_source is .Some(cs) && !cs.is_empty() {
+        let entry_name = match row.cover_entry {
+            .Some(ce) => ce.clone(),
+            .None => "",
+        }
+        let needs_accent = row.accent_top is .None || row.accent_bottom is .None
+        s.cover_sources.push(CoverSourceRef {
+            series_id: row.id,
+            source_path: cs.clone(),
+            entry_name,
+            needs_accent,
+        })
+    }
+}
+
+/// Incrementally loads the next page of series from SQLite when scrolling near the loaded tail.
+pub fn maybe_load_more_series(mut s: AppState, mut ldb: LibraryDb) needs { std.sys.Fs } {
+    if !s.search_query.trim().is_empty() || !(s.route is .Library) { return }
+    let loaded = s.library_items.len()
+    if loaded >= s.total_series { return }
+    let tier = viewport_tier(s.viewport_w)
+    let avail_w = shell_content_width(s.viewport_w, s.rail_collapsed)
+    let cols = grid_columns(avail_w, tier)
+    let card_w = card_width_for_grid(avail_w, cols, if tier is .Phone { GRID_GAP_MOBILE } else { GRID_GAP })
+    let row_h = cover_height_for_width(card_w) + 64.0
+    let loaded_rows = (loaded + cols - 1u64) / cols
+    let loaded_h = loaded_rows.to_f32() * row_h
+    if s.library_scroll_y + s.viewport_h * 2.5 < loaded_h { return }
+    let next_rows = ldb.query_series_grid_window(s.filter, s.sort, loaded.to_i64(), LIBRARY_PAGE_SIZE) catch {
+        _ => {
+            set_toast(mut s, .Error, "Could not load more series")
+            return
+        }
+    }
+    if next_rows.is_empty() { return }
+    s.library_loaded_limit += LIBRARY_PAGE_SIZE
+    s.thumbs_all_loaded = false
+    for row in next_rows {
+        push_series_row(mut s, row, false)
+    }
+}
+
+/// Fast grid-only refresh for Search, Filter, and Sort (zero `stat()` calls, zero folder/collection/continue queries).
+/// Uses the in-memory `(search_ids, search_titles)` index during fuzzy search to avoid full table scans per keystroke.
+pub fn refresh_grid_window(mut s: AppState, mut ldb: LibraryDb) needs { std.sys.Fs } fails { bsqlite.Error } {
+    let limit = if s.library_loaded_limit > LIBRARY_PAGE_SIZE { s.library_loaded_limit } else { LIBRARY_PAGE_SIZE }
+    let q = s.search_query.trim()
+    let summaries = if !q.is_empty() {
+        if !s.search_index_loaded {
+            let (ids, titles) = ldb.list_series_titles_with_cap(s.all_series_total)?
+            s.search_ids = move ids
+            s.search_titles = move titles
+            s.search_index_loaded = true
+        }
+        let matcher = fuzzy.Matcher.new(.Smart)
+        let ranked = matcher.rank_lines(q, s.search_titles.view_of(), limit.to_u64(), .Fuzzy)
+        let hit_ids: Vec<i64> = Vec.with_capacity(ranked.len())
+        for r in ranked {
+            if r.index < s.search_ids.len() {
+                hit_ids.push(s.search_ids[r.index])
+            }
+        }
+        s.total_series = hit_ids.len()
+        ldb.query_series_grid_by_ids(hit_ids.view_of())?
+    } else {
+        let total = ldb.count_series(s.filter)?
+        s.total_series = if total > 0i64 { total.to_u64() } else { 0u64 }
+        ldb.query_series_grid_window(s.filter, s.sort, 0i64, limit)?
+    }
+    s.library_items.clear()
+    s.library_idx_by_id.clear()
+    s.cover_sources.clear()
+    s.last_thumb_cursor = 0u64
+    s.thumbs_all_loaded = false
+    for row in summaries {
+        push_series_row(mut s, row, false)
+    }
+}
+
+/// Refreshes cached library, continue strip, collections, live folder counts, and in-memory search index.
+/// Uses single GROUP BY / summary queries (no N+1) and NEVER runs `Fs.stat()` on thumbnails on the UI thread.
+pub fn refresh_library_from_db(mut s: AppState, mut ldb: LibraryDb) needs { std.sys.Fs } fails { bsqlite.Error } {
+    let frows_with_counts = ldb.list_folders_with_counts()?
+    s.has_folders = !frows_with_counts.is_empty()
+    s.folders.clear()
+    s.browse_folders.clear()
+    s.folder_paths.clear()
+    for pair in move frows_with_counts {
+        let (fr, fcount) = move pair
+        let leaf = folder_leaf_name(fr.path)
+        s.folders.push(SettingsFolderItem {
+            id: fr.id,
+            name: leaf.clone(),
+            series_count_label: if fcount == 1u64 { "1 series" } else { "$fcount series" },
+        })
+        s.browse_folders.push(BrowseFolderRow {
+            id: fr.id,
+            name: leaf,
+            series_count: fcount,
+        })
+        s.folder_paths.push(move fr)
+    }
+
+    s.collections = ldb.list_collections()?
+    let (all_tot, unread_tot, done_tot) = ldb.count_status_summary()?
+    s.all_series_total = all_tot
+    s.unread_total = unread_tot
+    s.completed_total = done_tot
+    s.thumb_cache_dirty = true
+
+    let limit = if s.library_loaded_limit > LIBRARY_PAGE_SIZE { s.library_loaded_limit } else { LIBRARY_PAGE_SIZE }
+    let q = s.search_query.trim()
+    let summaries = if !q.is_empty() {
+        // Only materialize the full (id, title) fuzzy index when an active search query exists.
+        let (s_ids, s_titles) = ldb.list_series_titles_with_cap(all_tot)?
+        s.search_ids = move s_ids
+        s.search_titles = move s_titles
+        s.search_index_loaded = true
+        let matcher = fuzzy.Matcher.new(.Smart)
+        let ranked = matcher.rank_lines(q, s.search_titles.view_of(), limit.to_u64(), .Fuzzy)
+        let hit_ids: Vec<i64> = Vec.with_capacity(ranked.len())
+        for r in ranked {
+            if r.index < s.search_ids.len() {
+                hit_ids.push(s.search_ids[r.index])
+            }
+        }
+        s.total_series = hit_ids.len()
+        ldb.query_series_grid_by_ids(hit_ids.view_of())?
+    } else {
+        // Lazy-invalidate instead of scanning all 1,500+ titles on every startup/mutation refresh.
+        s.search_ids.clear()
+        s.search_titles.clear()
+        s.search_index_loaded = false
+        let total = match s.filter {
+            .All => all_tot.to_i64(),
+            .Unread => unread_tot.to_i64(),
+            .Completed => done_tot.to_i64(),
+            other => ldb.count_series(other)?,
+        }
+        s.total_series = if total > 0i64 { total.to_u64() } else { 0u64 }
+        ldb.query_series_grid_window(s.filter, s.sort, 0i64, limit)?
+    }
+    s.library_items.clear()
+    s.library_idx_by_id.clear()
+    s.switcher_index_loaded = false
+    s.cover_sources.clear()
+    s.last_thumb_cursor = 0u64
+    s.thumbs_all_loaded = false
+    for row in summaries {
+        push_series_row(mut s, row, false)
+    }
+    if s.switcher_open {
+        ensure_switcher_index(mut s, mut ldb)
+    }
+
+    let cont = ldb.query_continue_reading(12i64)?
+    s.continue_items.clear()
+    for ci in cont {
+        let img = s.tex_cache.thumbs.peek("thumb:${ci.series_id}") ?? ui.ImageId.none()
+        let pg = if ci.last_page > 0i64 { ci.last_page.to_u64() + 1u64 } else { 1u64 }
+        let tot = if ci.page_count > 0i64 { ci.page_count.to_u64() } else { 1u64 }
+        let prog = reader_progress_fraction(pg - 1u64, tot)
+        s.continue_items.push(ContinueCardItem {
+            id: ci.series_id,
+            title: ci.series_title.clone(),
+            meta_label: "p. $pg / $tot",
+            progress: prog,
+            cover_image: img,
+            in_grid: s.library_idx_by_id.contains(ci.series_id),
+        })
+    }
+    s.library_dirty = false
+}
+
+/// Loads all saved user preferences in ONE SQLite query (11× fewer round-trips on startup).
+pub fn load_settings_from_db(mut s: AppState, mut ldb: LibraryDb) needs { std.sys.Fs } fails { bsqlite.Error } {
+    let pairs = ldb.load_all_settings()?
+    for pair in pairs {
+        let (k, v) = pair
+        if k == "theme.key" {
+            s.theme_key = v.clone()
+        } else if k == "theme.adaptive_backdrop" {
+            s.adaptive_backdrop_enabled = v != "0"
+        } else if k == "reader.default_mode" {
+            s.default_read_mode = read_mode_from_key(v)
+        } else if k == "reader.direction" {
+            s.default_rtl = v != "ltr"
+        } else if k == "reader.cover_offset" {
+            s.cover_offset = v != "0"
+        } else if k == "reader.image_scaling" {
+            s.image_scaling = fit_mode_from_key(v)
+        } else if k == "reader.prefetch_ahead" {
+            if v == "1" { s.prefetch_ahead = 1u64 }
+            else if v == "5" { s.prefetch_ahead = 5u64 }
+            else { s.prefetch_ahead = 3u64 }
+        } else if k == "reader.auto_hide_hud" {
+            s.auto_hide_hud = v != "0"
+        } else if k == "library.auto_scan" {
+            s.auto_scan = v != "0"
+        } else if k == "library.group_folders" {
+            s.group_folders = v != "0"
+        } else if k == "library.import_comic_info" {
+            s.import_comic_info = v != "0"
+        }
+    }
+    s.palette = resolve_palette(s.theme_key, s.custom_themes)
+    rebuild_theme_cache(mut s)
+    s.custom_themes_loaded = true
+    s.switcher_index_loaded = false
+}
+
+/// Picks the best chapter to resume: most recently read incomplete, else first unread, else first.
+@budget(max_heap_allocs: 0)
+pub fn pick_resume_chapter_id(chapters: [ChapterRow]) -> Option<i64> {
+    if chapters.is_empty() { return .None }
+    let best_recent_id: Option<i64> = .None
+    let best_recent_at: i64 = -1i64
+    let first_unread_id: Option<i64> = .None
+    for ch in chapters {
+        if !ch.completed {
+            if first_unread_id is .None {
+                first_unread_id = .Some(ch.id)
+            }
+            if ch.last_read_at is .Some(ts) && ts > best_recent_at {
+                best_recent_at = ts
+                best_recent_id = .Some(ch.id)
+            }
+        }
+    }
+    if best_recent_id is .Some(id) { return .Some(id) }
+    if first_unread_id is .Some(id) { return .Some(id) }
+    .Some(chapters[0u64].id)
+}
+
+/// Syncs a newly uploaded cover `ImageId` into in-memory library/continue/detail rows in O(1).
+fn apply_cover_image_id(mut s: AppState, series_id: i64, img_id: ui.ImageId) {
+    if s.library_idx_by_id.lookup(series_id) is .Some(ix) {
+        if ix < s.library_items.len() && s.library_items[ix].id == series_id {
+            s.library_items[ix].cover_image = img_id
+        }
+    }
+    loop (j: u64 = 0u64) {
+        if j >= s.continue_items.len() { break }
+        if s.continue_items[j].id == series_id {
+            s.continue_items[j].cover_image = img_id
+        }
+        continue(j + 1u64)
+    }
+    if s.detail_props.series_id == series_id {
+        s.detail_props.cover_image = img_id
+    }
+}
+
+
+/// Loads Series Detail data + cached adaptive backdrop colors via O(log N) primary-key lookup.
+pub fn open_series_detail(mut s: AppState, mut ldb: LibraryDb, series_id: i64) needs { std.sys.Fs } fails { bsqlite.Error } {
+    let .Some(summary) = ldb.query_series_by_id(series_id)? else { return }
+    let chapters = ldb.query_chapters_for_series(series_id)?
+    let vols: Vec<VolumeRowItem> = Vec.with_capacity(chapters.len())
+    for ch in chapters {
+        let tot = if ch.page_count > 0i64 { ch.page_count.to_u64() } else { 1u64 }
+        let lp = if ch.last_page > 0i64 { ch.last_page.to_u64() } else { 0u64 }
+        let pct = if ch.completed {
+            100u64
+        } else if tot > 0u64 {
+            ((lp + 1u64) * 100u64) / tot
+        } else {
+            0u64
+        }
+        let vol_sub = if !ch.completed && lp > 0u64 {
+            "p. ${lp + 1u64} / $tot"
+        } else if tot == 1u64 {
+            "1 page"
+        } else {
+            "$tot pages"
+        }
+        vols.push(VolumeRowItem {
+            chapter_id: ch.id,
+            label: ch.title.clone(),
+            subtitle: vol_sub,
+            progress_pct: if pct > 100u64 { 100u64 } else { pct },
+            completed: ch.completed,
+            is_new: ch.new_flag,
+        })
+    }
+    let backdrop = match (summary.accent_top, summary.accent_bottom) {
+        (.Some(t), .Some(b)) => AdaptiveBackdrop.from_hex_pair(t, b) ?? AdaptiveBackdrop.from_palette(s.palette),
+        _ => AdaptiveBackdrop.from_palette(s.palette),
+    }
+    let cover_img = s.tex_cache.thumbs.peek("thumb:${summary.id}") ?? ui.ImageId.none()
+    let d_author = match summary.author {
+        .Some(a) => a.clone(),
+        .None => "",
+    }
+    let d_summary = match summary.summary {
+        .Some(sm) => sm.clone(),
+        .None => "",
+    }
+    s.selected_detail_idx = 0u64
+    s.show_detail_selection = false
+    s.detail_props = DetailViewProps {
+        series_id: summary.id,
+        title: summary.title.clone(),
+        author: d_author,
+        year_label: "",
+        volume_count_label: "${vols.len()} Volumes",
+        summary: d_summary,
+        status_label: series_status_label(summary.status),
+        cover_image: cover_img,
+        adaptive_backdrop: backdrop,
+        use_adaptive_backdrop: s.adaptive_backdrop_enabled,
+        volumes: vols,
+        confirm_dialog_open: false,
+        confirm_action: .None,
+        menu_open: false,
+        viewport_w: s.viewport_w,
+        viewport_h: s.viewport_h,
+        rail_collapsed: s.rail_collapsed,
+        selected_idx: 0u64,
+        show_selection: false,
+        menu_anchor_top: -1.0,
+        menu_anchor_left: -1.0,
+    }
+    s.detail_chapters = move chapters
+    s.route = .Detail { series_id }
+}
+
+/// Opens a chapter inside the Reader, caching split-truncation titles and resetting page cache.
+pub fn open_chapter_reader(
+    mut s: AppState,
+    mut sh: ui.Window,
+    chapter_id: i64,
+) needs { std.sys.Clock, std.sys.Fs, ui.WindowHost } {
+    let found_idx: Option<u64> = .None
+    loop (i: u64 = 0u64) {
+        if i >= s.detail_chapters.len() { break }
+        if s.detail_chapters[i].id == chapter_id {
+            found_idx = .Some(i)
+            break
+        }
+        continue(i + 1u64)
+    }
+    let .Some(idx) = found_idx else { return }
+    let ch = s.detail_chapters[idx]
+    let (sname, vlabel) = cache_reader_titles(s.detail_props.title, ch.title)
+    s.reader_series_id = ch.series_id
+    s.reader_chapter_id = ch.id
+    s.reader_series_name = sname
+    s.reader_volume_label = vlabel
+    s.reader_mode = s.default_read_mode
+    s.reader_rtl = s.default_rtl
+    s.reader_hud_visible = true
+    s.reader_source_path = ch.path.clone()
+    s.reader_source_kind = if ch.kind == "cbz" { .Cbz } else { .Dir }
+    s.reader_warning = ""
+    s.chapter_opening = false
+    s.reader_pages.clear()
+    s.reader_page_sizes.clear()
+    s.tex_cache.clear_pages(mut sh)
+    let gen = s.tex_cache.advance_generation()
+
+    if s.reader_source_kind is .Cbz {
+        let opened = OpenCbz.open(ch.path) catch {
+            err => {
+                s.reader_warning = format_archive_warning(ch.path, format_source_read_error(err))
+                s.route = .Reader { series_id: ch.series_id, chapter_id: ch.id }
+                return
+            }
+        }
+        let pgs: Vec<PageEntry> = Vec.with_capacity(opened.pages.len())
+        for pg in opened.pages {
+            pgs.push(PageEntry {
+                name: pg.name.clone(),
+                index: pg.index,
+                support: pg.support,
+                zip_index: pg.zip_index,
+            })
+        }
+        if has_unsupported_codec_pages(pgs) {
+            s.reader_warning = "Some pages use an unsupported image format"
+        }
+        s.reader_pages = pgs
+    } else {
+        let pgs = list_dir_pages(ch.path) catch {
+            _ => {
+                s.reader_warning = "Could not open this chapter folder"
+                s.route = .Reader { series_id: ch.series_id, chapter_id: ch.id }
+                return
+            }
+        }
+        if has_unsupported_codec_pages(pgs) {
+            s.reader_warning = "Some pages use an unsupported image format"
+        }
+        s.reader_pages = pgs
+    }
+
+    let n = s.reader_pages.len()
+    s.reader_page_count = n
+    let start_pg = if ch.last_page > 0i64 { ch.last_page.to_u64() } else { 0u64 }
+    s.reader_page_idx = if n == 0u64 { 0u64 } else if start_pg >= n { n - 1u64 } else { start_pg }
+    for _i in 0u64..n {
+        s.reader_page_sizes.push(PageSize { w: 1200u32, h: 1800u32 })
+    }
+    s.reader_slots = build_spread_layout(s.reader_page_sizes, s.cover_offset)
+    s.reader_prefetch = PrefetchPlanner.new(n, s.reader_mode)
+    s.reader_prefetch.prefetch_ahead = s.prefetch_ahead
+    s.reader_prefetch.gen = gen
+    s.reader_prefetch.active_page = s.reader_page_idx
+    s.reader_hud_visible = true
+    s.hud_hide_at_ms = if s.auto_hide_hud { mono_now_ms() + HUD_AUTOHIDE_MS } else { 0u64 }
+    s.reader_vp = ReaderViewport.default()
+    s.reader_vp.fit = s.image_scaling
+    s.webtoon_has_scrolled = false
+    s.route = .Reader { series_id: ch.series_id, chapter_id: ch.id }
+}
+
+/// Opens a chapter completely off the UI thread (0 ms UI stall even for 500 MB CBZ archives).
+/// The dedicated Page Worker reads and caches the open `OpenCbz` and replies with `ChapterOpened`.
+pub fn open_chapter_reader_async(
+    mut s: AppState,
+    mut sh: ui.Window,
+    pool: WorkerPool,
+    chapter_id: i64,
+) needs { std.sys.Clock, ui.WindowHost } {
+    let found_idx: Option<u64> = .None
+    loop (i: u64 = 0u64) {
+        if i >= s.detail_chapters.len() { break }
+        if s.detail_chapters[i].id == chapter_id {
+            found_idx = .Some(i)
+            break
+        }
+        continue(i + 1u64)
+    }
+    let .Some(idx) = found_idx else { return }
+    let ch = s.detail_chapters[idx]
+    let (sname, vlabel) = cache_reader_titles(s.detail_props.title, ch.title)
+    s.reader_series_id = ch.series_id
+    s.reader_chapter_id = ch.id
+    s.reader_series_name = sname
+    s.reader_volume_label = vlabel
+    s.reader_mode = s.default_read_mode
+    s.reader_rtl = s.default_rtl
+    s.reader_hud_visible = true
+    s.hud_hide_at_ms = if s.auto_hide_hud { mono_now_ms() + HUD_AUTOHIDE_MS } else { 0u64 }
+    s.reader_source_path = ch.path.clone()
+    let is_cbz = ch.kind == "cbz"
+    s.reader_source_kind = if is_cbz { .Cbz } else { .Dir }
+    s.reader_warning = ""
+    s.reader_pages.clear()
+    s.reader_page_sizes.clear()
+    s.reader_slots.clear()
+    s.page_inflight.clear()
+    s.tex_cache.clear_pages(mut sh)
+    let gen = s.tex_cache.advance_generation()
+    s.reader_page_idx = if ch.last_page > 0i64 { ch.last_page.to_u64() } else { 0u64 }
+    s.reader_page_count = if ch.page_count > 0i64 { ch.page_count.to_u64() } else { 0u64 }
+    s.reader_prefetch = PrefetchPlanner.new(s.reader_page_count, s.reader_mode)
+    s.reader_prefetch.prefetch_ahead = s.prefetch_ahead
+    s.reader_prefetch.gen = gen
+    s.reader_prefetch.active_page = s.reader_page_idx
+    s.reader_vp = ReaderViewport.default()
+    s.reader_vp.fit = s.image_scaling
+    s.webtoon_has_scrolled = false
+    s.chapter_opening = true
+    s.progress_dirty = false
+    s.progress_flush_at_ms = 0u64
+    s.route = .Reader { series_id: ch.series_id, chapter_id: ch.id }
+
+    let _ = pool.submit_page(.OpenChapter {
+        gen,
+        chapter_id: ch.id,
+        is_cbz,
+        source_path: ch.path.clone(),
+    })
+}
+
+/// Ensures the active reader page is decoded & uploaded into the bounded page LRU pool (sync test helper).
+pub fn ensure_reader_page_texture(
+    mut s: AppState,
+    mut sh: ui.Window,
+    page_idx: u64,
+) needs { std.sys.Fs, ui.WindowHost } {
+    if page_idx >= s.reader_pages.len() {
+        return
+    }
+    let key = "page:${s.reader_chapter_id}:$page_idx"
+    if s.tex_cache.pages.get(key) is .Some(_) {
+        return
+    }
+    let entry = s.reader_pages[page_idx]
+    if !(entry.support is .Supported) {
+        return
+    }
+    let raw_bytes: Vec<u8> = match s.reader_source_kind {
+        .Cbz => {
+            let cbz_val = OpenCbz.open(s.reader_source_path) catch { _ => return }
+            cbz_val.read_page(page_idx) catch { _ => return }
+        }
+        .Dir => {
+            read_page_bytes(.Dir, s.reader_source_path, entry) catch { _ => return }
+        }
+    }
+    let decoded = decode_page(raw_bytes, 32_000_000u64) catch {
+        _ => {
+            s.reader_warning = "One page could not be decoded"
+            return
+        }
+    }
+    if page_idx < s.reader_page_sizes.len() {
+        let prev = s.reader_page_sizes[page_idx]
+        if prev.w != decoded.w || prev.h != decoded.h {
+            s.reader_page_sizes[page_idx] = PageSize { w: decoded.w, h: decoded.h }
+            s.reader_slots = build_spread_layout(s.reader_page_sizes, s.cover_offset)
+        }
+    }
+    let img_id = sh.upload_image(decoded.rgba, decoded.w.to_u64(), decoded.h.to_u64())
+    let byte_sz = rgba8_byte_size(decoded.w, decoded.h)
+    let _ = s.tex_cache.put_page_if_current(s.reader_prefetch.gen, key, img_id, decoded.w, decoded.h, byte_sz)
+    s.tex_cache.flush_evictions(mut sh)
+}
+
+/// Ensures every currently visible reader page is loaded (including `slot.second` in Spread mode).
+pub fn ensure_reader_visible_textures(
+    mut s: AppState,
+    mut sh: ui.Window,
+) needs { std.sys.Fs, ui.WindowHost } {
+    if s.reader_page_count == 0u64 { return }
+    ensure_reader_page_texture(mut s, mut sh, s.reader_page_idx)
+    if s.reader_mode is .Spread && !s.reader_slots.is_empty() {
+        let si = slot_index_for_page(s.reader_slots, s.reader_page_idx)
+        let slot = s.reader_slots[si]
+        if slot.first != s.reader_page_idx {
+            ensure_reader_page_texture(mut s, mut sh, slot.first)
+        }
+        if slot.second is .Some(ridx) {
+            ensure_reader_page_texture(mut s, mut sh, ridx)
+        }
+    } else if s.reader_mode is .Webtoon {
+        let (heights, _total_h) = take_filled_webtoon_heights(mut s)
+        let (vis_start, vis_end) = webtoon_visible_range(
+            heights,
+            s.reader_vp.scroll_y,
+            s.viewport_h,
+            s.viewport_h * 0.75,
+        )
+        s.wt_heights_buf = move heights
+        let end = if vis_end > vis_start { vis_end } else { std.num.min<u64>(s.reader_page_idx + 2u64, s.reader_page_count) }
+        let start = if vis_end > vis_start { vis_start } else { s.reader_page_idx }
+        loop (pi: u64 = start) {
+            if pi >= end { break }
+            ensure_reader_page_texture(mut s, mut sh, pi)
+            continue(pi + 1u64)
+        }
+    }
+}
+
+/// Decodes at most 1 queued neighbor page from the sliding prefetch window using the reused buffer.
+pub fn pump_reader_prefetch(
+    mut s: AppState,
+    mut sh: ui.Window,
+) -> bool needs { std.sys.Fs, ui.WindowHost } {
+    if !(s.route is .Reader { .. }) || s.reader_page_count == 0u64 {
+        return false
+    }
+    let eff_mode = to_domain_read_mode(reader_effective_mode(to_reader_view_mode(s.reader_mode), s.viewport_w))
+    s.prefetch_buf.clear()
+    let prev_mode = s.reader_prefetch.mode
+    s.reader_prefetch.mode = eff_mode
+    s.reader_prefetch.plan_window(mut s.prefetch_buf)
+    s.reader_prefetch.mode = prev_mode
+    for job in s.prefetch_buf {
+        if !s.reader_prefetch.is_current(job.gen) { return false }
+        let key = "page:${s.reader_chapter_id}:${job.page_idx}"
+        if !s.tex_cache.pages.contains(key) {
+            ensure_reader_page_texture(mut s, mut sh, job.page_idx)
+            return true
+        }
+    }
+    false
+}
+
+/// Persists current reader progress to SQLite (safe no-op if DB write errors).
+pub fn persist_reader_progress(mut s: AppState, mut ldb: LibraryDb) needs { std.sys.Fs } {
+    if s.reader_chapter_id <= 0i64 || s.reader_page_count == 0u64 {
+        return
+    }
+    let done = s.reader_page_idx + 1u64 >= s.reader_page_count
+    let _ = ldb.update_progress(s.reader_chapter_id, s.reader_page_idx.to_i64(), done, 0i64) catch { _ => () }
+    s.progress_dirty = false
+    s.progress_flush_at_ms = 0u64
+    s.library_dirty = true
+}
+
+/// Flushes pending debounced progress write to SQLite when dirty.
+pub fn flush_reader_progress_if_dirty(mut s: AppState, mut ldb: LibraryDb) needs { std.sys.Fs } {
+    if s.progress_dirty {
+        persist_reader_progress(mut s, mut ldb)
+    }
+}
+

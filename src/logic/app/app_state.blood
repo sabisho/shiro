@@ -1,0 +1,459 @@
+namespace shiro
+
+// Full GPU event loop integrating shell, library, detail, reader, switcher, settings,
+// native OS pickers, local bsqlite store, TOML custom themes, and bounded GPU texture cache.
+
+/// Lightweight cached cover metadata avoiding redundant SQLite queries during async thumb loads.
+pub struct CoverSourceRef {
+    pub series_id: i64
+    pub source_path: str
+    pub entry_name: str
+    pub needs_accent: bool
+}
+
+/// Maximum number of cover thumbnails uploaded to the GPU per draw pass (keeps frame pacing smooth).
+pub const MAX_THUMBS_PER_FRAME: u64 = 1u64
+
+/// Maximum number of full manga pages uploaded to the GPU per draw pass (measured 7.65 ms each).
+pub const MAX_PAGES_PER_FRAME: u64 = 1u64
+
+/// Buffered decoded cover waiting for its per-frame GPU upload slot.
+pub struct PendingThumbUpload {
+    pub series_id: i64
+    pub w: u32
+    pub h: u32
+    pub rgba: Vec<u8>
+    pub accent_top: Option<str>
+    pub accent_bot: Option<str>
+    pub cache_delta_bytes: i64
+}
+
+/// Buffered decoded reader page waiting for its per-frame GPU upload slot.
+pub struct PendingPageUpload {
+    pub gen: u64
+    pub chapter_id: i64
+    pub page_idx: u64
+    pub w: u32
+    pub h: u32
+    pub rgba: Vec<u8>
+}
+
+/// Page size for windowed Library SQLite loading (supports 1,000+ series without truncation).
+pub const LIBRARY_PAGE_SIZE: i64 = 80i64
+
+/// Idle poll timeout (ms) when no workers, animations, or timers are active.
+pub const IDLE_POLL_MS: u64 = 200u64
+
+/// Active poll timeout (ms) when workers or scans are active.
+pub const ACTIVE_POLL_MS: u64 = 16u64
+
+/// Target thumbnail dimensions (2:3 ratio matching cover cards).
+pub const THUMB_TARGET_W: u32 = 320u32
+pub const THUMB_TARGET_H: u32 = 480u32
+
+/// Runtime application state rendered by `draw_app`.
+pub struct AppState {
+    pub palette: ThemePalette
+    pub theme_key: str
+    pub custom_themes: Vec<CustomThemeEntry>
+    pub theme_options: Vec<SettingsThemeOption>
+    pub theme_labels: Vec<str>
+    pub theme_sel_ix: Option<u64>
+    pub theme_warnings: Vec<str>
+    pub nav: NavDest
+    pub route: AppRoute
+    pub rail_collapsed: bool
+    pub drawer_open: bool
+    pub viewport_w: f32
+    pub viewport_h: f32
+    pub filter: SeriesFilter
+    pub sort: SeriesSort
+    pub search_query: str
+    pub library_items: Vec<LibraryItem>
+    pub continue_items: Vec<ContinueCardItem>
+    pub collections: Vec<CollectionRow>
+    pub browse_folders: Vec<BrowseFolderRow>
+    pub unread_total: u64
+    pub completed_total: u64
+    pub cover_sources: Vec<CoverSourceRef>
+    pub thumb_retries: Map<i64, u8>
+    pub thumb_inflight: Set<i64>
+    pub thumbs_all_loaded: bool
+    pub thumb_rr: bool
+    pub last_thumb_cursor: u64
+    pub thumb_cache_dirty: bool
+    pub thumb_cache_bytes: u64
+    pub thumb_cache_size_known: bool
+    pub search_ids: Vec<i64>
+    pub search_titles: Vec<str>
+    pub search_index_loaded: bool
+    pub total_series: u64
+    pub all_series_total: u64
+    pub library_loaded_limit: i64
+    pub library_scroll_y: f32
+    pub selected_library_idx: u64
+    pub show_library_selection: bool
+    pub library_open_menu: LibraryMenu
+    pub library_menu_anchor_top: f32
+    pub library_menu_anchor_left: f32
+    pub library_menu_anchor_w: f32
+    pub has_folders: bool
+    pub scan_warnings: Vec<str>
+    pub is_scanning: bool
+    pub is_clearing_thumbs: bool
+    pub picker_req_token: u64
+    pub picker_busy: bool
+    // Detail state
+    pub detail_props: DetailViewProps
+    pub detail_chapters: Vec<ChapterRow>
+    pub selected_detail_idx: u64
+    pub show_detail_selection: bool
+    // Reader state (cached split titles, authoritative generation counter)
+    pub reader_series_id: i64
+    pub reader_chapter_id: i64
+    pub reader_series_name: str
+    pub reader_volume_label: str
+    pub reader_mode: ReadMode
+    pub reader_last_paged_mode: ReadMode
+    pub reader_mode_rev: u64
+    pub reader_rtl: bool
+    pub reader_hud_visible: bool
+    pub hud_hide_at_ms: u64
+    pub reader_page_idx: u64
+    pub reader_page_count: u64
+    pub reader_pages: Vec<PageEntry>
+    pub reader_page_sizes: Vec<PageSize>
+    pub reader_slots: Vec<SpreadSlot>
+    pub reader_source_kind: SourceKind
+    pub reader_source_path: str
+    pub chapter_opening: bool
+    pub progress_dirty: bool
+    pub progress_flush_at_ms: u64
+    pub reader_vp: ReaderViewport
+    pub reader_prefetch: PrefetchPlanner
+    pub prefetch_buf: Vec<PrefetchJob>
+    pub page_inflight: Set<u64>
+    pub wt_heights_buf: Vec<f32>
+    pub webtoon_has_scrolled: bool
+    pub reader_warning: str
+    // Settings state
+    pub settings_tab: SettingsTab
+    pub open_menu: SettingsMenu
+    pub settings_menu_anchor_top: f32
+    pub settings_menu_anchor_left: f32
+    pub settings_menu_anchor_w: f32
+    pub adaptive_backdrop_enabled: bool
+    pub default_read_mode: ReadMode
+    pub default_rtl: bool
+    pub cover_offset: bool
+    pub image_scaling: FitMode
+    pub prefetch_ahead: u64
+    pub auto_hide_hud: bool
+    pub auto_scan: bool
+    pub group_folders: bool
+    pub import_comic_info: bool
+    pub thumb_cache_label: str
+    pub folders: Vec<SettingsFolderItem>
+    pub folder_paths: Vec<FolderRow>
+    pub shortcuts: Vec<ShortcutDef>
+    pub guide_accordion: ui.kit.AccordionState
+    pub settings_confirm_open: bool
+    pub settings_confirm_kind: SettingsConfirmKind
+    pub settings_confirm_label: str
+    // Overlays
+    pub switcher_open: bool
+    pub switcher_query: str
+    pub switcher_index: u64
+    pub switcher_all: Vec<SwitcherItem>
+    pub switcher_titles: Vec<str>
+    pub switcher_results: Vec<SwitcherResult>
+    pub switcher_results_dirty: bool
+    pub switcher_index_loaded: bool
+    pub library_idx_by_id: Map<i64, u64>
+    pub library_dirty: bool
+    pub pending_thumb_uploads: Vec<PendingThumbUpload>
+    pub pending_page_uploads: Vec<PendingPageUpload>
+    pub pending_accents: Vec<(i64, str, str)>
+    pub custom_themes_loaded: bool
+    pub help_open: bool
+    // Input & GPU texture pool
+    pub key_state: KeyState
+    pub tex_cache: TexCache
+    pub paths: AppPaths
+    pub toast_queue: ui.kit.ToastQueue
+    pub last_toast_tick_ms: u64
+}
+
+/// Builds a fresh `AppState` populated with defaults and cached single-source shortcuts.
+pub fn AppState.new(move paths: AppPaths) -> AppState {
+    let custom_themes: Vec<CustomThemeEntry> = []
+    let theme_options = build_theme_options(custom_themes)
+    let init_labels: Vec<str> = Vec.with_capacity(theme_options.len())
+    for opt in theme_options {
+        init_labels.push(opt.label.clone())
+    }
+    AppState {
+        palette: ThemePalette.blood(),
+        theme_key: "blood",
+        custom_themes,
+        theme_options,
+        theme_labels: init_labels,
+        theme_sel_ix: .Some(0u64),
+        theme_warnings: [],
+        nav: .Library,
+        route: .Library,
+        rail_collapsed: false,
+        drawer_open: false,
+        viewport_w: 1280.0,
+        viewport_h: 800.0,
+        filter: .All,
+        sort: .TitleAsc,
+        search_query: "",
+        library_items: [],
+        continue_items: [],
+        collections: [],
+        browse_folders: [],
+        unread_total: 0u64,
+        completed_total: 0u64,
+        cover_sources: [],
+        thumb_retries: Map.new(),
+        thumb_inflight: Set.new(),
+        thumbs_all_loaded: true,
+        thumb_rr: false,
+        last_thumb_cursor: 0u64,
+        thumb_cache_dirty: true,
+        thumb_cache_bytes: 0u64,
+        thumb_cache_size_known: false,
+        search_ids: [],
+        search_titles: [],
+        search_index_loaded: false,
+        total_series: 0u64,
+        all_series_total: 0u64,
+        library_loaded_limit: LIBRARY_PAGE_SIZE,
+        library_scroll_y: 0.0,
+        selected_library_idx: 0u64,
+        show_library_selection: false,
+        library_open_menu: .None,
+        library_menu_anchor_top: -1.0,
+        library_menu_anchor_left: -1.0,
+        library_menu_anchor_w: 0.0,
+        has_folders: false,
+        scan_warnings: [],
+        is_scanning: false,
+        is_clearing_thumbs: false,
+        picker_req_token: 0u64,
+        picker_busy: false,
+        detail_props: DetailViewProps {
+            series_id: 0i64,
+            title: "",
+            author: "",
+            year_label: "",
+            volume_count_label: "",
+            summary: "",
+            status_label: "",
+            cover_image: ui.ImageId.none(),
+            adaptive_backdrop: AdaptiveBackdrop.from_palette(ThemePalette.blood()),
+            use_adaptive_backdrop: true,
+            volumes: [],
+            confirm_dialog_open: false,
+            confirm_action: .None,
+            menu_open: false,
+            viewport_w: 1280.0,
+            viewport_h: 800.0,
+        },
+        detail_chapters: [],
+        selected_detail_idx: 0u64,
+        show_detail_selection: false,
+        reader_series_id: 0i64,
+        reader_chapter_id: 0i64,
+        reader_series_name: "",
+        reader_volume_label: "",
+        reader_mode: .Single,
+        reader_last_paged_mode: .Single,
+        reader_mode_rev: 0u64,
+        reader_rtl: true,
+        reader_hud_visible: true,
+        hud_hide_at_ms: 0u64,
+        reader_page_idx: 0u64,
+        reader_page_count: 0u64,
+        reader_pages: [],
+        reader_page_sizes: [],
+        reader_slots: [],
+        reader_source_kind: .Dir,
+        reader_source_path: "",
+        chapter_opening: false,
+        progress_dirty: false,
+        progress_flush_at_ms: 0u64,
+        reader_vp: ReaderViewport.default(),
+        reader_prefetch: PrefetchPlanner.new(0u64, .Single),
+        prefetch_buf: Vec.with_capacity(8u64),
+        page_inflight: Set.new(),
+        wt_heights_buf: Vec.with_capacity(64u64),
+        webtoon_has_scrolled: false,
+        reader_warning: "",
+        settings_tab: .Appearance,
+        open_menu: .None,
+        settings_menu_anchor_top: -1.0,
+        settings_menu_anchor_left: -1.0,
+        settings_menu_anchor_w: 0.0,
+        adaptive_backdrop_enabled: true,
+        default_read_mode: .Single,
+        default_rtl: true,
+        cover_offset: true,
+        image_scaling: .FitScreen,
+        prefetch_ahead: 3u64,
+        auto_hide_hud: true,
+        auto_scan: true,
+        group_folders: true,
+        import_comic_info: true,
+        thumb_cache_label: "0 KB stored locally",
+        folders: [],
+        folder_paths: [],
+        shortcuts: shortcuts_registry(),
+        guide_accordion: ui.kit.AccordionState.new(1u64, .Single, true),
+        settings_confirm_open: false,
+        settings_confirm_kind: .None,
+        settings_confirm_label: "",
+        switcher_open: false,
+        switcher_query: "",
+        switcher_index: 0u64,
+        switcher_all: [],
+        switcher_titles: [],
+        switcher_results: [],
+        switcher_results_dirty: true,
+        switcher_index_loaded: false,
+        library_idx_by_id: Map.new(),
+        library_dirty: true,
+        pending_thumb_uploads: [],
+        pending_page_uploads: [],
+        pending_accents: [],
+        custom_themes_loaded: false,
+        help_open: false,
+        key_state: KeyState { pending_g: false },
+        tex_cache: TexCache.new(),
+        paths,
+        toast_queue: ui.kit.ToastQueue.with_max(1u64),
+        last_toast_tick_ms: 0u64,
+    }
+}
+
+/// Auto-dismiss TTL policy: Info (3.5s) and Success (3.0s) dismiss themselves;
+/// Warning and Error stay sticky until manually dismissed.
+@budget(max_heap_allocs: 0)
+pub fn toast_ttl_for_tone(tone: ui.kit.ToastTone) -> (u32, bool) {
+    match tone {
+        .Info => (3500u32, false),
+        .Success => (3000u32, false),
+        .Warning => (0u32, true),
+        .Error => (0u32, true),
+    }
+}
+
+/// Replaces the current notification inside `s.toast_queue`.
+pub fn set_toast(mut s: AppState, tone: ui.kit.ToastTone, move msg: str) {
+    s.toast_queue.dismiss_all()
+    s.last_toast_tick_ms = 0u64
+    if !msg.is_empty() {
+        let (ttl_ms, sticky) = toast_ttl_for_tone(tone)
+        let _ = s.toast_queue.push(tone, move msg, "", ttl_ms, sticky)
+    }
+}
+
+/// Advances timed toast TTLs by elapsed monotonic milliseconds; returns true if one expired.
+pub fn tick_toasts(mut s: AppState, now_ms: u64) -> bool {
+    if s.toast_queue.is_empty() {
+        s.last_toast_tick_ms = 0u64
+        return false
+    }
+    if s.last_toast_tick_ms == 0u64 || now_ms < s.last_toast_tick_ms {
+        s.last_toast_tick_ms = now_ms
+        return false
+    }
+    let dt = now_ms - s.last_toast_tick_ms
+    let dt_u32: u32 = if dt > 60000u64 { 60000u32 } else { dt.to_u32() }
+    s.last_toast_tick_ms = now_ms
+    s.toast_queue.tick(dt_u32) > 0u64
+}
+
+/// Returns the next monotonic deadline (ms) for an active non-sticky toast, or `0` if none.
+pub fn toast_deadline_ms(s: AppState, now_ms: u64) -> u64 {
+    let items = s.toast_queue.items()
+    if items.is_empty() {
+        return 0u64
+    }
+    let item = items[0u64]
+    if item.is_sticky() {
+        return 0u64
+    }
+    let rem: u64 = if item.elapsed_ms >= item.ttl_ms { 0u64 } else { (item.ttl_ms - item.elapsed_ms).to_u64() }
+    now_ms + rem
+}
+
+/// Clears any active notification in `s.toast_queue`.
+pub fn clear_toast(mut s: AppState) {
+    s.toast_queue.dismiss_all()
+}
+
+/// Returns the active notification message and tone, if any.
+pub fn current_toast(s: AppState) -> (str, ui.kit.ToastTone) {
+    let items = s.toast_queue.items()
+    if items.is_empty() {
+        ("", .Warning)
+    } else {
+        (items[0u64].title.clone(), items[0u64].tone)
+    }
+}
+
+/// Rebuilds cached `theme_labels` and `theme_sel_ix` whenever themes or active selection change.
+pub fn rebuild_theme_cache(mut s: AppState) {
+    s.theme_labels.clear()
+    s.theme_sel_ix = .None
+    loop (i: u64 = 0u64) {
+        if i >= s.theme_options.len() { break }
+        s.theme_labels.push(s.theme_options[i].label.clone())
+        if s.theme_options[i].id_key == s.theme_key {
+            s.theme_sel_ix = .Some(i)
+        }
+        continue(i + 1u64)
+    }
+}
+
+/// Single shared path to apply a theme key from Command Palette, Settings, or Reset Preferences.
+pub fn apply_theme(
+    mut s: AppState,
+    mut ldb: LibraryDb,
+    mut sh: ui.Window,
+    key: str,
+    announce: bool,
+) needs { std.sys.Fs, ui.WindowHost } {
+    s.theme_key = key.clone()
+    s.palette = resolve_palette(s.theme_key, s.custom_themes)
+    rebuild_theme_cache(mut s)
+    let _ = sh.set_theme(s.palette.ui_theme())
+    let _ = ldb.set_setting("theme.key", key) catch {
+        _ => set_toast(mut s, .Error, "Could not save theme preference")
+    }
+    if announce {
+        let label = match s.theme_sel_ix {
+            .Some(ix) => if ix < s.theme_options.len() { s.theme_options[ix].label.clone() } else { "Blood" },
+            .None => "Blood",
+        }
+        set_toast(mut s, .Info, "Theme switched to $label")
+    }
+}
+
+/// Reloads custom `.toml` themes from `themes_dir` without crashing on malformed files.
+pub fn reload_custom_themes(mut s: AppState) needs { std.sys.Fs } {
+    let (found, warnings) = discover_custom_themes(s.paths.themes_dir)
+    s.custom_themes = move found
+    s.theme_options = build_theme_options(s.custom_themes)
+    s.theme_warnings.clear()
+    for w in warnings {
+        s.theme_warnings.push("${w.file}: ${w.message}")
+    }
+    s.palette = resolve_palette(s.theme_key, s.custom_themes)
+    rebuild_theme_cache(mut s)
+    s.custom_themes_loaded = true
+    s.switcher_index_loaded = false
+}
+
