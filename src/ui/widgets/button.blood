@@ -19,6 +19,20 @@ pub fn ui_button<Msg>(
     action_button(mut v, key, label, p, h, st, disabled, move msg)
 }
 
+/// Full-width menu / bottom-sheet action button driven strictly by `ButtonVariant` and `ButtonSize`.
+pub fn ui_menu_button<Msg>(
+    mut v: ui.View<Msg>,
+    key: str,
+    label: str,
+    p: ThemePalette,
+    variant: ButtonVariant,
+    row_h: f32,
+    move msg: Msg,
+) {
+    let st = v.style(button_variant_style(p, variant))
+    v.button_box(key, label, .Fill, .Fixed { pt: row_h }, st, move msg)
+}
+
 /// Primary capsule text call-to-action button (`accent_a -> accent_b`, verified `accent_ink`).
 pub fn primary_cta<Msg>(
     mut v: ui.View<Msg>,

@@ -203,7 +203,7 @@ test "settings active plate matches hover tab pill at every width and rail state
                 let tab = settings_tab_at(tab_ix)
                 let scene = ui.Scene.new<SettingsTestMsg>(w, 900.0)
                 let sh_props = ShellProps {
-                    active: .Settings,
+                    active_nav_ix: nav_dest_index(.Settings),
                     viewport_w: w,
                     viewport_h: 900.0,
                     rail_collapsed,
@@ -221,6 +221,7 @@ test "settings active plate matches hover tab pill at every width and rail state
                     mut scene.draft,
                     p,
                     sh_props,
+                    build_shell_nav_items("", "", ""),
                     [],
                     [],
                     |_d| .ReloadThemes,
@@ -281,7 +282,7 @@ test "settings dropdown popovers align near their triggers across tiers" {
             ui.engine.place(scene.draft.decl, w, 900.0, text, mut laid)
 
             let root = ui.key("settings-root")
-            let card = root.child("settings-layout").child("settings-scroll").child("settings-card")
+            let card = root.child("settings-layout").child("settings-scroll").child("settings-body").child("settings-card")
             if w < BP_TABLET {
                 let sheet_id = match m {
                     .Theme => root.child("theme-pop-sheet").child("theme-pop-sheet-anchor").child("theme-pop-sheet-sheet"),
@@ -348,7 +349,7 @@ test "settings dropdown popovers align near their triggers across tiers" {
     let laid_w = ui.engine.Laid.new(scene_w.draft.decl.len())
     ui.engine.place(scene_w.draft.decl, 1440.0, 900.0, text, mut laid_w)
     let root_w = ui.key("settings-root")
-    let trig_w = root_w.child("settings-layout").child("settings-scroll").child("settings-card").child("row-theme").child("ctl").child("theme-sel-wrap").child("theme-select")
+    let trig_w = root_w.child("settings-layout").child("settings-scroll").child("settings-body").child("settings-card").child("row-theme").child("ctl").child("theme-sel-wrap").child("theme-select")
     let pop_w = root_w.child("theme-pop-pos").child("theme-pop-menu")
     let .Some(tr_w) = find_node_rect(scene_w.draft.decl, laid_w, trig_w) else {
         assert false
@@ -377,7 +378,7 @@ test "settings Rescan and Clear buttons render disabled with no click action whi
         is_clearing_thumbs: false,
     }
     settings_view(mut sc_idle.draft, p, props_idle, themes, ["Blood"], .Some(0u64), folders, sc, [], st_tab, st_toggle_menu, st_theme, .ReloadThemes, .ReloadThemes, .ToggleAdaptive, .CopyToml, .ToggleGuide, st_read_mode, .ToggleRtl, .ToggleCoverOffset, st_fit, st_prefetch, .ToggleAutoHide, .Rescan, .ToggleAutoScan, .ToggleGroupFolders, .ToggleComicInfo, .ClearThumbs, .AddFolder, st_remove_folder, .ResetAll, .ResetPrefs, st_cancel, .ConfirmAction, .CancelConfirm)
-    let card_id = ui.key("settings-root").child("settings-layout").child("settings-scroll").child("settings-card")
+    let card_id = ui.key("settings-root").child("settings-layout").child("settings-scroll").child("settings-body").child("settings-card")
     let rescan_id = card_id.child("lib-header").child("lib-acts").child("rescan-btn")
     let clear_id = card_id.child("row-thumb-cache").child("row").child("ctl").child("clear-thumbs-btn")
     assert sc_idle.draft.decl.find(rescan_id).is_some()

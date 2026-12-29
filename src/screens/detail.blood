@@ -68,13 +68,11 @@ pub fn detail_overflow_actions<Msg>(
     move on_request_reset_progress: Msg,
     move on_request_remove: Msg,
 ) {
-    let item_st = v.style(menu_item_style(p, RADIUS_CARD))
-    let danger_item_st = v.style(danger_menu_item_style(p, RADIUS_CARD))
     let rule_st = v.style(hairline_divider_style(p))
-    v.button_box("opt-mark-all", "Mark All Read", .Fill, .Fixed { pt: row_h }, item_st, move on_request_mark_all_read)
-    v.button_box("opt-reset", "Reset Progress", .Fill, .Fixed { pt: row_h }, item_st, move on_request_reset_progress)
+    ui_menu_button(mut v, "opt-mark-all", "Mark All Read", p, .MenuItem, row_h, move on_request_mark_all_read)
+    ui_menu_button(mut v, "opt-reset", "Reset Progress", p, .MenuItem, row_h, move on_request_reset_progress)
     v.rect("sep", ui.Box { w: .Fill, h: .Fixed { pt: 1.0 }, style: rule_st })
-    v.button_box("opt-remove", "Remove Series", .Fill, .Fixed { pt: row_h }, danger_item_st, move on_request_remove)
+    ui_menu_button(mut v, "opt-remove", "Remove Series", p, .DangerMenuItem, row_h, move on_request_remove)
 }
 
 /// Props for the pure `detail_view` function.
@@ -226,15 +224,22 @@ pub fn detail_view<Msg>(
         align: .Start,
         justify: .Start,
     })
-    let scroll_st = v.style(scroll_stretch_style())
-    let g_scroll = v.open_scroll("detail-scroll", ui.Box {
-        w: .Fill,
-        h: .Fill,
-        style: scroll_st,
-        pad: ui.Insets.xy(pad_x, if props.hide_inline_back { SPACE_8 } else if is_phone { SPACE_16 } else { SPACE_24 }),
-        gap: SPACE_24,
-        align: .Start,
-    })
+    let (g_scroll, g_body) = open_page_shell(
+        mut v,
+        p,
+        PageShellSpec {
+            key: "detail-body",
+            scroll_key: "detail-scroll",
+            title: "",
+            top_inset: if props.hide_inline_back { SPACE_8 } else if is_phone { SPACE_16 } else { SPACE_24 },
+            bottom_inset: if props.hide_inline_back { SPACE_8 } else if is_phone { SPACE_16 } else { SPACE_24 },
+            section_gap: SPACE_24,
+            is_phone,
+            show_back: false,
+            embedded: false,
+        },
+        .None,
+    )
 
     let back_pill_sz: f32 = BTN_CHROME_SIZE
     if !props.hide_inline_back {
@@ -285,8 +290,7 @@ pub fn detail_view<Msg>(
             v.label_styled(props.status_label, status_st)
         }
         let g_acts = v.open_row("hero-actions", ui.Box { w: .Hug, h: .Hug, gap: 10.0, align: .Center, justify: .Center })
-        let cta_st = v.style(primary_cta_style(p))
-        v.button_box("continue-cta", "Continue", .Hug, .Fixed { pt: TOUCH_MIN }, cta_st, move on_continue)
+        ui_button(mut v, "continue-cta", "Continue", p, .Primary, .Chrome, is_phone, false, move on_continue)
         glass_icon_button(mut v, "more-btn", p, TOUCH_MIN, "More actions", glassy_icon_btn_style(p), on_toggle_menu()) { mut v =>
             icon_more(mut v, "more-ico", 18.0, p.ink_primary)
         }
@@ -339,8 +343,7 @@ pub fn detail_view<Msg>(
             v.end(move g_sw)
         }
         let g_acts = v.open_row("hero-actions", ui.Box { w: .Hug, h: .Hug, gap: 10.0, align: .Center })
-        let cta_st = v.style(primary_cta_style(p))
-        v.button_box("continue-cta", "Continue", .Hug, .Fixed { pt: btn_h }, cta_st, move on_continue)
+        ui_button(mut v, "continue-cta", "Continue", p, .Primary, .Regular, is_phone, false, move on_continue)
         glass_icon_button(mut v, "more-btn", p, btn_h, "More actions", glassy_icon_btn_style(p), on_toggle_menu()) { mut v =>
             icon_more(mut v, "more-ico", 18.0, p.ink_primary)
         }
@@ -422,7 +425,7 @@ pub fn detail_view<Msg>(
         continue(i + 1u64)
     }
     v.end(move g_vs)
-    v.end(move g_scroll)
+    close_page_shell(mut v, move g_scroll, move g_body)
 
     // Overflow actions: bottom action sheet on `< 640pt` phones, trigger-anchored menu on `>= 640pt`.
     if props.menu_open {
@@ -501,7 +504,7 @@ pub fn detail_overflow_sheet<Msg>(
     v.label_styled("Series Actions", sheet_title_st)
     detail_overflow_actions(mut v, p, TOUCH_MIN, move on_request_mark_all_read, move on_request_reset_progress, move on_request_remove)
     v.rect("sep-cancel", ui.Box { w: .Fill, h: .Fixed { pt: 1.0 }, style: rule_st })
-    v.button_box("opt-cancel", "Cancel", .Fill, .Fixed { pt: TOUCH_MIN }, ghost_st, on_toggle_menu())
+    ui_menu_button(mut v, "opt-cancel", "Cancel", p, .Ghost, TOUCH_MIN, on_toggle_menu())
     v.end(move g_sheet)
     v.end(move g_anchor)
     v.end(move g_scrim)

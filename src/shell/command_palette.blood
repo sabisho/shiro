@@ -82,7 +82,7 @@ pub fn switcher_modal_ranked<Msg>(
     })
     v.label_styled("Command Palette", header_title_st)
     if is_phone {
-        v.button_box("close-btn", "Close", .Hug, .Fixed { pt: TOUCH_MIN }, ghost_st, on_close())
+        ui_button(mut v, "close-btn", "Close", p, .Ghost, .Chrome, is_phone, false, on_close())
     } else {
         keycap_chip(mut v, "esc-hint", "Esc", p)
     }

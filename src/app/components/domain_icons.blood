@@ -1,16 +1,6 @@
 namespace shiro
 
-// Layer 5 domain icon dispatchers mapping app navigation/tab enums onto `src/ui/icons/icons.blood`.
-
-/// Semantic navigation icon dispatcher for `NavDest`.
-pub fn nav_dest_icon<Msg>(mut v: ui.View<Msg>, key: str, dest: NavDest, size_pt: f32, ink: ui.Color) {
-    match dest {
-        .Library => icon_library(mut v, key, size_pt, ink),
-        .Continue => icon_continue(mut v, key, size_pt, ink),
-        .Collections => icon_browse(mut v, key, size_pt, ink),
-        .Settings => icon_settings(mut v, key, size_pt, ink),
-    }
-}
+// Layer 5 domain icon dispatchers mapping app tab enums onto `src/ui/icons/icons.blood`.
 
 /// Semantic tab icon dispatcher for `SettingsTab`.
 pub fn settings_tab_icon<Msg>(mut v: ui.View<Msg>, key: str, tab: SettingsTab, size_pt: f32, ink: ui.Color) {

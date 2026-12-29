@@ -217,8 +217,12 @@ pub fn draw_app(mut s: AppState, mut v: ui.View<AppMsg>) {
     }
     let has_any_modal = s.switcher_open || s.help_open || s.settings_confirm_open || s.detail_props.confirm_dialog_open
     let browse_total = s.collections.len() + s.browse_folders.len()
+    let lib_cnt_lbl = if s.all_series_total > 0u64 { "${s.all_series_total}" } else { "" }
+    let cont_cnt_lbl = if !s.continue_items.is_empty() { "${s.continue_items.len()}" } else { "" }
+    let browse_cnt_lbl = if browse_total > 0u64 { "$browse_total" } else { "" }
+    let nav_items = build_shell_nav_items(lib_cnt_lbl, cont_cnt_lbl, browse_cnt_lbl)
     let sp = ShellProps {
-        active: s.nav,
+        active_nav_ix: nav_dest_index(s.nav),
         viewport_w: s.viewport_w,
         viewport_h: s.viewport_h,
         rail_collapsed: s.rail_collapsed,
@@ -227,9 +231,9 @@ pub fn draw_app(mut s: AppState, mut v: ui.View<AppMsg>) {
         search_query: s.search_query.clone(),
         has_modal: has_any_modal,
         has_toast: !s.toast_queue.is_empty(),
-        library_count_label: if s.all_series_total > 0u64 { "${s.all_series_total}" } else { "" },
-        continue_count_label: if !s.continue_items.is_empty() { "${s.continue_items.len()}" } else { "" },
-        collections_count_label: if browse_total > 0u64 { "$browse_total" } else { "" },
+        library_count_label: lib_cnt_lbl,
+        continue_count_label: cont_cnt_lbl,
+        collections_count_label: browse_cnt_lbl,
         unread_count_label: if s.unread_total > 0u64 { "${s.unread_total}" } else { "" },
         completed_count_label: if s.completed_total > 0u64 { "${s.completed_total}" } else { "" },
         active_filter: s.filter,
@@ -252,9 +256,10 @@ pub fn draw_app(mut s: AppState, mut v: ui.View<AppMsg>) {
         mut v,
         s.palette,
         sp,
+        nav_items,
         s.collections,
         s.browse_folders,
-        |dest| AppMsg.Nav { dest },
+        |ix| AppMsg.Nav { dest: nav_dest_at(ix) },
         |filter| AppMsg.FilterBy { filter },
         || AppMsg.ToggleRail,
         || AppMsg.ToggleDrawer,

@@ -14,57 +14,16 @@ pub const DOCK_INSET: f32 = 12.0
 pub const NAV_DEST_COUNT: u64 = 4u64
 priv const RAIL_MAIN_COUNT: u64 = 3u64
 
-/// Primary navigation destinations (capped at 4 to keep Phone bottom dock clean).
-@derive(Copy, Eq, Hash, Show)
-pub enum NavDest {
-    Library
-    Continue
-    Collections
-    Settings
-}
-
-/// Human-friendly label for a navigation destination (zero jargon).
-@budget(max_heap_allocs: 0)
-pub fn NavDest.label(d: NavDest) -> str {
-    match d {
-        .Library => "Library",
-        .Continue => "Continue",
-        .Collections => "Collections",
-        .Settings => "Settings",
-    }
-}
-
-/// Label used on the Phone bottom dock (matches `NavDest.label()` everywhere).
-@budget(max_heap_allocs: 0)
-pub fn NavDest.dock_label(d: NavDest) -> str {
-    d.label()
-}
-
-/// Indexed accessor for the 4 canonical navigation destinations.
-@budget(max_heap_allocs: 0)
-pub fn nav_dest_at(ix: u64) -> NavDest {
-    match ix {
-        0u64 => .Library,
-        1u64 => .Continue,
-        2u64 => .Collections,
-        _ => .Settings,
-    }
-}
-
-/// Numeric index of `d` for sliding selection-plate springs.
-@budget(max_heap_allocs: 0)
-pub fn nav_dest_index(d: NavDest) -> u64 {
-    match d {
-        .Library => 0u64,
-        .Continue => 1u64,
-        .Collections => 2u64,
-        .Settings => 3u64,
-    }
+/// Generic navigation destination descriptor consumed by `shell_frame` (zero domain `NavDest`).
+pub struct ShellNavItem {
+    pub label: str
+    pub count_label: str = ""
+    pub icon: ShellNavIcon = .Grid
 }
 
 /// Props controlling the 3-tier adaptive shell chrome.
 pub struct ShellProps {
-    pub active: NavDest
+    pub active_nav_ix: u64 = 0u64
     pub viewport_w: f32
     pub viewport_h: f32
     pub rail_collapsed: bool = false
@@ -88,16 +47,6 @@ pub struct ShellProps {
     pub backdrop_override: Option<ui.Style> = .None
     /// When true on Tablet or collapsed Desktop, renders a Back pill inside `topbar-anchor` beside `☰` / expand.
     pub show_back_btn: bool = false
-}
-
-/// Returns the dynamic count label for `dest`, if provided.
-pub fn shell_count_label(props: ShellProps, dest: NavDest) -> str {
-    match dest {
-        .Library => props.library_count_label.clone(),
-        .Continue => props.continue_count_label.clone(),
-        .Collections => props.collections_count_label.clone(),
-        .Settings => "",
-    }
 }
 
 /// Explicitly counts simultaneous frosted overlays so the shell never exceeds `MAX_FROSTED` (8).
@@ -178,10 +127,9 @@ priv fn shell_nav_row<Msg>(
     mut v: ui.View<Msg>,
     key: str,
     p: ThemePalette,
-    dest: NavDest,
+    item: ShellNavItem,
     active: bool,
     use_shared_plate: bool,
-    count_label: str,
     min_h: f32,
     move on_press: Msg,
 ) {
@@ -197,40 +145,42 @@ priv fn shell_nav_row<Msg>(
         w: .Fill,
         h: .Fixed { pt: min_h },
         style: row_st,
-        pad: ui.Insets.xy(12.0, 0.0),
-        gap: 10.0,
+        pad: ui.Insets.xy(SPACE_12, SPACE_0),
+        gap: SPACE_12,
         align: .Center,
         justify: .SpaceBetween,
     })
     v.describe(if active { ui.SELECTABLE | ui.SELECTED } else { ui.SELECTABLE }, "")
     v.on_click(move on_press)
-    let g_left = v.open_row("left", ui.Box { w: .Hug, h: .Hug, gap: 10.0, align: .Center })
-    nav_dest_icon(mut v, "ico", dest, 16.0, ico_ink)
-    v.label_styled(dest.label(), label_st)
+    let g_left = v.open_row("left", ui.Box { w: .Hug, h: .Hug, gap: SPACE_12, align: .Center })
+    shell_nav_icon(mut v, "ico", item.icon, 16.0, ico_ink)
+    v.label_styled(item.label, label_st)
     v.end(move g_left)
-    if !count_label.is_empty() {
-        v.label_styled(count_label, count_st)
+    if !item.count_label.is_empty() {
+        v.label_styled(item.count_label, count_st)
     }
     v.end(move g)
 }
 
-/// Shared main nav list (`Library · Continue · Collections`) with a single vertical `LEAD`/`TRAIL` sliding plate.
+/// Shared main nav list (first 3 generic items) with a single vertical `LEAD`/`TRAIL` sliding plate.
 priv fn shell_main_nav_list<Msg>(
     mut v: ui.View<Msg>,
     key: str,
     p: ThemePalette,
-    props: ShellProps,
+    nav_items: [ShellNavItem],
+    active_nav_ix: u64,
     row_h: f32,
-    on_nav: |NavDest| -> Msg from {},
+    on_nav_ix: |u64| -> Msg from {},
 ) {
-    let gap: f32 = 4.0
+    let gap: f32 = SPACE_4
     let step = row_h + gap
-    let total_h = row_h * RAIL_MAIN_COUNT.to_f32() + gap * (RAIL_MAIN_COUNT - 1u64).to_f32()
-    let main_active = !(props.active is .Settings)
-    let target = if main_active { nav_dest_index(props.active).to_f32() } else { 0.0 }
+    let count = std.num.min<u64>(nav_items.len(), RAIL_MAIN_COUNT)
+    let total_h = if count == 0u64 { 0.0 } else { row_h * count.to_f32() + gap * (count - 1u64).to_f32() }
+    let main_active = active_nav_ix < count
+    let target = if main_active { active_nav_ix.to_f32() } else { 0.0 }
     let lead = v.spring("${key}-lead", target, motion.LEAD)
     let trail = v.spring("${key}-trail", target, motion.TRAIL)
-    let (top_ix, bot_ix) = sliding_plate_span(lead, trail, RAIL_MAIN_COUNT)
+    let (top_ix, bot_ix) = sliding_plate_span(lead, trail, count)
     let top_pad = ui.nonneg_f32(top_ix * step)
     let plate_h = ui.nonneg_f32((bot_ix - top_ix + 1.0) * step - gap)
     let plate_st = v.style(sliding_plate_style(p, RADIUS_CARD, .Squircle))
@@ -255,16 +205,9 @@ priv fn shell_main_nav_list<Msg>(
     }
     let g_items = v.open_col("items", ui.Box { w: .Fill, h: .Hug, gap })
     loop (i: u64 = 0u64) {
-        if i >= RAIL_MAIN_COUNT { break }
-        let dest = nav_dest_at(i)
-        let active = props.active == dest
-        let count_lbl = match dest {
-            .Library => props.library_count_label,
-            .Continue => props.continue_count_label,
-            .Collections => props.collections_count_label,
-            .Settings => "",
-        }
-        shell_nav_row(mut v, "nav-$i", p, dest, active, true, count_lbl, row_h, on_nav(dest))
+        if i >= count { break }
+        let active = active_nav_ix == i
+        shell_nav_row(mut v, "nav-$i", p, nav_items[i], active, true, row_h, on_nav_ix(i))
         continue(i + 1u64)
     }
     v.end(move g_items)
@@ -277,13 +220,14 @@ priv fn shell_rail_contents<Msg>(
     key_prefix: str,
     p: ThemePalette,
     props: ShellProps,
+    nav_items: [ShellNavItem],
     top_collections: [CollectionRow],
     top_folders: [BrowseFolderRow],
     row_h: f32,
     header_btn_label: str,
     on_header_action: || -> Msg from {},
     header_is_close: bool,
-    on_nav: |NavDest| -> Msg from {},
+    on_nav_ix: |u64| -> Msg from {},
     on_filter_status: |SeriesFilter| -> Msg from {},
     on_open_switcher: || -> Msg from {},
     show_switcher_hint: bool,
@@ -321,17 +265,17 @@ priv fn shell_rail_contents<Msg>(
     v.label_styled("Library", hd_st)
     v.end(move g_hd)
 
-    shell_main_nav_list(mut v, "${key_prefix}-main-nav", p, props, row_h, on_nav)
+    shell_main_nav_list(mut v, "${key_prefix}-main-nav", p, nav_items, props.active_nav_ix, row_h, on_nav_ix)
 
     v.rect("grp-rule-1", ui.Box { w: .Fill, h: .Fixed { pt: 1.0 }, style: rule_st })
-    let g_shd = v.open_row("status-hd", ui.Box { w: .Fill, h: .Hug, pad: ui.Insets.xy(12.0, 0.0) })
+    let g_shd = v.open_row("status-hd", ui.Box { w: .Fill, h: .Hug, pad: ui.Insets.xy(SPACE_12, SPACE_0) })
     v.label_styled("Status", hd_st)
     v.end(move g_shd)
     let status_active_st = v.style(sliding_plate_style(p, RADIUS_CARD, .Squircle))
     let active_meta_st = v.style(text_style(p, FONT_META, ui.FACE_SEMIBOLD, FONT_META * 1.2, p.ink_primary))
     let active_count_st = v.style(tabular_text_style(p, FONT_META, ui.FACE_SEMIBOLD, FONT_META * 1.2, p.accent_highlight))
-    let unread_active = props.active is .Library && props.active_filter is .Unread
-    let done_active = props.active is .Library && props.active_filter is .Completed
+    let unread_active = props.active_nav_ix == 0u64 && props.active_filter is .Unread
+    let done_active = props.active_nav_ix == 0u64 && props.active_filter is .Completed
     let g_urow = v.open_row("status-unread", ui.Box {
         w: .Fill,
         h: .Fixed { pt: row_h - 4.0 },
@@ -376,7 +320,7 @@ priv fn shell_rail_contents<Msg>(
         let col = top_collections[ci]
         let cid = col.id
         let is_col_active = match props.active_filter {
-            .Collection { id } => props.active is .Library && id == cid,
+            .Collection { id } => props.active_nav_ix == 0u64 && id == cid,
             _ => false,
         }
         let g_cr = v.open_row("top-col-$cid", ui.Box {
@@ -402,7 +346,7 @@ priv fn shell_rail_contents<Msg>(
         let fld = top_folders[fi]
         let fid = fld.id
         let is_fld_active = match props.active_filter {
-            .Folder { id } => props.active is .Library && id == fid,
+            .Folder { id } => props.active_nav_ix == 0u64 && id == fid,
             _ => false,
         }
         let g_fr = v.open_row("top-fld-$fid", ui.Box {
@@ -431,7 +375,7 @@ priv fn shell_rail_contents<Msg>(
         justify: .SpaceBetween,
     })
     v.describe_click_label("Open Collections and Folders")
-    v.on_click(on_nav(.Collections))
+    v.on_click(on_nav_ix(2u64))
     v.label_styled("Browse all", muted_st)
     if !props.collections_count_label.is_empty() {
         v.label_styled(props.collections_count_label, muted_st)
@@ -458,8 +402,11 @@ priv fn shell_rail_contents<Msg>(
         keycap_chip(mut v, "ctrl-k", switcher_shortcut_label(), p)
         v.end(move g_sw)
     }
-    let set_active = props.active is .Settings
-    shell_nav_row(mut v, "nav-settings", p, .Settings, set_active, false, "", row_h, on_nav(.Settings))
+    if nav_items.len() > RAIL_MAIN_COUNT {
+        let foot_ix = RAIL_MAIN_COUNT
+        let set_active = props.active_nav_ix == foot_ix
+        shell_nav_row(mut v, "nav-settings", p, nav_items[foot_ix], set_active, false, row_h, on_nav_ix(foot_ix))
+    }
     v.end(move g_foot)
 }
 
@@ -515,9 +462,10 @@ pub fn shell_frame<Msg>(
     mut v: ui.View<Msg>,
     p: ThemePalette,
     props: ShellProps,
+    nav_items: [ShellNavItem],
     top_collections: [CollectionRow],
     top_folders: [BrowseFolderRow],
-    on_nav: |NavDest| -> Msg from {},
+    on_nav_ix: |u64| -> Msg from {},
     on_filter_status: |SeriesFilter| -> Msg from {},
     on_toggle_rail: || -> Msg from {},
     on_toggle_drawer: || -> Msg from {},
@@ -612,13 +560,14 @@ pub fn shell_frame<Msg>(
                     "desk",
                     p,
                     props,
+                    nav_items,
                     top_collections,
                     top_folders,
                     40.0,
                     "Hide sidebar",
                     on_toggle_rail,
                     false,
-                    on_nav,
+                    on_nav_ix,
                     on_filter_status,
                     on_open_switcher,
                     true,
@@ -712,13 +661,14 @@ pub fn shell_frame<Msg>(
                     "tab",
                     p,
                     props,
+                    nav_items,
                     top_collections,
                     top_folders,
                     TOUCH_MIN,
                     "Close menu",
                     on_toggle_drawer,
                     true,
-                    on_nav,
+                    on_nav_ix,
                     on_filter_status,
                     on_open_switcher,
                     true,
@@ -754,35 +704,35 @@ pub fn shell_frame<Msg>(
                 plate_prefix: "dock",
                 grid_key: "dock-items",
                 spring_prefix: "dock",
-                count: NAV_DEST_COUNT,
-                active_ix: nav_dest_index(props.active),
+                count: nav_items.len(),
+                active_ix: props.active_nav_ix,
                 height_pt: BOTTOM_NAV_H,
-                bar_pad: 6.0,
-                cell_pad_x: 2.0,
+                bar_pad: SPACE_4,
+                cell_pad_x: SPACE_2,
             }
             let (g_dock, g_ditems) = open_sliding_pill_bar(mut v, p, dock_spec)
             loop (i: u64 = 0u64) {
-                if i >= NAV_DEST_COUNT { break }
-                let dest = nav_dest_at(i)
-                let active = props.active == dest
+                if i >= nav_items.len() { break }
+                let item = nav_items[i]
+                let active = props.active_nav_ix == i
                 let ink = if active { p.ink_primary } else { p.ink_muted }
                 let ico_ink = if active { p.accent_highlight } else { p.ink_muted }
                 let lbl_st = v.style(text_style(p, FONT_META, ui.FACE_SEMIBOLD, FONT_META * 1.1, ink))
-                let g_slot = open_pill_slot(mut v, "dock", i, 2.0)
+                let g_slot = open_pill_slot(mut v, "dock", i, SPACE_2)
                 let g_item = v.open_col("dock-$i", ui.Box {
                     w: .Fill,
                     h: .Fill,
                     min_w: TOUCH_MIN,
                     min_h: TOUCH_MIN,
                     style: dock_idle_st,
-                    gap: 3.0,
+                    gap: SPACE_4,
                     align: .Center,
                     justify: .Center,
                 })
                 v.describe(if active { ui.SELECTABLE | ui.SELECTED } else { ui.SELECTABLE }, "")
-                v.on_click(on_nav(dest))
-                nav_dest_icon(mut v, "ico", dest, 17.0, ico_ink)
-                v.label_styled(dest.dock_label(), lbl_st)
+                v.on_click(on_nav_ix(i))
+                shell_nav_icon(mut v, "ico", item.icon, 17.0, ico_ink)
+                v.label_styled(item.label, lbl_st)
                 v.end(move g_item)
                 v.end(move g_slot)
                 continue(i + 1u64)

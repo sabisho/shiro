@@ -200,8 +200,8 @@ priv fn setting_button_row<Msg>(
     subtitle: str,
     btn_key: str,
     btn_label: str,
-    btn_h: f32,
-    btn_style: ui.StyleId,
+    variant: ButtonVariant,
+    is_phone: bool,
     disabled: bool,
     show_divider: bool,
     move on_click: Msg,
@@ -210,23 +210,23 @@ priv fn setting_button_row<Msg>(
     let sub_st = v.style(text_style(p, FONT_META, ui.FACE_REGULAR, FONT_META * 1.35, p.ink_muted))
     let rule_st = v.style(hairline_divider_style(p))
 
-    let g = v.open_col(key, ui.Box { w: .Fill, h: .Hug, gap: 0.0 })
+    let g = v.open_col(key, ui.Box { w: .Fill, h: .Hug, gap: SPACE_0 })
     let g_row = v.open_row("row", ui.Box {
         w: .Fill,
         min_h: 56.0,
-        pad: ui.Insets.xy(0.0, 12.0),
-        gap: 16.0,
+        pad: ui.Insets.xy(SPACE_0, SPACE_12),
+        gap: SPACE_16,
         align: .Center,
         justify: .SpaceBetween,
     })
-    let g_txt = v.open_col("text", ui.Box { w: .Fill, h: .Hug, gap: 3.0, align: .Start })
+    let g_txt = v.open_col("text", ui.Box { w: .Fill, h: .Hug, gap: SPACE_4, align: .Start })
     v.label_styled(title, title_st)
     if !subtitle.is_empty() {
         v.text("sub", subtitle, sub_st)
     }
     v.end(move g_txt)
-    let g_ctl = v.open_row("ctl", ui.Box { w: .Hug, h: .Hug, gap: 8.0, align: .Center })
-    action_button(mut v, btn_key, btn_label, p, btn_h, btn_style, disabled, move on_click)
+    let g_ctl = v.open_row("ctl", ui.Box { w: .Hug, h: .Hug, gap: SPACE_8, align: .Center })
+    ui_button(mut v, btn_key, btn_label, p, variant, .Regular, is_phone, disabled, move on_click)
     v.end(move g_ctl)
     v.end(move g_row)
     if show_divider {
@@ -427,15 +427,22 @@ pub fn settings_view<Msg>(
     }
     close_sliding_pill_bar(mut v, move g_tab_bar, move g_tab_grid)
 
-    let scroll_st = v.style(scroll_stretch_style())
-    let g_scroll = v.open_scroll("settings-scroll", ui.Box {
-        w: .Fill,
-        h: .Fill,
-        style: scroll_st,
-        pad: ui.Insets.xy(0.0, if is_phone { 12.0 } else { 18.0 }),
-        gap: 18.0,
-        align: .Start,
-    })
+    let (g_scroll, g_body) = open_page_shell(
+        mut v,
+        p,
+        PageShellSpec {
+            key: "settings-body",
+            scroll_key: "settings-scroll",
+            title: "",
+            top_inset: if is_phone { SPACE_12 } else { SPACE_16 },
+            bottom_inset: if is_phone { SPACE_12 } else { SPACE_16 },
+            section_gap: SPACE_16,
+            is_phone,
+            show_back: false,
+            embedded: true,
+        },
+        .None,
+    )
 
     // 2. ONE full-width `.glass-slab` section card (stable unkeyed container prevents flicker/jitter)
     let g_card = v.open_col("settings-card", ui.Box {
@@ -506,7 +513,7 @@ pub fn settings_view<Msg>(
                 || on_toggle_menu(.Theme),
             )
             v.end(move g_tsel)
-            v.button_box("reload-themes", "Reload", .Hug, .Fixed { pt: btn_h }, ghost_st, move on_reload_themes)
+            ui_button(mut v, "reload-themes", "Reload", p, .Ghost, .Regular, is_phone, false, move on_reload_themes)
             v.end(move g_tctl)
             v.end(move g_tr)
             v.rect("rule-theme", ui.Box { w: .Fill, h: .Fixed { pt: 1.0 }, style: rule_st })
@@ -558,8 +565,8 @@ pub fn settings_view<Msg>(
                 }
                 v.text("guide-line-1", "Drop a custom theme file in your themes folder and select Reload above.", body_st)
                 let g_gbtns = v.open_row("guide-acts", ui.Box { w: .Hug, h: .Hug, gap: 6.0, align: .Center })
-                v.button_box("open-themes-dir", "Open Themes Folder", .Hug, .Fixed { pt: btn_h }, ghost_st, move on_open_themes_folder)
-                v.button_box("copy-toml", "Copy", .Hug, .Fixed { pt: btn_h }, ghost_st, move on_copy_toml)
+                ui_button(mut v, "open-themes-dir", "Open Themes Folder", p, .Ghost, .Regular, is_phone, false, move on_open_themes_folder)
+                ui_button(mut v, "copy-toml", "Copy", p, .Ghost, .Regular, is_phone, false, move on_copy_toml)
                 v.end(move g_gbtns)
                 v.end(move g_ghdr)
                 let g_code = v.open_col("guide-toml-box", ui.Box {
@@ -682,8 +689,8 @@ pub fn settings_view<Msg>(
             v.label_styled("Library", section_st)
             let g_lacts = v.open_row("lib-acts", ui.Box { w: .Hug, h: .Hug, gap: 8.0, align: .Center })
             let rescan_label = if props.is_scanning { "Scanning…" } else { "Rescan" }
-            action_button(mut v, "rescan-btn", rescan_label, p, btn_h, ghost_st, props.is_scanning, move on_rescan)
-            v.button_box("add-folder", "Add Folder", .Hug, .Fixed { pt: btn_h }, cta_st, move on_add_folder)
+            ui_button(mut v, "rescan-btn", rescan_label, p, .Ghost, .Regular, is_phone, props.is_scanning, move on_rescan)
+            ui_button(mut v, "add-folder", "Add Folder", p, .Primary, .Regular, is_phone, false, move on_add_folder)
             v.end(move g_lacts)
             v.end(move g_lh)
 
@@ -717,7 +724,7 @@ pub fn settings_view<Msg>(
                         v.label_styled(folder.series_count_label, meta_st)
                     }
                     v.end(move g_fl)
-                    v.button_box("remove-$fid", "Remove", .Hug, .Fixed { pt: btn_h }, danger_st, on_request_remove_folder(fid))
+                    ui_button(mut v, "remove-$fid", "Remove", p, .Danger, .Regular, is_phone, false, on_request_remove_folder(fid))
                     v.end(move g_fc)
                     v.rect("rule", ui.Box { w: .Fill, h: .Fixed { pt: 1.0 }, style: rule_st })
                     v.end(move g_fr)
@@ -785,8 +792,8 @@ pub fn settings_view<Msg>(
                 props.thumb_cache_label,
                 "clear-thumbs-btn",
                 if props.is_clearing_thumbs { "Clearing…" } else { "Clear" },
-                btn_h,
-                ghost_st,
+                .Ghost,
+                is_phone,
                 props.is_clearing_thumbs,
                 true,
                 move on_clear_thumbs,
@@ -799,8 +806,8 @@ pub fn settings_view<Msg>(
                 "Clear saved page positions across your library.",
                 "reset-all-btn",
                 "Reset Progress",
-                btn_h,
-                danger_st,
+                .Danger,
+                is_phone,
                 false,
                 false,
                 move on_request_reset_all,
@@ -879,18 +886,18 @@ pub fn settings_view<Msg>(
             v.label_styled("Default Preferences", row_title_st)
             v.text("sub", "Restore default appearance, reader, and library settings.", meta_st)
             v.end(move g_rtxt)
-            v.button_box("reset-prefs-btn", "Reset Preferences", .Hug, .Fixed { pt: btn_h }, ghost_st, move on_request_reset_prefs)
+            ui_button(mut v, "reset-prefs-btn", "Reset Preferences", p, .Ghost, .Regular, is_phone, false, move on_request_reset_prefs)
             v.end(move g_rd)
         }
     }
 
     v.end(move g_card)
-    v.end(move g_scroll)
+    close_page_shell(mut v, move g_scroll, move g_body)
     v.end(move g_layout)
 
     // Dropdown menus: bottom action sheets on `< 640pt` phones, trigger-anchored popovers on `>= 640pt`.
     let card_pad: f32 = if is_phone { 16.0 } else { 24.0 }
-    let header_h: f32 = FONT_PAGE_TITLE * 1.15 + (if is_phone { 12.0 } else { 16.0 }) + tab_bar_h + (if is_phone { 12.0 } else { 18.0 })
+    let header_h: f32 = FONT_PAGE_TITLE * 1.15 + (if is_phone { SPACE_12 } else { SPACE_16 }) + tab_bar_h + (if is_phone { SPACE_12 } else { SPACE_16 })
     let content_w = shell_content_width(props.viewport_w, props.rail_collapsed)
     let inner_h = ui.nonneg_f32(props.viewport_h - shell_content_top_inset(props.viewport_w, false) - shell_content_bottom_inset(props.viewport_w))
     if !is_phone {

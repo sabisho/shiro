@@ -309,3 +309,22 @@ pub fn icon_chevron_dropdown<Msg>(mut v: ui.View<Msg>, key: str, size_pt: f32, o
         }
     }
 }
+
+/// Generic navigation icon role owned by `app-ui` (zero domain enums).
+@derive(Copy, Eq, Hash, Show)
+pub enum ShellNavIcon {
+    Grid
+    Clock
+    Bookmark
+    Sliders
+}
+
+/// Renders a generic navigation icon for `ShellNavIcon`.
+pub fn shell_nav_icon<Msg>(mut v: ui.View<Msg>, key: str, icon: ShellNavIcon, size_pt: f32, ink: ui.Color) {
+    match icon {
+        .Grid => icon_library(mut v, key, size_pt, ink),
+        .Clock => icon_continue(mut v, key, size_pt, ink),
+        .Bookmark => icon_browse(mut v, key, size_pt, ink),
+        .Sliders => icon_settings(mut v, key, size_pt, ink),
+    }
+}

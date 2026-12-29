@@ -58,6 +58,8 @@ pub enum ButtonVariant {
     Primary
     Ghost
     Danger
+    MenuItem
+    DangerMenuItem
 }
 
 /// Closed semantic button sizing roles.

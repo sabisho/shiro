@@ -9,7 +9,7 @@ pub fn brand_mark<Msg>(
     p: ThemePalette,
     size_pt: f32,
 ) {
-    let mark_st = v.style(brand_mark_style(p))
+    let mark_st = v.style(accent_tile_style(p, RADIUS_BRAND_MARK))
     let mark_ink = p.accent_ink
     v.row(key, ui.Box {
         w: .Fixed { pt: size_pt },

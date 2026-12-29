@@ -1,0 +1,86 @@
+namespace shiro
+
+// Domain navigation destinations mapped onto generic `ShellNavItem` structs consumed by `shell/frame.blood`.
+
+/// Primary navigation destinations (capped at 4 to keep Phone bottom dock clean).
+@derive(Copy, Eq, Hash, Show)
+pub enum NavDest {
+    Library
+    Continue
+    Collections
+    Settings
+}
+
+/// Human-friendly label for a navigation destination (zero jargon).
+@budget(max_heap_allocs: 0)
+pub fn NavDest.label(d: NavDest) -> str {
+    match d {
+        .Library => "Library",
+        .Continue => "Continue",
+        .Collections => "Collections",
+        .Settings => "Settings",
+    }
+}
+
+/// Label used on the Phone bottom dock (matches `NavDest.label()` everywhere).
+@budget(max_heap_allocs: 0)
+pub fn NavDest.dock_label(d: NavDest) -> str {
+    d.label()
+}
+
+/// Indexed accessor for the 4 canonical navigation destinations.
+@budget(max_heap_allocs: 0)
+pub fn nav_dest_at(ix: u64) -> NavDest {
+    match ix {
+        0u64 => .Library,
+        1u64 => .Continue,
+        2u64 => .Collections,
+        _ => .Settings,
+    }
+}
+
+/// Numeric index of `d` for sliding selection-plate springs.
+@budget(max_heap_allocs: 0)
+pub fn nav_dest_index(d: NavDest) -> u64 {
+    match d {
+        .Library => 0u64,
+        .Continue => 1u64,
+        .Collections => 2u64,
+        .Settings => 3u64,
+    }
+}
+
+/// Maps a `NavDest` onto its generic `app-ui` icon role.
+@budget(max_heap_allocs: 0)
+pub fn nav_dest_shell_icon(d: NavDest) -> ShellNavIcon {
+    match d {
+        .Library => .Grid,
+        .Continue => .Clock,
+        .Collections => .Bookmark,
+        .Settings => .Sliders,
+    }
+}
+
+/// Builds the 4 generic `ShellNavItem` entries consumed by `shell_frame`.
+pub fn build_shell_nav_items(
+    library_count_label: str,
+    continue_count_label: str,
+    collections_count_label: str,
+) -> Vec<ShellNavItem> {
+    [
+        ShellNavItem { label: NavDest.Library.label(), count_label: library_count_label.clone(), icon: .Grid },
+        ShellNavItem { label: NavDest.Continue.label(), count_label: continue_count_label.clone(), icon: .Clock },
+        ShellNavItem { label: NavDest.Collections.label(), count_label: collections_count_label.clone(), icon: .Bookmark },
+        ShellNavItem { label: NavDest.Settings.label(), count_label: "", icon: .Sliders },
+    ]
+}
+
+/// Returns the dynamic count label for `dest`, if provided.
+pub fn shell_count_label(props: ShellProps, dest: NavDest) -> str {
+    match dest {
+        .Library => props.library_count_label.clone(),
+        .Continue => props.continue_count_label.clone(),
+        .Collections => props.collections_count_label.clone(),
+        .Settings => "",
+    }
+}

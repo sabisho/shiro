@@ -218,13 +218,22 @@ pub fn library_view<Msg>(
         align: .Start,
         justify: .Start,
     })
-    let g_scroll = v.open_scroll("library-scroll", ui.Box {
-        w: .Fill,
-        h: .Fill,
-        style: scroll_st,
-        gap: SPACE_24,
-        align: .Start,
-    })
+    let (g_scroll, g_body) = open_page_shell(
+        mut v,
+        p,
+        PageShellSpec {
+            key: "library-body",
+            scroll_key: "library-scroll",
+            title: "",
+            top_inset: SPACE_0,
+            bottom_inset: SPACE_0,
+            section_gap: SPACE_24,
+            is_phone,
+            show_back: false,
+            embedded: true,
+        },
+        .None,
+    )
 
     // Non-blocking inline warnings (scan / codec notices) with dismiss control
     if !warnings.is_empty() {
@@ -265,7 +274,7 @@ pub fn library_view<Msg>(
             },
             move on_add_folder,
         )
-        v.end(move g_scroll)
+        close_page_shell(mut v, move g_scroll, move g_body)
         v.end(move g_root)
         return
     }
@@ -384,7 +393,7 @@ pub fn library_view<Msg>(
         }
         v.label_styled(empty_msg, body_st)
         if props.has_active_filter || !props.search_query.is_empty() {
-            v.button_box("clear-filters-btn", "Clear Filters", .Hug, .Fixed { pt: btn_h }, ghost_st, move on_clear_filters)
+            ui_button(mut v, "clear-filters-btn", "Clear Filters", p, .Ghost, .Regular, is_phone, false, move on_clear_filters)
         }
         v.end(move g_fe)
     } else {
@@ -442,7 +451,7 @@ pub fn library_view<Msg>(
         v.end(move g_grid)
     }
 
-    v.end(move g_scroll)
+    close_page_shell(mut v, move g_scroll, move g_body)
 
     // Hoisted Filter/Sort menus: bottom action sheets on `< 640pt` phones, anchored popovers on `>= 640pt`.
     let content_w = shell_content_width(props.viewport_w, props.rail_collapsed)

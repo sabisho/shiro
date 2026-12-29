@@ -447,9 +447,9 @@ pub fn unread_badge_style(p: ThemePalette) -> ui.Style {
     }
 }
 
-/// Subtle brand mark tile style (`RADIUS_BRAND_MARK` squircle).
+/// Subtle accent-gradient tile style (used for brand marks / decorative emblems).
 @budget(max_heap_allocs: 0)
-pub fn brand_mark_style(p: ThemePalette) -> ui.Style {
+pub fn accent_tile_style(p: ThemePalette, radius: f32) -> ui.Style {
     ui.Style {
         bg: .Some(p.accent_a),
         gradient: .Some(ui.Gradient {
@@ -458,7 +458,7 @@ pub fn brand_mark_style(p: ThemePalette) -> ui.Style {
             vertical: true,
             rim_alpha: 0.0,
         }),
-        radius: RADIUS_BRAND_MARK,
+        radius,
         corners: .Squircle,
         color: .Some(p.accent_ink),
         shadow_blur: 12.0,
@@ -812,6 +812,8 @@ pub fn button_variant_style(p: ThemePalette, variant: ButtonVariant) -> ui.Style
         .Primary => primary_cta_style(p),
         .Ghost => ghost_btn_style(p),
         .Danger => danger_btn_style(p),
+        .MenuItem => menu_item_style(p, RADIUS_CARD),
+        .DangerMenuItem => danger_menu_item_style(p, RADIUS_CARD),
     }
 }
 
