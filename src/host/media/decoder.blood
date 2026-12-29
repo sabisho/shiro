@@ -156,6 +156,82 @@ pub fn decode_page_into(bytes: [u8], max_px: u64, mut out: Vec<u8>) -> (u32, u32
     (hdr.w, hdr.h)
 }
 
+/// Metadata returned by `decode_page_scaled_into`.
+/// `w, h` are the decoded pixel dimensions; `full_w, full_h` are the source's true dimensions.
+@derive(Copy, Eq, Show)
+pub struct DecodedPageMeta {
+    pub w: u32,
+    pub h: u32,
+    pub full_w: u32,
+    pub full_h: u32,
+    pub scale: u32,
+    pub is_full_res: bool,
+}
+
+/// Returns `true` if `bytes` begin with a JPEG SOI marker (`0xFF 0xD8`).
+@budget(max_heap_allocs: 0)
+pub fn is_jpeg_magic(bytes: [u8]) -> bool {
+    bytes.len() >= 2 && bytes[0] == 0xFFu8 && bytes[1] == 0xD8u8
+}
+
+/// Picks the smallest JPEG DCT scale (in eighths: 1, 2, 4, or 8) whose decoded width
+/// stays `>= target_px_w`. Returns `8` (full res) when `target_px_w == 0` or `src_w <= target_px_w`.
+@budget(max_heap_allocs: 0)
+pub fn choose_jpeg_page_scale(src_w: u32, target_px_w: u32) -> u32 {
+    if target_px_w == 0u32 || src_w <= target_px_w { return 8u32 }
+    if src_w / 8u32 >= target_px_w { return 1u32 }
+    if src_w / 4u32 >= target_px_w { return 2u32 }
+    if src_w / 2u32 >= target_px_w { return 4u32 }
+    8u32
+}
+
+/// Decodes a full manga page (PNG, JPEG, or WebP) into caller-owned RGBA8 buffer `out`
+/// using O(1) magic-byte filtering. For large JPEGs when `target_px_w > 0`, selects a
+/// power-of-two DCT scale that never drops below `target_px_w` while returning true
+/// `(full_w, full_h)` so layout heights never shift on zoom.
+pub fn decode_page_scaled_into(
+    bytes: [u8],
+    max_px: u64,
+    target_px_w: u32,
+    mut out: Vec<u8>,
+) -> DecodedPageMeta fails { MediaError } {
+    if is_avif_magic(bytes) || is_jxl_magic(bytes) || !is_supported_image_magic(bytes) {
+        fail .UnsupportedCodec
+    }
+    if target_px_w > 0u32 && is_jpeg_magic(bytes) {
+        let caps = make_caps(max_px)
+        let hdr = image.inspect(bytes, caps) catch { e => fail map_image_error(e) }
+        if !is_allowed_format(hdr.format) {
+            fail .UnsupportedCodec
+        }
+        let px = hdr.w.to_u64() * hdr.h.to_u64()
+        if px == 0 || px > caps.max_pixels {
+            fail .TooLarge { w: hdr.w, h: hdr.h }
+        }
+        let scale = choose_jpeg_page_scale(hdr.w, target_px_w)
+        out.clear()
+        let opts = image.JpegOptions { scale, conversion: .Pillow }
+        let (dw, dh) = image.decode_jpeg_into(bytes, caps, opts, mut out) catch { e => fail map_image_error(e) }
+        return DecodedPageMeta {
+            w: dw,
+            h: dh,
+            full_w: hdr.w,
+            full_h: hdr.h,
+            scale,
+            is_full_res: scale == 8u32,
+        }
+    }
+    let (dw, dh) = decode_page_into(bytes, max_px, mut out)?
+    DecodedPageMeta {
+        w: dw,
+        h: dh,
+        full_w: dw,
+        full_h: dh,
+        scale: 8u32,
+        is_full_res: true,
+    }
+}
+
 /// Decodes a full manga page (PNG, JPEG, or WebP) into RGBA8, checking magic bytes and caps.
 pub fn decode_page(bytes: [u8], max_px: u64) -> DecodedImage fails { MediaError } {
     let out: Vec<u8> = []

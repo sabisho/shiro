@@ -103,8 +103,53 @@ pub fn ensure_webtoon_height_cache(mut s: AppState) -> f32 {
     s.wt_height_cache.total_h()
 }
 
-/// Removes evicted GPU `ui.ImageId` handles from the zero-alloc integer-keyed page map.
-pub fn clear_reader_page_images_by_id(mut page_images: Map<u64, ui.ImageId>, evicted: [ui.ImageId]) {
+/// Computes target pixel width for HiDPI-aware JPEG DCT scaling.
+/// Returns `0` (request full-res `8/8`) when `zoom > 1.0`.
+@budget(max_heap_allocs: 0)
+pub fn compute_reader_target_px_w(mode: ReadMode, viewport_w: f32, backing_scale: f32, zoom: f32) -> u32 {
+    if zoom > 1.0 { return 0u32 }
+    let scale = if backing_scale > 0.0 && std.f32.is_finite(backing_scale) { backing_scale } else { 1.0 }
+    let disp_w: f32 = match mode {
+        .Webtoon => if viewport_w > WEBTOON_MAX_W { WEBTOON_MAX_W } else { nonneg_f32(viewport_w) },
+        .Spread => nonneg_f32((viewport_w - READER_SPREAD_GAP) * 0.5),
+        .Single => nonneg_f32(viewport_w),
+    }
+    if disp_w <= 0.0 { return 0u32 }
+    let raw = disp_w * scale
+    let rounded = raw.to_u32()
+    if rounded.to_f32() < raw { rounded + 1u32 } else if rounded == 0u32 { 1u32 } else { rounded }
+}
+
+/// Returns `true` when a cached scaled page must be re-decoded at full `8/8` resolution
+/// because the user zoomed past the uploaded texture's pixel width.
+@budget(max_heap_allocs: 0)
+pub fn page_needs_full_res_upgrade(
+    is_cached: bool,
+    is_full_res: bool,
+    tex_w: u32,
+    mode: ReadMode,
+    viewport_w: f32,
+    backing_scale: f32,
+    zoom: f32,
+) -> bool {
+    if !is_cached || is_full_res || zoom <= 1.0 { return false }
+    let scale = if backing_scale > 0.0 && std.f32.is_finite(backing_scale) { backing_scale } else { 1.0 }
+    let disp_w: f32 = match mode {
+        .Webtoon => if viewport_w > WEBTOON_MAX_W { WEBTOON_MAX_W } else { nonneg_f32(viewport_w) },
+        .Spread => nonneg_f32((viewport_w - READER_SPREAD_GAP) * 0.5),
+        .Single => nonneg_f32(viewport_w),
+    }
+    let needed = disp_w * scale * zoom
+    tex_w.to_f32() + 1.0 < needed
+}
+
+/// Removes evicted GPU `ui.ImageId` handles from the zero-alloc integer-keyed page maps.
+pub fn clear_reader_page_images_by_id(
+    mut page_images: Map<u64, ui.ImageId>,
+    mut page_tex_w: Map<u64, u32>,
+    mut page_full_res: Set<u64>,
+    evicted: [ui.ImageId],
+) {
     if evicted.is_empty() || page_images.is_empty() { return }
     let to_remove: Vec<u64> = []
     let keys = page_images.keys_view()
@@ -120,10 +165,13 @@ pub fn clear_reader_page_images_by_id(mut page_images: Map<u64, ui.ImageId>, evi
     }
     for k in to_remove {
         let _ = page_images.remove(k)
+        let _ = page_tex_w.remove(k)
+        let _ = page_full_res.remove(k)
     }
 }
 
-/// Returns `false` only when the page worker queue is full; skips already-cached or inflight pages.
+/// Returns `false` only when the page worker queue is full; skips already-cached or inflight pages
+/// unless a scaled page needs a full-resolution `8/8` upgrade after zooming in.
 priv fn enqueue_reader_page_job(
     mut s: AppState,
     pool: WorkerPool,
@@ -133,7 +181,17 @@ priv fn enqueue_reader_page_job(
     is_visible: bool,
 ) -> bool {
     if pi >= s.reader_pages.len() || s.page_inflight.contains(pi) { return true }
-    if s.reader_page_images.contains(pi) { return true }
+    let is_cached = s.reader_page_images.contains(pi)
+    let target_px_w: u32 = if is_cached {
+        let is_full = s.reader_page_full_res.contains(pi)
+        let tex_w = s.reader_page_tex_w.lookup(pi) ?? 0u32
+        if !page_needs_full_res_upgrade(is_cached, is_full, tex_w, s.reader_mode, s.viewport_w, s.backing_scale, s.reader_vp.zoom) {
+            return true
+        }
+        0u32
+    } else {
+        compute_reader_target_px_w(s.reader_mode, s.viewport_w, s.backing_scale, s.reader_vp.zoom)
+    }
     let entry = s.reader_pages[pi]
     if !(entry.support is .Supported) { return true }
     let wjob = PageJob.LoadPage {
@@ -143,6 +201,7 @@ priv fn enqueue_reader_page_job(
         is_cbz,
         source_path: if is_cbz { s.reader_source_path.clone() } else { std.path.join(s.reader_source_path, entry.name) },
         entry_name: entry.name.clone(),
+        target_px_w,
     }
     let ok = if is_visible {
         pool.submit_page(move wjob)
@@ -286,12 +345,13 @@ priv fn upload_pending_textures(
             kept_pages.push(move item)
             continue
         }
-        let PendingPageUpload { gen, chapter_id, page_idx, w, h, rgba } = move item
+        let PendingPageUpload { gen, chapter_id, page_idx, w, h, full_w, full_h, scale, is_full_res, rgba } = move item
+        // Always record true full dimensions so Webtoon heights never jump on zoom or upgrade.
         if page_idx < s.reader_page_sizes.len() {
             let prev = s.reader_page_sizes[page_idx]
-            if prev.w != w || prev.h != h {
+            if prev.w != full_w || prev.h != full_h {
                 let prev_land = is_landscape(prev)
-                let next_sz = PageSize { w, h }
+                let next_sz = PageSize { w: full_w, h: full_h }
                 s.reader_page_sizes[page_idx] = next_sz
                 s.wt_height_cache.invalidate()
                 if is_landscape(next_sz) != prev_land {
@@ -302,8 +362,14 @@ priv fn upload_pending_textures(
         let key = "page:$chapter_id:$page_idx"
         let img_id = sh.upload_image(rgba, w.to_u64(), h.to_u64())
         let byte_sz = rgba8_byte_size(w, h)
-        if s.tex_cache.put_page_if_current(gen, key, img_id, w, h, byte_sz) {
+        if s.tex_cache.put_page_scaled_if_current(gen, key, img_id, w, h, byte_sz, scale, is_full_res) {
             s.reader_page_images.insert(page_idx, img_id)
+            s.reader_page_tex_w.insert(page_idx, w)
+            if is_full_res {
+                let _ = s.reader_page_full_res.insert(page_idx)
+            } else {
+                let _ = s.reader_page_full_res.remove(page_idx)
+            }
         }
         uploaded_pages += 1u64
     }
@@ -366,7 +432,7 @@ priv fn upload_pending_textures(
     if uploaded_pages > 0u64 || uploaded_thumbs > 0u64 {
         let evicted_pages = s.tex_cache.pages.take_evictions()
         if !evicted_pages.is_empty() {
-            clear_reader_page_images_by_id(mut s.reader_page_images, evicted_pages.view_of())
+            clear_reader_page_images_by_id(mut s.reader_page_images, mut s.reader_page_tex_w, mut s.reader_page_full_res, evicted_pages.view_of())
             for eid in evicted_pages {
                 if !eid.is_none() {
                     sh.release_image(eid)
@@ -433,13 +499,13 @@ pub fn drain_worker_results(
                 let _ = s.thumb_inflight.remove(series_id)
                 s.thumbs_all_loaded = false
             }
-            .PageReady { gen, chapter_id, page_idx, w, h, rgba } => {
+            .PageReady { gen, chapter_id, page_idx, w, h, full_w, full_h, scale, is_full_res, rgba } => {
                 if chapter_id != s.reader_chapter_id || !s.reader_prefetch.is_current(gen) {
                     continue
                 }
                 let _ = s.page_inflight.remove(page_idx)
                 s.pending_page_uploads.push(PendingPageUpload {
-                    gen, chapter_id, page_idx, w, h, rgba: move rgba,
+                    gen, chapter_id, page_idx, w, h, full_w, full_h, scale, is_full_res, rgba: move rgba,
                 })
             }
             .PageError { gen, chapter_id, page_idx, message } => {

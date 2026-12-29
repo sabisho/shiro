@@ -160,6 +160,7 @@ pub enum PageJob {
         is_cbz: bool
         source_path: str
         entry_name: str
+        target_px_w: u32
     }
     CloseChapter
 }
@@ -215,6 +216,10 @@ pub enum WorkerResult {
         page_idx: u64
         w: u32
         h: u32
+        full_w: u32
+        full_h: u32
+        scale: u32
+        is_full_res: bool
         rgba: Vec<u8>
     }
     PageError {
@@ -517,6 +522,7 @@ priv fn exec_load_page_cached(
     is_cbz: bool,
     source_path: str,
     entry_name: str,
+    target_px_w: u32,
     archive_slot: view std.sync.Shared<std.sync.Mutex<ArchiveSlot>>,
     page_gen: std.sync.Shared<std.sync.Atomic<u64>>,
     cancel: std.sync.Shared<std.sync.Atomic<bool>>,
@@ -602,7 +608,7 @@ priv fn exec_load_page_cached(
     if is_cancelled(cancel) || !is_page_gen_current(page_gen, gen) { return .None }
     let encoded: [u8] = if use_buf { raw_buf.view_of() } else { file_bytes.view_of() }
     let rgba_out: Vec<u8> = []
-    let (dw, dh) = decode_page_into(encoded, 32_000_000u64, mut rgba_out) catch {
+    let meta = decode_page_scaled_into(encoded, 32_000_000u64, target_px_w, mut rgba_out) catch {
         MediaError.UnsupportedCodec => return .Some(.PageError { gen, chapter_id, page_idx, message: format_archive_warning(entry_name, "Image format not supported in v1") }),
         MediaError.TooLarge { .. } => return .Some(.PageError { gen, chapter_id, page_idx, message: format_archive_warning(entry_name, "Page image is too large to decode") }),
         MediaError.Malformed => return .Some(.PageError { gen, chapter_id, page_idx, message: format_archive_warning(entry_name, "Page could not be decoded") }),
@@ -612,8 +618,12 @@ priv fn exec_load_page_cached(
         gen,
         chapter_id,
         page_idx,
-        w: dw,
-        h: dh,
+        w: meta.w,
+        h: meta.h,
+        full_w: meta.full_w,
+        full_h: meta.full_h,
+        scale: meta.scale,
+        is_full_res: meta.is_full_res,
         rgba: move rgba_out,
     })
 }
@@ -698,9 +708,9 @@ pub fn page_worker_loop(
                     push_result(res_tx, cancel, move res)
                 }
             }
-            .LoadPage { gen, chapter_id, page_idx, is_cbz, source_path, entry_name } => {
+            .LoadPage { gen, chapter_id, page_idx, is_cbz, source_path, entry_name, target_px_w } => {
                 if !is_page_gen_current(page_gen, gen) { continue }
-                if exec_load_page_cached(gen, chapter_id, page_idx, is_cbz, source_path, entry_name, archive_slot, page_gen, cancel, mut comp_buf, mut raw_buf, mut inflate_scratch) is .Some(res) {
+                if exec_load_page_cached(gen, chapter_id, page_idx, is_cbz, source_path, entry_name, target_px_w, archive_slot, page_gen, cancel, mut comp_buf, mut raw_buf, mut inflate_scratch) is .Some(res) {
                     push_result(res_tx, cancel, move res)
                 }
             }

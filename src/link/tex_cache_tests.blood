@@ -129,3 +129,25 @@ test "TexCache isolates thumbs from pages and rejects stale generations" {
         assert cache.thumbs.len() == 0u64
     }
 }
+
+test "TexPool scaled entry upgrades to full-res and never overwrites full-res" {
+    let cache = TexCache.with_caps(2u64, 1000u64, 4u64, 10000u64)
+    let gen = cache.generation
+    let scaled_id = test_img(41u32)
+    let full_id = test_img(42u32)
+    let late_scaled_id = test_img(43u32)
+
+    assert cache.put_page_scaled_if_current(gen, "p:1:0", scaled_id, 640u32, 960u32, 100u64, 4u32, false)
+    assert !cache.pages.is_full_res("p:1:0")
+    assert cache.pages.peek("p:1:0") == .Some(scaled_id)
+
+    // Full-res replaces scaled entry.
+    assert cache.put_page_scaled_if_current(gen, "p:1:0", full_id, 1280u32, 1920u32, 400u64, 8u32, true)
+    assert cache.pages.is_full_res("p:1:0")
+    assert cache.pages.peek("p:1:0") == .Some(full_id)
+
+    // Late scaled decode must NOT overwrite the full-res entry.
+    assert !cache.put_page_scaled_if_current(gen, "p:1:0", late_scaled_id, 640u32, 960u32, 100u64, 4u32, false)
+    assert cache.pages.is_full_res("p:1:0")
+    assert cache.pages.peek("p:1:0") == .Some(full_id)
+}

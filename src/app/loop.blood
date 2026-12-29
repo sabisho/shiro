@@ -68,6 +68,10 @@ pub fn run_shiro() -> u8 needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys
                 .Draw => {
                     state.viewport_w = scene.draft.width()
                     state.viewport_h = scene.draft.height()
+                    state.backing_scale = match sh.window_display() {
+                        .Some(dm) => if dm.scale > 0.0 && std.f32.is_finite(dm.scale) { dm.scale } else { 1.0 },
+                        .None => 1.0,
+                    }
                     let now_ms = mono_now_ms()
                     if state.route is .Reader { .. } {
                         if state.reader_mode is .Webtoon {

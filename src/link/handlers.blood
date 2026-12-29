@@ -281,6 +281,8 @@ pub fn handle_app_msg(
         .ReaderExit => {
             persist_reader_progress(mut s, mut ldb)
             s.reader_page_images.clear()
+            s.reader_page_tex_w.clear()
+            s.reader_page_full_res.clear()
             s.wt_height_cache.invalidate()
             s.tex_cache.clear_pages(mut sh)
             s.pending_page_uploads.clear()
@@ -697,6 +699,8 @@ pub fn apply_input_action(
                 .Reader => {
                     persist_reader_progress(mut s, mut ldb)
                     s.reader_page_images.clear()
+                    s.reader_page_tex_w.clear()
+                    s.reader_page_full_res.clear()
                     s.wt_height_cache.invalidate()
                     s.tex_cache.clear_pages(mut sh)
                     s.pending_page_uploads.clear()

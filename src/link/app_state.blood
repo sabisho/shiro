@@ -35,6 +35,10 @@ pub struct PendingPageUpload {
     pub page_idx: u64
     pub w: u32
     pub h: u32
+    pub full_w: u32
+    pub full_h: u32
+    pub scale: u32
+    pub is_full_res: bool
     pub rgba: Vec<u8>
 }
 
@@ -66,6 +70,7 @@ pub struct AppState {
     pub drawer_open: bool
     pub viewport_w: f32
     pub viewport_h: f32
+    pub backing_scale: f32
     pub filter: SeriesFilter
     pub sort: SeriesSort
     pub search_query: str
@@ -135,6 +140,8 @@ pub struct AppState {
     pub prefetch_buf: Vec<PrefetchJob>
     pub page_inflight: Set<u64>
     pub reader_page_images: Map<u64, ui.ImageId>
+    pub reader_page_tex_w: Map<u64, u32>
+    pub reader_page_full_res: Set<u64>
     pub wt_height_cache: WebtoonHeightCache
     pub webtoon_has_scrolled: bool
     pub reader_warning: str
@@ -208,6 +215,7 @@ pub fn AppState.new(move paths: AppPaths) -> AppState {
         drawer_open: false,
         viewport_w: 1280.0,
         viewport_h: 800.0,
+        backing_scale: 1.0,
         filter: .All,
         sort: .TitleAsc,
         search_query: "",
@@ -292,6 +300,8 @@ pub fn AppState.new(move paths: AppPaths) -> AppState {
         prefetch_buf: Vec.with_capacity(8u64),
         page_inflight: Set.new(),
         reader_page_images: Map.new(),
+        reader_page_tex_w: Map.new(),
+        reader_page_full_res: Set.new(),
         wt_height_cache: WebtoonHeightCache.new(),
         webtoon_has_scrolled: false,
         reader_warning: "",

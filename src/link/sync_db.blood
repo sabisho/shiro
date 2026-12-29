@@ -496,6 +496,8 @@ pub fn open_chapter_reader(
     s.reader_pages.clear()
     s.reader_page_sizes.clear()
     s.reader_page_images.clear()
+    s.reader_page_tex_w.clear()
+    s.reader_page_full_res.clear()
     s.wt_height_cache.invalidate()
     s.tex_cache.clear_pages(mut sh)
     let gen = s.tex_cache.advance_generation()
@@ -592,6 +594,8 @@ pub fn open_chapter_reader_async(
     s.reader_slots.clear()
     s.page_inflight.clear()
     s.reader_page_images.clear()
+    s.reader_page_tex_w.clear()
+    s.reader_page_full_res.clear()
     s.wt_height_cache.invalidate()
     s.tex_cache.clear_pages(mut sh)
     let gen = s.tex_cache.advance_generation()
@@ -662,10 +666,12 @@ pub fn ensure_reader_page_texture(
     let byte_sz = rgba8_byte_size(decoded.w, decoded.h)
     if s.tex_cache.put_page_if_current(s.reader_prefetch.gen, key, img_id, decoded.w, decoded.h, byte_sz) {
         s.reader_page_images.insert(page_idx, img_id)
+        s.reader_page_tex_w.insert(page_idx, decoded.w)
+        let _ = s.reader_page_full_res.insert(page_idx)
     }
     let evicted_pages = s.tex_cache.pages.take_evictions()
     if !evicted_pages.is_empty() {
-        clear_reader_page_images_by_id(mut s.reader_page_images, evicted_pages.view_of())
+        clear_reader_page_images_by_id(mut s.reader_page_images, mut s.reader_page_tex_w, mut s.reader_page_full_res, evicted_pages.view_of())
         for eid in evicted_pages {
             if !eid.is_none() { sh.release_image(eid) }
         }

@@ -27,6 +27,8 @@ pub struct TexEntry {
     pub height: u32
     pub bytes: u64
     pub last_used: u64
+    pub scale: u32
+    pub is_full_res: bool
     pub alive: bool
 }
 
@@ -191,24 +193,41 @@ priv fn TexPool.enforce_budget(mut pool: TexPool) {
     }
 }
 
-/// Inserts or replaces a texture under `key`, marking it MRU and queuing any evicted
-/// `ui.ImageId` handles (plus any displaced image on replace) for `flush_evictions`.
-pub fn TexPool.put(
+/// Returns `true` if `key` is cached at full native resolution.
+@budget(max_heap_allocs: 0)
+pub fn TexPool.is_full_res(pool: TexPool, key: str) -> bool {
+    let slot = pool.index.lookup(key) ?? return false
+    if slot >= pool.entries.len() || !pool.entries[slot].alive {
+        false
+    } else {
+        pool.entries[slot].is_full_res
+    }
+}
+
+/// Inserts or replaces a texture under `key` with decode resolution metadata.
+/// A scaled decode (`is_full_res == false`) never overwrites an existing full-res entry.
+pub fn TexPool.put_scaled(
     mut pool: TexPool,
     move key: str,
     image: ui.ImageId,
     width: u32,
     height: u32,
     bytes: u64,
-) {
+    scale: u32,
+    is_full_res: bool,
+) -> bool {
     if pool.max_entries == 0u64 || pool.max_bytes == 0u64 {
         pool.queue_release(image)
-        return
+        return false
     }
     let stamp = pool.next_tick()
     let existing = pool.index.lookup(key)
     if existing is .Some(slot) {
         if slot < pool.entries.len() && pool.entries[slot].alive {
+            if pool.entries[slot].is_full_res && !is_full_res {
+                pool.queue_release(image)
+                return false
+            }
             let prev = pool.entries[slot].image
             let prev_bytes = pool.entries[slot].bytes
             if !prev.is_none() && prev != image {
@@ -224,9 +243,11 @@ pub fn TexPool.put(
             pool.entries[slot].height = height
             pool.entries[slot].bytes = bytes
             pool.entries[slot].last_used = stamp
+            pool.entries[slot].scale = scale
+            pool.entries[slot].is_full_res = is_full_res
             pool.live_bytes += bytes
             pool.enforce_budget()
-            return
+            return true
         }
     }
     let map_key = key.clone()
@@ -237,6 +258,8 @@ pub fn TexPool.put(
         height,
         bytes,
         last_used: stamp,
+        scale,
+        is_full_res,
         alive: true,
     }
     let slot: u64 = if pool.free_slots.len() > 0u64 {
@@ -258,6 +281,20 @@ pub fn TexPool.put(
     pool.live_entries += 1u64
     pool.live_bytes += bytes
     pool.enforce_budget()
+    true
+}
+
+/// Inserts or replaces a full-res texture under `key`, marking it MRU and queuing any evicted
+/// `ui.ImageId` handles (plus any displaced image on replace) for `flush_evictions`.
+pub fn TexPool.put(
+    mut pool: TexPool,
+    move key: str,
+    image: ui.ImageId,
+    width: u32,
+    height: u32,
+    bytes: u64,
+) {
+    let _ = pool.put_scaled(move key, image, width, height, bytes, 8u32, true)
 }
 
 /// Removes `key` from the pool, queuing its `ui.ImageId` for deterministic release.
@@ -355,6 +392,26 @@ pub fn TexCache.should_accept(cache: TexCache, job_gen: u64) -> bool {
     job_gen == cache.generation
 }
 
+/// Inserts a decoded reader page with scale metadata only if `job_gen` is still current
+/// and does not downgrade an existing full-res entry.
+pub fn TexCache.put_page_scaled_if_current(
+    mut cache: TexCache,
+    job_gen: u64,
+    move key: str,
+    image: ui.ImageId,
+    width: u32,
+    height: u32,
+    bytes: u64,
+    scale: u32,
+    is_full_res: bool,
+) -> bool {
+    if !cache.should_accept(job_gen) {
+        cache.pages.queue_release(image)
+        return false
+    }
+    cache.pages.put_scaled(move key, image, width, height, bytes, scale, is_full_res)
+}
+
 /// Inserts a decoded reader page only if `job_gen` is still current.
 /// Stale images are queued for deterministic GPU release instead of polluting the pool.
 pub fn TexCache.put_page_if_current(
@@ -366,12 +423,7 @@ pub fn TexCache.put_page_if_current(
     height: u32,
     bytes: u64,
 ) -> bool {
-    if !cache.should_accept(job_gen) {
-        cache.pages.queue_release(image)
-        return false
-    }
-    cache.pages.put(move key, image, width, height, bytes)
-    true
+    cache.put_page_scaled_if_current(job_gen, move key, image, width, height, bytes, 8u32, true)
 }
 
 /// Flushes pending evictions across both isolated pools on the UI thread.
