@@ -50,6 +50,19 @@ Read [PRODUCT.md](PRODUCT.md), [DESIGN.md](DESIGN.md), and [ARCHITECTURE.md](ARC
    - **GPU & texture discipline:** decode covers to target thumbnail size (~320×480px), keep separate bounded LRU `ImageId` pools (covers vs active chapter pages), abort stale prefetch jobs with a generation counter, explicitly call `release_image` on eviction, and never re-upload unchanged textures.
    - **Verify instead of guessing:** back hot-path claims with `nix develop -c blood bench` / `blood profile` rather than leaving optimization debt for later refactors.
 
+## Whole-App Architecture Rules (`docs/APP_ARCHITECTURE.md`)
+Read [docs/APP_ARCHITECTURE.md](docs/APP_ARCHITECTURE.md), [docs/COMPONENT_CATALOG.md](docs/COMPONENT_CATALOG.md), and [docs/MIGRATION_PLAN.md](docs/MIGRATION_PLAN.md) alongside the root docs above. These rules merge with (and never override) the Golden Rules:
+
+1. **Omit Unused Modules:** Only create modules `shiro` actually uses (no networking, no IPC daemon, no auth/keychain, no empty stub folders, no unrequested features).
+2. **Branch, Pause & Commit:** Refactor on `refactor/app-architecture`. Execute one phase at a time, commit after each passing phase, and wait for user approval before starting the next phase.
+3. **Respect the 5-Module Boundaries:** Put pure business logic in `app-core`, OS/FS/DB/archive/media/picker I/O in `app-host`, async orchestration/state snapshots in `app-link`, reusable UI/tokens/widgets/shells/icons in `app-ui`, and thin screen assembly + domain components in `app`.
+4. **Native Behavior, Custom Skin:** Always wire widgets, text inputs, navigation, focus, and accessibility through Blood's official `pkg/ui` and `ui.kit` APIs/headless FSMs. Apply `shiro`'s visual identity strictly via `app-ui` tokens — never reimplement native interaction mechanics from scratch (approved `UPSTREAM_TODOS.md` exceptions remain tracked there).
+5. **Never patch visual issues locally in a screen/page file.** Edit the corresponding token, widget, or shell in `app-ui` so the change propagates everywhere.
+6. **Never add raw style escape hatches to shared widgets.** Use semantic enums (`ButtonSize`, `ButtonVariant`, `SpaceRole`). If a needed variant does not exist, add it to `app-ui`, register it in `docs/COMPONENT_CATALOG.md`, and showcase it in `gallery` first.
+7. **Every new screen must use an approved Layout Shell.** Do not hand-roll sidebars, page headers, outer padding, or modal frames.
+8. **Zero raw styling in Layer 6 (`screens/`).** No raw hex/RGBA colors, no magic pixel numbers, no inline SVGs, and no direct framework styling calls.
+9. **Run all consistency gates before finishing any task:** core unit tests, static style lint (`./scripts/check_screen_styles.sh`), token/contrast tests, and multi-breakpoint visual/layout verification (`Compact`, `Medium`, `Expanded`).
+
 ## Before Finishing Any UI Change
 1. Check every new feature against the **Adding a New Feature Checklist** in [DESIGN.md](DESIGN.md).
 2. If updating the design preview (`.impeccable/mocks/shiro-preview.html`), run:
