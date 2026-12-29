@@ -1888,15 +1888,12 @@ pub fn draw_app(mut s: AppState, mut v: ui.View<AppMsg>) {
         show_back_btn: detail_topbar_back,
     }
 
-    let saved_detail_confirm = s.detail_props.confirm_dialog_open
-    let saved_detail_menu = s.detail_props.menu_open
     if is_detail {
         s.detail_props.selected_idx = s.selected_detail_idx
         s.detail_props.show_selection = s.show_detail_selection
         s.detail_props.paint_backdrop = false
         s.detail_props.hide_inline_back = detail_topbar_back
-        s.detail_props.confirm_dialog_open = false
-        if is_phone { s.detail_props.menu_open = false }
+        s.detail_props.host_overlays = true
     }
     let g_sk = v.open_stack("shell-keys", ui.Box { w: .Fill, h: .Fill })
     let sk_scope = current_input_scope(s)
@@ -1941,6 +1938,7 @@ pub fn draw_app(mut s: AppState, mut v: ui.View<AppMsg>) {
                         menu_anchor_top: s.library_menu_anchor_top,
                         menu_anchor_left: s.library_menu_anchor_left,
                         menu_anchor_w: s.library_menu_anchor_w,
+                        host_overlays: true,
                     }
                     library_view(
                         mut v,
@@ -2032,6 +2030,7 @@ pub fn draw_app(mut s: AppState, mut v: ui.View<AppMsg>) {
                         menu_anchor_top: s.settings_menu_anchor_top,
                         menu_anchor_left: s.settings_menu_anchor_left,
                         menu_anchor_w: s.settings_menu_anchor_w,
+                        host_overlays: true,
                     }
                     settings_view(
                         mut v,
@@ -2078,11 +2077,6 @@ pub fn draw_app(mut s: AppState, mut v: ui.View<AppMsg>) {
 
     render_global_modals(mut v, mut s)
 
-    if s.route is .Detail { .. } {
-        s.detail_props.confirm_dialog_open = saved_detail_confirm
-        s.detail_props.menu_open = saved_detail_menu
-    }
-
     // Hoisted full-viewport confirmation dialogs (centered cleanly above sidebar & bottom dock)
     if s.route is .Detail { .. } && s.detail_props.confirm_dialog_open && !(s.detail_props.confirm_action is .None) {
         let act = s.detail_props.confirm_action
@@ -2118,100 +2112,42 @@ pub fn draw_app(mut s: AppState, mut v: ui.View<AppMsg>) {
     // Hoisted `< 640pt` phone bottom action sheets (full-viewport scrim covers bottom dock cleanly)
     if is_phone {
         if s.route is .Library {
-            match s.library_open_menu {
-                .Filter => {
-                    themed_select_sheet(
-                        mut v,
-                        "lib-filter",
-                        s.palette,
-                        "Filter Library",
-                        FILTER_LABELS,
-                        filter_index(s.filter),
-                        || AppMsg.LibraryToggleMenu { menu: .Filter },
-                        |ix| AppMsg.LibrarySelectFilter { filter: filter_at(ix) },
-                    )
-                }
-                .Sort => {
-                    themed_select_sheet(
-                        mut v,
-                        "lib-sort",
-                        s.palette,
-                        "Sort Library",
-                        SORT_LABELS,
-                        .Some(sort_index(s.sort)),
-                        || AppMsg.LibraryToggleMenu { menu: .Sort },
-                        |ix| AppMsg.LibrarySelectSort { sort: sort_at(ix) },
-                    )
-                }
-                .None => (),
-            }
-        } else if s.route is .Detail { .. } && s.detail_props.menu_open {
-            let p = s.palette
-            let sheet_title_st = v.style(text_style(p, FONT_SECTION_TITLE, ui.FACE_SEMIBOLD, FONT_SECTION_TITLE * 1.25, p.ink_primary))
-            let ghost_st = v.style(ghost_btn_style(p))
-            let rule_st = v.style(hairline_divider_style(p))
-            let (g_scrim, g_anchor, g_sheet) = open_bottom_sheet_shell(mut v, "overflow-sheet", p, || AppMsg.DetailToggleMenu)
-            v.label_styled("Series Actions", sheet_title_st)
-            detail_overflow_actions(
+            library_phone_sheet(
                 mut v,
-                p,
-                TOUCH_MIN,
+                s.palette,
+                s.library_open_menu,
+                filter_index(s.filter),
+                .Some(sort_index(s.sort)),
+                |menu| AppMsg.LibraryToggleMenu { menu },
+                |filter| AppMsg.LibrarySelectFilter { filter },
+                |sort| AppMsg.LibrarySelectSort { sort },
+            )
+        } else if s.route is .Detail { .. } && s.detail_props.menu_open {
+            detail_overflow_sheet(
+                mut v,
+                s.palette,
+                || AppMsg.DetailToggleMenu,
                 AppMsg.DetailRequestConfirm { action: .MarkAllRead },
                 AppMsg.DetailRequestConfirm { action: .ResetProgress },
                 AppMsg.DetailRequestConfirm { action: .RemoveSeries },
             )
-            v.rect("sep-cancel", ui.Box { w: .Fill, h: .Fixed { pt: 1.0 }, style: rule_st })
-            v.button_box("opt-cancel", "Cancel", .Fill, .Fixed { pt: TOUCH_MIN }, ghost_st, AppMsg.DetailToggleMenu)
-            v.end(move g_sheet)
-            v.end(move g_anchor)
-            v.end(move g_scrim)
         } else if s.route is .Settings {
-            match s.open_menu {
-                .Theme => themed_select_sheet(
-                    mut v,
-                    "theme-pop",
-                    s.palette,
-                    "Theme",
-                    s.theme_labels,
-                    s.theme_sel_ix,
-                    || AppMsg.SettingsToggleMenu { menu: .Theme },
-                    |ix| {
-                        let k = if ix < s.theme_options.len() { s.theme_options[ix].id_key.clone() } else { "blood" }
-                        AppMsg.SettingsSelectTheme { key: k }
-                    },
-                ),
-                .DefaultLayout => themed_select_sheet(
-                    mut v,
-                    "mode-pop",
-                    s.palette,
-                    "Default Layout",
-                    MODE_LABELS,
-                    .Some(read_mode_index(s.default_read_mode)),
-                    || AppMsg.SettingsToggleMenu { menu: .DefaultLayout },
-                    |ix| AppMsg.SettingsSelectReadMode { mode: read_mode_at(ix) },
-                ),
-                .ImageScaling => themed_select_sheet(
-                    mut v,
-                    "fit-pop",
-                    s.palette,
-                    "Image Scaling",
-                    FIT_LABELS,
-                    .Some(fit_mode_index(s.image_scaling)),
-                    || AppMsg.SettingsToggleMenu { menu: .ImageScaling },
-                    |ix| AppMsg.SettingsSelectFit { fit: fit_mode_at(ix) },
-                ),
-                .Prefetch => themed_select_sheet(
-                    mut v,
-                    "prefetch-pop",
-                    s.palette,
-                    "Page Turn & Prefetch",
-                    PREFETCH_LABELS,
-                    .Some(prefetch_index(s.prefetch_ahead)),
-                    || AppMsg.SettingsToggleMenu { menu: .Prefetch },
-                    |ix| AppMsg.SettingsSelectPrefetch { ahead: prefetch_at(ix) },
-                ),
-                .None => (),
-            }
+            settings_phone_sheet(
+                mut v,
+                s.palette,
+                s.open_menu,
+                s.theme_options,
+                s.theme_labels,
+                s.theme_sel_ix,
+                read_mode_index(s.default_read_mode),
+                fit_mode_index(s.image_scaling),
+                prefetch_index(s.prefetch_ahead),
+                |menu| AppMsg.SettingsToggleMenu { menu },
+                |key| AppMsg.SettingsSelectTheme { key: key.clone() },
+                |ix| AppMsg.SettingsSelectReadMode { mode: read_mode_at(ix) },
+                |ix| AppMsg.SettingsSelectFit { fit: fit_mode_at(ix) },
+                |ix| AppMsg.SettingsSelectPrefetch { ahead: prefetch_at(ix) },
+            )
         }
     }
 

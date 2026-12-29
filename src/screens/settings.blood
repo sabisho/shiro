@@ -105,6 +105,8 @@ pub struct SettingsViewProps {
     pub menu_anchor_top: f32 = -1.0
     pub menu_anchor_left: f32 = -1.0
     pub menu_anchor_w: f32 = 0.0
+    /// When true, the caller renders confirm modals and phone sheets above the shell dock.
+    pub host_overlays: bool = false
 }
 
 /// Returns the `ui.Id` of `settings-root` (inner padded content origin) for exact popover anchoring.
@@ -891,23 +893,9 @@ pub fn settings_view<Msg>(
     let header_h: f32 = FONT_PAGE_TITLE * 1.15 + (if is_phone { 12.0 } else { 16.0 }) + tab_bar_h + (if is_phone { 12.0 } else { 18.0 })
     let content_w = shell_content_width(props.viewport_w, props.rail_collapsed)
     let inner_h = ui.nonneg_f32(props.viewport_h - shell_content_top_inset(props.viewport_w, false) - shell_content_bottom_inset(props.viewport_w))
-    match props.open_menu {
-        .Theme => if props.active_tab is .Appearance {
-            if is_phone {
-                themed_select_sheet(
-                    mut v,
-                    "theme-pop",
-                    p,
-                    "Theme",
-                    theme_labels,
-                    theme_sel_ix,
-                    || on_toggle_menu(.Theme),
-                    |ix| {
-                        let k = if ix < theme_options.len() { theme_options[ix].id_key.clone() } else { "blood" }
-                        on_select_theme(k)
-                    },
-                )
-            } else {
+    if !is_phone {
+        match props.open_menu {
+            .Theme => if props.active_tab is .Appearance {
                 let warn_h: f32 = if theme_warnings.is_empty() { 0.0 } else { 44.0 }
                 let reload_w: f32 = 74.0
                 let place = clamp_popover_anchor(PopoverAnchorInput {
@@ -939,20 +927,7 @@ pub fn settings_view<Msg>(
                     },
                 )
             }
-        }
-        .DefaultLayout => if props.active_tab is .Reader {
-            if is_phone {
-                themed_select_sheet(
-                    mut v,
-                    "mode-pop",
-                    p,
-                    "Default Layout",
-                    MODE_LABELS,
-                    .Some(props.default_read_mode_ix),
-                    || on_toggle_menu(.DefaultLayout),
-                    on_select_read_mode,
-                )
-            } else {
+            .DefaultLayout => if props.active_tab is .Reader {
                 let place = clamp_popover_anchor(PopoverAnchorInput {
                     anchor_top: props.menu_anchor_top,
                     anchor_left: props.menu_anchor_left,
@@ -979,20 +954,7 @@ pub fn settings_view<Msg>(
                     on_select_read_mode,
                 )
             }
-        }
-        .ImageScaling => if props.active_tab is .Reader {
-            if is_phone {
-                themed_select_sheet(
-                    mut v,
-                    "fit-pop",
-                    p,
-                    "Image Scaling",
-                    FIT_LABELS,
-                    .Some(props.image_scaling_ix),
-                    || on_toggle_menu(.ImageScaling),
-                    on_select_fit,
-                )
-            } else {
+            .ImageScaling => if props.active_tab is .Reader {
                 let place = clamp_popover_anchor(PopoverAnchorInput {
                     anchor_top: props.menu_anchor_top,
                     anchor_left: props.menu_anchor_left,
@@ -1019,20 +981,7 @@ pub fn settings_view<Msg>(
                     on_select_fit,
                 )
             }
-        }
-        .Prefetch => if props.active_tab is .Reader {
-            if is_phone {
-                themed_select_sheet(
-                    mut v,
-                    "prefetch-pop",
-                    p,
-                    "Page Turn & Prefetch",
-                    PREFETCH_LABELS,
-                    .Some(props.prefetch_ix),
-                    || on_toggle_menu(.Prefetch),
-                    on_select_prefetch,
-                )
-            } else {
+            .Prefetch => if props.active_tab is .Reader {
                 let place = clamp_popover_anchor(PopoverAnchorInput {
                     anchor_top: props.menu_anchor_top,
                     anchor_left: props.menu_anchor_left,
@@ -1059,12 +1008,29 @@ pub fn settings_view<Msg>(
                     on_select_prefetch,
                 )
             }
+            .None => (),
         }
-        .None => (),
+    } else if !props.host_overlays {
+        settings_phone_sheet(
+            mut v,
+            p,
+            props.open_menu,
+            theme_options,
+            theme_labels,
+            theme_sel_ix,
+            props.default_read_mode_ix,
+            props.image_scaling_ix,
+            props.prefetch_ix,
+            on_toggle_menu,
+            on_select_theme,
+            on_select_read_mode,
+            on_select_fit,
+            on_select_prefetch,
+        )
     }
 
     // Confirmation dialog modal via shared `confirm_modal` (scrim-click dismiss + Escape)
-    if props.confirm_dialog_open {
+    if !props.host_overlays && props.confirm_dialog_open {
         confirm_modal(
             mut v,
             "settings-confirm",
@@ -1080,4 +1046,69 @@ pub fn settings_view<Msg>(
     }
 
     v.end(move g_root)
+}
+
+/// Single-source Phone bottom action sheet for Settings dropdown menus.
+pub fn settings_phone_sheet<Msg>(
+    mut v: ui.View<Msg>,
+    p: ThemePalette,
+    open_menu: SettingsMenu,
+    theme_options: [SettingsThemeOption],
+    theme_labels: [str],
+    theme_sel_ix: Option<u64>,
+    default_read_mode_ix: u64,
+    image_scaling_ix: u64,
+    prefetch_ix: u64,
+    on_toggle_menu: |SettingsMenu| -> Msg from {},
+    on_select_theme: |str| -> Msg,
+    on_select_read_mode: |u64| -> Msg,
+    on_select_fit: |u64| -> Msg,
+    on_select_prefetch: |u64| -> Msg,
+) {
+    match open_menu {
+        .Theme => themed_select_sheet(
+            mut v,
+            "theme-pop",
+            p,
+            "Theme",
+            theme_labels,
+            theme_sel_ix,
+            || on_toggle_menu(.Theme),
+            |ix| {
+                let k = if ix < theme_options.len() { theme_options[ix].id_key.clone() } else { "blood" }
+                on_select_theme(k)
+            },
+        ),
+        .DefaultLayout => themed_select_sheet(
+            mut v,
+            "mode-pop",
+            p,
+            "Default Layout",
+            MODE_LABELS,
+            .Some(default_read_mode_ix),
+            || on_toggle_menu(.DefaultLayout),
+            on_select_read_mode,
+        ),
+        .ImageScaling => themed_select_sheet(
+            mut v,
+            "fit-pop",
+            p,
+            "Image Scaling",
+            FIT_LABELS,
+            .Some(image_scaling_ix),
+            || on_toggle_menu(.ImageScaling),
+            on_select_fit,
+        ),
+        .Prefetch => themed_select_sheet(
+            mut v,
+            "prefetch-pop",
+            p,
+            "Page Turn & Prefetch",
+            PREFETCH_LABELS,
+            .Some(prefetch_ix),
+            || on_toggle_menu(.Prefetch),
+            on_select_prefetch,
+        ),
+        .None => (),
+    }
 }

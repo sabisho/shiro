@@ -62,6 +62,8 @@ pub struct LibraryViewProps {
     pub menu_anchor_top: f32 = -1.0
     pub menu_anchor_left: f32 = -1.0
     pub menu_anchor_w: f32 = 0.0
+    /// When true, the caller renders phone action sheets above the shell dock instead of inline.
+    pub host_overlays: bool = false
 }
 
 /// Returns the `ui.Id` of `library-root` (inner padded content origin) for exact popover anchoring.
@@ -445,20 +447,9 @@ pub fn library_view<Msg>(
     // Hoisted Filter/Sort menus: bottom action sheets on `< 640pt` phones, anchored popovers on `>= 640pt`.
     let content_w = shell_content_width(props.viewport_w, props.rail_collapsed)
     let inner_h = ui.nonneg_f32(props.viewport_h - shell_content_top_inset(props.viewport_w, true) - shell_content_bottom_inset(props.viewport_w))
-    match props.open_menu {
-        .Filter => {
-            if is_phone {
-                themed_select_sheet(
-                    mut v,
-                    "lib-filter",
-                    p,
-                    "Filter Library",
-                    FILTER_LABELS,
-                    props.filter_ix,
-                    || on_toggle_menu(.Filter),
-                    |ix| on_select_filter(filter_at(ix)),
-                )
-            } else {
+    if !is_phone {
+        match props.open_menu {
+            .Filter => {
                 let place = clamp_popover_anchor(PopoverAnchorInput {
                     anchor_top: props.menu_anchor_top,
                     anchor_left: props.menu_anchor_left,
@@ -485,20 +476,7 @@ pub fn library_view<Msg>(
                     |ix| on_select_filter(filter_at(ix)),
                 )
             }
-        }
-        .Sort => {
-            if is_phone {
-                themed_select_sheet(
-                    mut v,
-                    "lib-sort",
-                    p,
-                    "Sort Library",
-                    SORT_LABELS,
-                    props.sort_ix,
-                    || on_toggle_menu(.Sort),
-                    |ix| on_select_sort(sort_at(ix)),
-                )
-            } else {
+            .Sort => {
                 let place = clamp_popover_anchor(PopoverAnchorInput {
                     anchor_top: props.menu_anchor_top,
                     anchor_left: props.menu_anchor_left,
@@ -525,9 +503,56 @@ pub fn library_view<Msg>(
                     |ix| on_select_sort(sort_at(ix)),
                 )
             }
+            .None => (),
         }
-        .None => (),
+    } else if !props.host_overlays {
+        library_phone_sheet(
+            mut v,
+            p,
+            props.open_menu,
+            props.filter_ix,
+            props.sort_ix,
+            on_toggle_menu,
+            on_select_filter,
+            on_select_sort,
+        )
     }
 
     v.end(move g_root)
+}
+
+/// Single-source Phone bottom action sheet for Library Filter / Sort menus.
+pub fn library_phone_sheet<Msg>(
+    mut v: ui.View<Msg>,
+    p: ThemePalette,
+    open_menu: LibraryMenu,
+    filter_ix: Option<u64>,
+    sort_ix: Option<u64>,
+    on_toggle_menu: |LibraryMenu| -> Msg from {},
+    on_select_filter: |SeriesFilter| -> Msg,
+    on_select_sort: |SeriesSort| -> Msg,
+) {
+    match open_menu {
+        .Filter => themed_select_sheet(
+            mut v,
+            "lib-filter",
+            p,
+            "Filter Library",
+            FILTER_LABELS,
+            filter_ix,
+            || on_toggle_menu(.Filter),
+            |ix| on_select_filter(filter_at(ix)),
+        ),
+        .Sort => themed_select_sheet(
+            mut v,
+            "lib-sort",
+            p,
+            "Sort Library",
+            SORT_LABELS,
+            sort_ix,
+            || on_toggle_menu(.Sort),
+            |ix| on_select_sort(sort_at(ix)),
+        ),
+        .None => (),
+    }
 }

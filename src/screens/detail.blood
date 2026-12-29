@@ -106,6 +106,8 @@ pub struct DetailViewProps {
     pub paint_backdrop: bool = true
     /// When true, `shell_frame` renders the Back button inside its topbar row (Tablet / collapsed Desktop).
     pub hide_inline_back: bool = false
+    /// When true, the caller renders the confirm modal and phone sheet above the shell dock.
+    pub host_overlays: bool = false
 }
 
 /// Returns the `ui.Id` of `detail-root` (inner padded content origin) for exact menu anchoring.
@@ -425,15 +427,9 @@ pub fn detail_view<Msg>(
     // Overflow actions: bottom action sheet on `< 640pt` phones, trigger-anchored menu on `>= 640pt`.
     if props.menu_open {
         if is_phone {
-            let sheet_title_st = v.style(text_style(p, FONT_SECTION_TITLE, ui.FACE_SEMIBOLD, FONT_SECTION_TITLE * 1.25, p.ink_primary))
-            let (g_scrim, g_anchor, g_sheet) = open_bottom_sheet_shell(mut v, "overflow-sheet", p, on_toggle_menu)
-            v.label_styled("Series Actions", sheet_title_st)
-            detail_overflow_actions(mut v, p, TOUCH_MIN, move on_request_mark_all_read, move on_request_reset_progress, move on_request_remove)
-            v.rect("sep-cancel", ui.Box { w: .Fill, h: .Fixed { pt: 1.0 }, style: rule_st })
-            v.button_box("opt-cancel", "Cancel", .Fill, .Fixed { pt: TOUCH_MIN }, ghost_st, on_toggle_menu())
-            v.end(move g_sheet)
-            v.end(move g_anchor)
-            v.end(move g_scrim)
+            if !props.host_overlays {
+                detail_overflow_sheet(mut v, p, on_toggle_menu, move on_request_mark_all_read, move on_request_reset_progress, move on_request_remove)
+            }
         } else {
             blocking_scrim(mut v, "menu-scrim", 0.0, on_toggle_menu())
 
@@ -471,7 +467,7 @@ pub fn detail_view<Msg>(
     }
 
     // Confirmation dialog modal via shared `confirm_modal` (scrim-click dismiss + Escape)
-    if props.confirm_dialog_open && !(props.confirm_action is .None) {
+    if !props.host_overlays && props.confirm_dialog_open && !(props.confirm_action is .None) {
         confirm_modal(
             mut v,
             "detail-confirm",
@@ -487,4 +483,26 @@ pub fn detail_view<Msg>(
     }
 
     v.end(move g_root)
+}
+
+/// Single-source Phone bottom action sheet for Series Detail overflow actions.
+pub fn detail_overflow_sheet<Msg>(
+    mut v: ui.View<Msg>,
+    p: ThemePalette,
+    on_toggle_menu: || -> Msg from {},
+    move on_request_mark_all_read: Msg,
+    move on_request_reset_progress: Msg,
+    move on_request_remove: Msg,
+) {
+    let sheet_title_st = v.style(text_style(p, FONT_SECTION_TITLE, ui.FACE_SEMIBOLD, FONT_SECTION_TITLE * 1.25, p.ink_primary))
+    let ghost_st = v.style(ghost_btn_style(p))
+    let rule_st = v.style(hairline_divider_style(p))
+    let (g_scrim, g_anchor, g_sheet) = open_bottom_sheet_shell(mut v, "overflow-sheet", p, on_toggle_menu)
+    v.label_styled("Series Actions", sheet_title_st)
+    detail_overflow_actions(mut v, p, TOUCH_MIN, move on_request_mark_all_read, move on_request_reset_progress, move on_request_remove)
+    v.rect("sep-cancel", ui.Box { w: .Fill, h: .Fixed { pt: 1.0 }, style: rule_st })
+    v.button_box("opt-cancel", "Cancel", .Fill, .Fixed { pt: TOUCH_MIN }, ghost_st, on_toggle_menu())
+    v.end(move g_sheet)
+    v.end(move g_anchor)
+    v.end(move g_scrim)
 }
