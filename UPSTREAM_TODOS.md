@@ -181,3 +181,42 @@ This file tracks temporary workarounds where Blood `0.0.26`'s vendored `pkg/ui` 
 - **How to migrate:**
   1. Bump Blood / `pkg/ui`.
   2. Update `search_input_bar_style` (`src/theme/styles.blood`) and `search_input_bar` (`src/components/search_input.blood`) to apply `p.focus_ring` to the outer bar rim/ring directly while `v.field` has focus and remove the extra outer Tab stop.
+
+---
+
+## UT-12: Multi-Script / CJK Font Fallback on Linux (`pkg/ui/linux`)
+
+- **Why it exists today:**
+  - `explicit_face` in `ui.Font` does **not** block font fallback. In `pkg/ui/slab/layout.blood:428` (`effective_face`) and `pkg/ui/paint_text.blood:62`, `explicit_face` only picks the face slot index (`if f.explicit_face || f.face != 0u8 { return f.face }`).
+  - The actual root cause is hardcoded single-face fallback on Linux in **both** rendering and text measurement:
+    - `pkg/ui/linux/text_linux.c:176-183` initializes `t->faces[0..3]` from `sans-serif`, `UI_FACE_MONO`/`UI_FACE_TABULAR_MONO` from `monospace`, `UI_FACE_LIGHT` from `sans-serif` light, and a **single** `t->fallback` strictly to exact family `"DejaVu Sans"`, else exact family `"Noto Sans"`, else `t->faces[0]`.
+    - `pkg/ui/linux/wgpu_linux.c:2349-2357` duplicates the exact same single `g_measure.fallback` lookup (`"DejaVu Sans"`, else `"Noto Sans"`, else `sys_faces[0]`) for layout width measurement.
+    - Neither file calls Fontconfig's `FcFontSort` / `FcCharSet` to resolve per-codepoint fallback fonts.
+    - When the primary face returns `gid == 0`, `shape()` (`pkg/ui/linux/text_linux.c:483`) and measurement (`pkg/ui/linux/wgpu_linux.c:2598`) check **only** that single `fallback` face via `FT_Get_Char_Index` (and use raw `FT_Load_Glyph` advance without HarfBuzz shaping on the fallback font). `emit_line()` (`pkg/ui/linux/text_linux.c:584`) also resolves the ellipsis glyph (`U+2026`) solely from the primary face.
+  - Because neither `DejaVu Sans` (`DejaVuSans.ttf`) nor `Noto Sans` (`NotoSans.ttf`) contains CJK glyphs, every Japanese, Korean, Simplified Chinese, and Traditional Chinese character renders as a `.notdef` tofu box (`□`) on Linux even when CJK fonts are installed (`NotoSansCJK-VF.otf.ttc`, `NotoSerifCJK-VF.otf.ttc`, `unifont`).
+- **Cross-platform scope:**
+  - **macOS (`pkg/ui/mac/metal_mac.m:1571`):** Uses CoreText `CTLineCreateWithAttributedString` (automatic OS font cascading).
+  - **Windows (`pkg/ui/win/text_win.c:976,1459`):** Uses DirectWrite `IDWriteFactory3::GetSystemFontFallback` + `IDWriteFontFallback::MapCharacters`.
+  - **Linux:** Only backend with a hardcoded single fallback face and no system fallback chain.
+- **Why `Window.font` is not a clean workaround:**
+  - `Window.font(face, spec, weight)` (`pkg/ui/window/shell.blood:821`) only binds **primary** user face slots (`face >= UI_FACE_USER`, `16..=255`). `FALLBACK_SLOT` (`UI_FACE_SLOTS = 256u`, `pkg/ui/linux/text_linux.c:47`) is private and cannot be configured from Blood.
+  - Replacing the primary face with a single CJK font would alter Latin glyphs and metrics, hardcode a family name instead of using system Fontconfig fallback, and pin one regional Han variant across JP/KR/SC/TC titles.
+- **Minimal reproduction:**
+  - Render any `View.text_styled` / `View.text_box` string on Linux (e.g., `ui.SurfaceMode.Headless { scale: ui.BackingScale.Scale1x }`) with `DejaVu Sans` or `Noto Sans` as `sans-serif`:
+    - Japanese: `転生したらスライムだった件`
+    - Korean: `나 혼자만 레벨업`
+    - Simplified Chinese: `进击的巨人 · 一人之下`
+    - Traditional Chinese: `進擊的巨人 · 臺灣幽遊白書`
+    - Latin control: `Vagabond (Latin)`
+  - Verify Fontconfig has CJK fonts (`fc-match ":charset=8ee2"` → `Noto Sans CJK KR` in `NotoSansCJK-VF.otf.ttc`, `index=262145`) while `fc-list "DejaVu Sans:charset=8ee2"` and `fc-list "Noto Sans:charset=8ee2"` are empty (likewise for `U+B098`, `U+8FDB`, `U+9032`).
+  - Observed: Latin renders cleanly; all JP/KR/SC/TC glyphs render as `□` boxes in Library, Continue, Detail, and Command Palette.
+- **NixOS note:**
+  - `noto-fonts-cjk-sans-2.004` and `noto-fonts-cjk-serif-2.003` are already installed on this host; no NixOS change can fix Linux fallback cleanly without overriding `sans-serif` globally (which changes Latin rendering). On fresh NixOS machines, declare `fonts.packages = with pkgs; [ noto-fonts-cjk-sans ];` once upstream implements Fontconfig fallback.
+- **Current status in `shiro`:**
+  - No workaround, no `pkg/` patch, no hardcoded font path, and no image-rendered text. Upstream issue link pending (draft prepared for maintainer to file).
+- **Replacement trigger:**
+  - Upstream `pkg/ui/linux` adds per-codepoint Fontconfig fallback (`FcFontSort` / `FcCharSet` with HarfBuzz shaping and variable/TTC face-index support) in both `text_linux.c` and `wgpu_linux.c` (plus fallback-aware ellipsis lookup in `emit_line`), or exposes an official fallback-chain API.
+- **How to migrate:**
+  1. Bump Blood / `pkg/ui` in `flake.nix`.
+  2. Re-render headless screenshots of Library, Continue, Detail, and Command Palette with JP, KR, SC, TC, and Latin titles to verify all four CJK scripts render cleanly while Latin text stays unchanged.
+  3. Check both dark (Blood) and light (Pink Bliss) themes and verify wrapping/truncation widths match rendered glyphs.
