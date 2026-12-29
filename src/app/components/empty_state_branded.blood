@@ -1,0 +1,17 @@
+namespace shiro
+
+// Layer 5 domain wrapper binding `shiro`'s `brand_mark` into `app-ui`'s `empty_state_frame`.
+
+/// Renders a centered empty state with optional `shiro` brand mark, title, body copy, and primary CTA.
+pub fn empty_state<Msg>(
+    mut v: ui.View<Msg>,
+    p: ThemePalette,
+    spec: EmptyStateSpec,
+    move on_cta: Msg,
+) {
+    let g_empty = open_empty_state_frame(mut v, spec)
+    if spec.show_brand_mark {
+        brand_mark(mut v, "empty-mark", p, TOUCH_MIN)
+    }
+    finish_empty_state_frame(mut v, p, spec, move g_empty, move on_cta)
+}

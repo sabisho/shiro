@@ -19,22 +19,7 @@ pub fn themed_select_trigger<Msg>(
         .Some(ix) => if ix < labels.len() { labels[ix] } else { "Select" },
         .None => "Select",
     }
-    let trig_base = ui.Style {
-        bg: .Some(p.menu_bg),
-        border: .Some(if open { p.focus_ring } else { p.glass_rim }),
-        radius: RADIUS_CARD,
-        corners: .Squircle,
-        color: .Some(p.menu_ink),
-        pad: ui.Insets.xy(12.0, 0.0),
-    }
-    let trigger_st = v.style(glassy_button_style(
-        trig_base,
-        p,
-        p.surface_hover,
-        p.surface_active,
-        if open { p.focus_ring } else { p.active_rim },
-        p.focus_ring,
-    ))
+    let trigger_st = v.style(select_trigger_style(p, open))
     let lbl_st = v.style(text_style(p, FONT_META, ui.FACE_SEMIBOLD, FONT_META * 1.25, p.menu_ink))
     let g_trig = v.open_row(key, ui.Box {
         w: .Fixed { pt: width_pt },
@@ -69,11 +54,7 @@ pub fn themed_select_popover<Msg>(
 ) {
     blocking_scrim(mut v, "${key}-scrim", 0.0, on_toggle())
 
-    let pop_st = v.style(ui.Style {
-        overlay: true,
-        blocks_input: true,
-        ..p.menu_surface_style()
-    })
+    let pop_st = v.style(menu_overlay_style(p))
     let item_active_st = v.style(selected_item_style(p, RADIUS_KEYCAP + 2.0, 1.0, false))
     let item_idle_st = v.style(menu_item_style(p, RADIUS_KEYCAP + 2.0))
     let g_pos = v.open_col("${key}-pos", ui.Box {

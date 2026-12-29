@@ -10,18 +10,7 @@ pub fn blocking_scrim<Msg>(
     alpha: f32,
     move on_dismiss: Msg,
 ) {
-    let scrim_st = if alpha > 0.0 {
-        v.style(ui.Style {
-            bg: .Some(ui.Color.srgb(0u8, 0u8, 0u8, alpha)),
-            overlay: true,
-            blocks_input: true,
-        })
-    } else {
-        v.style(ui.Style {
-            overlay: true,
-            blocks_input: true,
-        })
-    }
+    let scrim_st = v.style(scrim_overlay_style(alpha))
     let g_hit = v.open_row(key, ui.Box { w: .Fill, h: .Fill, style: scrim_st })
     v.on_click(move on_dismiss)
     v.end(move g_hit)

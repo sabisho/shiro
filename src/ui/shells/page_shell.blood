@@ -1,0 +1,75 @@
+namespace shiro
+
+// Layer 4 slot-owned PageShell enforcing canonical padding, header height, back button chrome size,
+// and stretch-overscroll body spacing across all screens (zero domain knowledge).
+
+/// Configuration for `open_page_shell`.
+pub struct PageShellSpec {
+    pub key: str
+    pub scroll_key: str
+    pub title: str
+    pub top_inset: f32
+    pub bottom_inset: f32
+    pub section_gap: f32
+    pub is_phone: bool
+    pub show_back: bool
+    pub back_label: str = "Back"
+}
+
+/// Opens a slot-owned scrollable page frame with standard outer padding and optional title/back bar.
+/// Caller emits page sections and closes via `close_page_shell`.
+pub fn open_page_shell<Msg>(
+    mut v: ui.View<Msg>,
+    p: ThemePalette,
+    spec: PageShellSpec,
+    move on_back: Msg,
+) -> (ui.Group, ui.Group) {
+    let pad_x = if spec.is_phone { PAGE_PAD_MOBILE } else { PAGE_PAD }
+    let sc_st = v.style(scroll_stretch_style())
+    let g_scroll = v.open_scroll(spec.scroll_key, ui.Box {
+        w: .Fill,
+        h: .Fill,
+        style: sc_st,
+    })
+    let g_body = v.open_col(spec.key, ui.Box {
+        w: .Fill,
+        h: .Hug,
+        pad: ui.Insets {
+            left: pad_x,
+            top: spec.top_inset,
+            right: pad_x,
+            bottom: spec.bottom_inset,
+        },
+        gap: spec.section_gap,
+        align: .Start,
+    })
+    if spec.show_back || !spec.title.is_empty() {
+        let title_st = v.style(text_style(p, FONT_PAGE_TITLE, ui.FACE_BOLD, FONT_PAGE_TITLE * 1.15, p.ink_primary))
+        let g_hdr = v.open_row("${spec.key}-hdr", ui.Box {
+            w: .Fill,
+            h: .Hug,
+            gap: SPACE_12,
+            align: .Center,
+        })
+        if spec.show_back {
+            glass_icon_button(mut v, "${spec.key}-back", p, BTN_CHROME_SIZE, spec.back_label, surface_pill(p), move on_back) { mut v =>
+                icon_chevron_left(mut v, "ico", 18.0, p.ink_primary)
+            }
+        }
+        if !spec.title.is_empty() {
+            v.label_styled(spec.title, title_st)
+        }
+        v.end(move g_hdr)
+    }
+    (move g_scroll, move g_body)
+}
+
+/// Closes a page frame opened by `open_page_shell`.
+pub fn close_page_shell<Msg>(
+    mut v: ui.View<Msg>,
+    move g_scroll: ui.Group,
+    move g_body: ui.Group,
+) {
+    v.end(move g_body)
+    v.end(move g_scroll)
+}

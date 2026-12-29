@@ -68,3 +68,30 @@ test "headless frame emits glass overlays and 2-line CJK text_box cleanly" {
     let _ = scene.draft.node_count()
     let _ = sh.is_open()
 }
+
+test "concentric inner_radius and Tier 3 button_height enforce canonical scales" {
+    assert inner_radius(RADIUS_SLAB, SPACE_12) == 10.0
+    assert inner_radius(RADIUS_COVER, SPACE_16) == 0.0
+    assert inner_radius(RADIUS_MODAL, SPACE_0) == RADIUS_MODAL
+
+    assert button_height(.Compact, false) == BTN_COMPACT_H
+    assert button_height(.Regular, false) == BTN_REGULAR_H
+    assert button_height(.Chrome, false) == BTN_CHROME_SIZE
+    assert button_height(.Compact, true) == TOUCH_MIN
+    assert button_height(.Regular, true) == TOUCH_MIN
+    assert button_height(.Chrome, true) == TOUCH_MIN
+}
+
+test "all 4 built-in themes meet WCAG AA contrast across primary, glass fallback, and accent inks" {
+    let presets: [PresetId; 4] = [.Blood, .Gruvbox, .TokyoNight, .PinkBliss]
+    for id in presets {
+        let p = ThemePalette.for_preset(id)
+        assert contrast_ratio(p.ink_primary, p.bg_top) >= 4.5
+        assert contrast_ratio(p.ink_primary, p.bg_bottom) >= 4.5
+        assert contrast_ratio(p.ink_primary, p.glass_fallback) >= 4.5
+        assert contrast_ratio(p.accent_ink, p.accent_a) >= 4.5
+        assert contrast_ratio(p.accent_ink, p.accent_b) >= 4.5
+        assert contrast_ratio(p.status_done_ink, p.status_done_bg) >= 4.5
+        assert contrast_ratio(p.menu_ink, p.menu_bg) >= 4.5
+    }
+}

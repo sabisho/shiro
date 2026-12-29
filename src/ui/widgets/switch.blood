@@ -15,25 +15,8 @@ pub fn themed_switch<Msg>(
     let sz = ui.kit.REGULAR_SWITCH
     let pos = v.spring("${key}-pos", if checked { 1.0 } else { 0.0 }, motion.SNAP)
     let clamped = ui.clamp01(pos)
-    let track_st = v.style(ui.Style {
-        bg: .Some(p.switch_off_track),
-        border: .Some(p.glass_rim),
-        border_w: 1.0,
-        radius: RADIUS_PILL,
-        corners: .Capsule,
-    })
-    let accent_st = v.style(ui.Style {
-        bg: .Some(p.accent_a),
-        gradient: .Some(ui.Gradient {
-            from: p.accent_a,
-            to: p.accent_b,
-            vertical: false,
-            rim_alpha: 0.0,
-        }),
-        opacity: clamped,
-        radius: RADIUS_PILL,
-        corners: .Capsule,
-    })
+    let track_st = v.style(switch_track_style(p))
+    let accent_st = v.style(switch_accent_style(p, clamped))
     let knob = sz.thumb(clamped, 0.0)
     let rail_pad = ui.Insets {
         left: ui.nonneg_f32(knob.x),
@@ -41,24 +24,8 @@ pub fn themed_switch<Msg>(
         right: ui.nonneg_f32(sz.w - knob.w - knob.x),
         bottom: ui.nonneg_f32(knob.y),
     }
-    let thumb_st = v.style(ui.Style {
-        bg: .Some(p.switch_thumb),
-        radius: RADIUS_PILL,
-        corners: .Capsule,
-        shadow_blur: 2.0,
-        shadow_dy: 0.5,
-        shadow_alpha: 0.24,
-    })
-    let hit_st = v.style(ui.Style {
-        hover_bg: .Some(p.surface_hover),
-        pressed_bg: .Some(p.surface_active),
-        border: .Some(ui.Color.clear()),
-        hover_border: .Some(p.active_rim),
-        pressed_border: .Some(p.focus_ring),
-        border_w: 1.5,
-        radius: RADIUS_PILL,
-        corners: .Capsule,
-    })
+    let thumb_st = v.style(switch_thumb_style(p))
+    let hit_st = v.style(switch_hit_style(p))
     let hit_h = if min_touch_h > sz.h { min_touch_h } else { sz.h }
     let g_hit = v.open_row(key, ui.Box {
         w: .Fixed { pt: sz.w + 6.0 },

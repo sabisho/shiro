@@ -1,0 +1,26 @@
+namespace shiro
+
+test "app-ui gallery renders across all 4 built-in themes and 3 breakpoints" {
+    let presets: [PresetId; 4] = [.Blood, .Gruvbox, .TokyoNight, .PinkBliss]
+    let widths: [f32; 3] = [1440.0, 768.0, 390.0]
+    let heights: [f32; 3] = [900.0, 1024.0, 844.0]
+    for id in presets {
+        let p = ThemePalette.for_preset(id)
+        let sh = ui.Window.headless(p.ui_theme())
+        loop (i: u64 = 0u64) {
+            if i >= 3u64 { break }
+            let sc = ui.Scene.new<GalleryMsg>(widths[i], heights[i])
+            let props = GalleryProps {
+                preset: id,
+                viewport_w: widths[i],
+                modal_open: i == 0u64,
+                sheet_open: i == 2u64,
+                select_open: i == 1u64,
+            }
+            gallery_view(mut sc.draft, props)
+            assert sc.draft.node_count() > 25u64
+            continue(i + 1u64)
+        }
+        let _ = sh.is_open()
+    }
+}

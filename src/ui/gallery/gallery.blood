@@ -1,0 +1,192 @@
+namespace shiro
+
+// Standalone `app-ui` visual gallery / kitchen sink showcasing every Layer 3 widget,
+// interaction state, Layer 4 layout shell, and all 4 built-in themes (zero domain knowledge).
+
+/// Messages emitted by the interactive `app-ui` gallery.
+@derive(Copy, Eq)
+pub enum GalleryMsg {
+    Noop
+    SelectTheme { preset: PresetId }
+    SelectTab { idx: u64 }
+    ToggleSwitch
+    ToggleSelect
+    ChooseOption { idx: u64 }
+    ToggleModal
+    ToggleSheet
+}
+
+/// Self-contained UI state for `gallery_view`.
+pub struct GalleryProps {
+    pub preset: PresetId = .Blood
+    pub active_tab: u64 = 0u64
+    pub switch_on: bool = true
+    pub select_open: bool = false
+    pub selected_option: u64 = 0u64
+    pub modal_open: bool = false
+    pub sheet_open: bool = false
+    pub search_query: str = ""
+    pub viewport_w: f32 = 1440.0
+}
+
+priv fn gallery_noop_query(move _q: str) -> GalleryMsg { .Noop }
+priv fn gallery_noop_focus(_id: ui.Id) -> GalleryMsg { .Noop }
+priv fn gallery_close_modal() -> GalleryMsg { .ToggleModal }
+priv fn gallery_close_sheet() -> GalleryMsg { .ToggleSheet }
+priv fn gallery_toggle_select() -> GalleryMsg { .ToggleSelect }
+priv fn gallery_choose_option(idx: u64) -> GalleryMsg { .ChooseOption { idx } }
+
+/// Pure declarative `app-ui` gallery view rendering every widget, state, and shell.
+pub fn gallery_view(
+    mut v: ui.View<GalleryMsg>,
+    props: GalleryProps,
+) {
+    let p = ThemePalette.for_preset(props.preset)
+    let is_phone = viewport_tier(props.viewport_w) is .Phone
+    let bg_st = v.style(p.backdrop_style())
+    let section_st = v.style(text_style(p, FONT_SECTION_TITLE, ui.FACE_SEMIBOLD, FONT_SECTION_TITLE * 1.25, p.ink_primary))
+    let meta_st = v.style(text_style(p, FONT_META, ui.FACE_MEDIUM, FONT_META * 1.3, p.ink_muted))
+    let slab_st = v.style(surface_slab(p, RADIUS_SLAB))
+    let card_pad = if is_phone { SPACE_16 } else { SPACE_24 }
+
+    let g_root = v.open_stack("gallery-root", ui.Box { w: .Fill, h: .Fill, style: bg_st })
+    let page_spec = PageShellSpec {
+        key: "gallery-page",
+        scroll_key: "gallery-scroll",
+        title: "shiro app-ui Gallery",
+        top_inset: if is_phone { SPACE_16 } else { SPACE_24 },
+        bottom_inset: SPACE_64,
+        section_gap: SPACE_24,
+        is_phone,
+        show_back: false,
+    }
+    let (g_scroll, g_body) = open_page_shell(mut v, p, page_spec, .Noop)
+
+    // Theme switcher pill bar
+    let themes: [PresetId; 4] = [.Blood, .Gruvbox, .TokyoNight, .PinkBliss]
+    let tab_spec = PillBarSpec {
+        key: "gallery-tabs",
+        plate_prefix: "gtab",
+        grid_key: "gallery-tab-grid",
+        spring_prefix: "gallery-tab",
+        count: 4u64,
+        active_ix: props.active_tab,
+        height_pt: if is_phone { SETTINGS_TAB_H_MOBILE } else { SETTINGS_TAB_H },
+        bar_pad: SPACE_4,
+        cell_pad_x: SPACE_2,
+    }
+    let (g_bar, g_items) = open_sliding_pill_bar(mut v, p, tab_spec)
+    loop (i: u64 = 0u64) {
+        if i >= 4u64 { break }
+        let g_slot = open_pill_slot(mut v, "gtab", i, SPACE_2)
+        let lbl = preset_name(themes[i])
+        let tab_st = v.style(idle_pill_tab_style(p))
+        let h_pt = if is_phone { TOUCH_MIN } else { BTN_REGULAR_H }
+        v.button_box("t-$i", lbl, .Fill, .Fixed { pt: h_pt }, tab_st, .SelectTheme { preset: themes[i] })
+        v.end(move g_slot)
+        continue(i + 1u64)
+    }
+    close_sliding_pill_bar(mut v, move g_bar, move g_items)
+
+    // Surface card: Buttons, Icon Buttons & Inputs
+    let g_card = v.open_col("gallery-card", ui.Box {
+        w: .Fill,
+        h: .Hug,
+        style: slab_st,
+        pad: ui.Insets.all(card_pad),
+        gap: SPACE_16,
+        align: .Start,
+    })
+    v.label_styled("Buttons & Closed Semantic Variants", section_st)
+    let g_btns = v.open_row("gallery-btns", ui.Box { w: .Fill, h: .Hug, gap: SPACE_12, align: .Center })
+    ui_button(mut v, "btn-primary", "Primary", p, .Primary, .Regular, is_phone, false, .Noop)
+    ui_button(mut v, "btn-ghost", "Ghost", p, .Ghost, .Regular, is_phone, false, .Noop)
+    ui_button(mut v, "btn-danger", "Danger", p, .Danger, .Compact, is_phone, false, .Noop)
+    ui_button(mut v, "btn-disabled", "Disabled", p, .Ghost, .Regular, is_phone, true, .Noop)
+    glass_icon_button(mut v, "btn-chrome", p, BTN_CHROME_SIZE, "Settings icon", glassy_icon_btn_style(p), .Noop) { mut v =>
+        icon_settings(mut v, "ico", 16.0, p.ink_primary)
+    }
+    v.end(move g_btns)
+
+    v.label_styled("Search, Switch, Select, Badges & Keycaps", section_st)
+    search_input_bar(
+        mut v,
+        p,
+        SearchInputSpec {
+            key: "gallery-search",
+            field_key: "field",
+            placeholder: "Search components...",
+            a11y_label: "Search components",
+            is_overlay: false,
+        },
+        props.search_query,
+        gallery_noop_query,
+        gallery_noop_focus,
+    )
+    let opt_labels: [str; 3] = ["Compact", "Regular", "Chrome"]
+    let g_ctrl = v.open_row("gallery-ctrls", ui.Box { w: .Fill, h: .Hug, gap: SPACE_12, align: .Center })
+    themed_switch(mut v, "gallery-switch", p, props.switch_on, if is_phone { TOUCH_MIN } else { BTN_REGULAR_H }, .ToggleSwitch)
+    themed_select_trigger(mut v, "gallery-select", p, opt_labels, .Some(props.selected_option), props.select_open, 148.0, button_height(.Regular, is_phone), gallery_toggle_select)
+    unread_badge(mut v, "gallery-badge", p, 12u64)
+    keycap_chip(mut v, "gallery-key", "Ctrl+K", p)
+    v.end(move g_ctrl)
+
+    progress_bar(mut v, "gallery-progress", p, 0.65, 220.0, 4.0)
+    warning_banner(
+        mut v,
+        p,
+        WarningBannerSpec {
+            key: "gallery-banner",
+            msg_prefix: "gw",
+            dismiss_key: "gw-dismiss",
+            dismiss_label: "Dismiss",
+            pad_x: SPACE_12,
+            pad_y: SPACE_8,
+            is_phone,
+        },
+        ["Sample non-blocking warning banner"],
+        .Noop,
+    )
+
+    let row_spec = HairlineRowSpec {
+        key: "gallery-row",
+        row_key: "inner",
+        width: .Fill,
+        min_h: if is_phone { TOUCH_MIN } else { ROW_REGULAR_H },
+        pad_x: SPACE_12,
+        pad_y: SPACE_8,
+        gap: SPACE_12,
+        selected: true,
+        selectable: true,
+        focus_ring_selected: false,
+    }
+    let (g_ro, g_ri) = open_hairline_row(mut v, p, row_spec, "Sample hairline row", .Noop)
+    v.label_styled("Flat 1pt hairline row (never nested glass)", meta_st)
+    close_hairline_row(mut v, p, move g_ro, move g_ri, true)
+
+    let g_ov = v.open_row("gallery-overlays", ui.Box { w: .Fill, h: .Hug, gap: SPACE_12, align: .Center })
+    ui_button(mut v, "open-modal", "Open Modal", p, .Ghost, .Compact, is_phone, false, .ToggleModal)
+    ui_button(mut v, "open-sheet", "Open Sheet", p, .Ghost, .Compact, is_phone, false, .ToggleSheet)
+    v.end(move g_ov)
+    v.end(move g_card)
+
+    close_page_shell(mut v, move g_scroll, move g_body)
+
+    if props.select_open && !is_phone {
+        themed_select_popover(mut v, "gallery-sel-pop", p, opt_labels, .Some(props.selected_option), 148.0, ROW_COMPACT_H, 240.0, SPACE_24, true, gallery_toggle_select, gallery_choose_option)
+    }
+    if props.modal_open {
+        let (g_s, g_a, g_d) = open_modal_shell(mut v, "gallery-modal", p, if is_phone { ui.nonneg_f32(props.viewport_w - SPACE_32) } else { DIALOG_SM_MAX_W }, SPACE_24, SPACE_64, true, gallery_close_modal)
+        v.label_styled("DialogShell Preview", section_st)
+        ui_button(mut v, "close-modal", "Close", p, .Primary, .Regular, is_phone, false, .ToggleModal)
+        close_modal_shell(mut v, move g_s, move g_a, move g_d)
+    }
+    if props.sheet_open {
+        let (g_s, g_a, g_d) = open_bottom_sheet_shell(mut v, "gallery-sheet", p, gallery_close_sheet)
+        v.label_styled("BottomSheetShell Preview", section_st)
+        ui_button(mut v, "close-sheet", "Close", p, .Primary, .Regular, is_phone, false, .ToggleSheet)
+        close_modal_shell(mut v, move g_s, move g_a, move g_d)
+    }
+    toast_pill(mut v, "gallery-toast", p, "Sample floating toast", .Info, SPACE_24, props.viewport_w, .Noop, false)
+    v.end(move g_root)
+}

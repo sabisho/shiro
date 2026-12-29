@@ -15,19 +15,86 @@ pub const BP_TABLET: f32 = 640.0
 pub const BP_READER_SPREAD_DEFAULT: f32 = 900.0
 pub const BP_COMPACT_STACK: f32 = 380.0
 
-// --- Touch & Spacing Tokens (DESIGN.md) ---
+// --- Tier 1 Primitive Spacing Scale (points) ---
+pub const SPACE_0: f32 = 0.0
+pub const SPACE_2: f32 = 2.0
+pub const SPACE_4: f32 = 4.0
+pub const SPACE_8: f32 = 8.0
+pub const SPACE_12: f32 = 12.0
+pub const SPACE_16: f32 = 16.0
+pub const SPACE_24: f32 = 24.0
+pub const SPACE_32: f32 = 32.0
+pub const SPACE_48: f32 = 48.0
+pub const SPACE_64: f32 = 64.0
+
+// --- Tier 2 Semantic Layout Roles (points) ---
 pub const TOUCH_MIN: f32 = 44.0
-pub const PAGE_PAD: f32 = 24.0
-pub const PAGE_PAD_MOBILE: f32 = 16.0
+pub const PAGE_PAD: f32 = SPACE_24
+pub const PAGE_PAD_MOBILE: f32 = SPACE_16
 pub const GRID_GAP: f32 = 20.0
 pub const GRID_GAP_MOBILE: f32 = 14.0
 pub const RAIL_W: f32 = 224.0
 pub const RAIL_INSET: f32 = 14.0
-pub const DRAWER_INSET: f32 = 12.0
-pub const TOPBAR_H: f32 = 48.0
-pub const BOTTOM_NAV_H: f32 = 64.0
+pub const DRAWER_INSET: f32 = SPACE_12
+pub const TOPBAR_H: f32 = SPACE_48
+pub const BOTTOM_NAV_H: f32 = SPACE_64
 pub const SETTINGS_TAB_H: f32 = 56.0
 pub const SETTINGS_TAB_H_MOBILE: f32 = 62.0
+
+// --- Tier 3 Component Metrics (private to app-ui conventions, points) ---
+pub const BTN_COMPACT_H: f32 = 34.0
+pub const BTN_REGULAR_H: f32 = 36.0
+pub const BTN_CHROME_SIZE: f32 = TOUCH_MIN
+pub const ROW_COMPACT_H: f32 = 36.0
+pub const ROW_REGULAR_H: f32 = 52.0
+pub const DIALOG_SM_MAX_W: f32 = 440.0
+pub const DIALOG_MAX_W: f32 = 560.0
+pub const LAYOUT_MAX_W: f32 = 620.0
+
+/// Closed semantic button visual variants (zero raw style escape hatches).
+@derive(Copy, Eq, Hash, Show)
+pub enum ButtonVariant {
+    Primary
+    Ghost
+    Danger
+}
+
+/// Closed semantic button sizing roles.
+@derive(Copy, Eq, Hash, Show)
+pub enum ButtonSize {
+    /// Dense inline/modal action (`34pt` desktop/tablet, `44pt` phone).
+    Compact
+    /// Standard form/toolbar action (`36pt` desktop/tablet, `44pt` phone).
+    Regular
+    /// Header back button & neighboring chrome icon triggers (`44pt`).
+    Chrome
+}
+
+/// Resolves the canonical height for a `ButtonSize` at the active viewport class.
+@budget(max_heap_allocs: 0)
+pub fn button_height(size: ButtonSize, is_phone: bool) -> f32 {
+    if is_phone {
+        return TOUCH_MIN
+    }
+    match size {
+        .Compact => BTN_COMPACT_H,
+        .Regular => BTN_REGULAR_H,
+        .Chrome => BTN_CHROME_SIZE,
+    }
+}
+
+/// Concentric radius helper for nested containers: `max(0, outer - inset)`.
+@budget(max_heap_allocs: 0)
+pub fn inner_radius(outer: f32, inset: f32) -> f32 {
+    let r = outer - inset
+    if r > 0.0 { r } else { 0.0 }
+}
+
+/// Semantic backdrop scrim color token (zero raw `Color.srgb` literals in widgets).
+@budget(max_heap_allocs: 0)
+pub fn scrim_color(alpha: f32) -> ui.Color {
+    ui.Color.srgb(0u8, 0u8, 0u8, alpha)
+}
 
 // --- Radii Tokens (DESIGN.md, Squircle & Capsule rules) ---
 pub const RADIUS_COVER: f32 = 10.0

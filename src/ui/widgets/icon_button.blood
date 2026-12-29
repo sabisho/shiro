@@ -19,21 +19,10 @@ pub fn glass_icon_button<Msg>(
 ) {
     // Keep the outer stack in the same render band as `action` so the decorative icon overlay
     // inherits `overlay: true` and paints above `button_box` instead of behind it.
-    let wrap_st = v.style(ui.Style {
-        overlay: base_style.overlay,
-        blocks_input: false,
-    })
+    let wrap_st = v.style(icon_btn_wrap_style(base_style))
     v.stack(key, ui.Box { w: .Fixed { pt: size_pt }, h: .Fixed { pt: size_pt }, style: wrap_st }) { mut v =>
         let action_id = v.scope_id().child("action")
-        let styled = glassy_button_style(base_style, p, p.surface_hover, p.surface_active, p.active_rim, p.focus_ring)
-        let action_st = v.style(ui.Style {
-            font: ui.Font.sized(0.0, 0u8),
-            pad: ui.Insets.zero(),
-            focus_for: action_id,
-            overlay: false,
-            blocks_input: false,
-            ..styled
-        })
+        let action_st = v.style(icon_btn_action_style(p, base_style, action_id))
         v.button_box("action", a11y_label, .Fill, .Fill, action_st, move on_press)
         v.row("overlay", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v =>
             v.decorative()

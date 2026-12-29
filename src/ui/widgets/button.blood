@@ -2,6 +2,23 @@ namespace shiro
 
 // Shared text button components derived strictly from `ThemePalette`.
 
+/// Semantic closed-API button driven strictly by `ButtonVariant` and `ButtonSize`.
+pub fn ui_button<Msg>(
+    mut v: ui.View<Msg>,
+    key: str,
+    label: str,
+    p: ThemePalette,
+    variant: ButtonVariant,
+    size: ButtonSize,
+    is_phone: bool,
+    disabled: bool,
+    move msg: Msg,
+) {
+    let st = v.style(button_variant_style(p, variant))
+    let h = button_height(size, is_phone)
+    action_button(mut v, key, label, p, h, st, disabled, move msg)
+}
+
 /// Primary capsule text call-to-action button (`accent_a -> accent_b`, verified `accent_ink`).
 pub fn primary_cta<Msg>(
     mut v: ui.View<Msg>,

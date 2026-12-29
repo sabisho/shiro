@@ -802,3 +802,175 @@ pub fn search_field_style(p: ThemePalette) -> ui.Style {
         pad: ui.Insets.xy(0.0, 8.0),
     }
 }
+
+// --- Centralized Layer 3 Widget Styles (zero raw `ui.Style` / `ui.Color` in `src/ui/widgets/`) ---
+
+/// Resolves a semantic button style from `ButtonVariant` (closed enum, zero escape hatches).
+@budget(max_heap_allocs: 0)
+pub fn button_variant_style(p: ThemePalette, variant: ButtonVariant) -> ui.Style {
+    match variant {
+        .Primary => primary_cta_style(p),
+        .Ghost => ghost_btn_style(p),
+        .Danger => danger_btn_style(p),
+    }
+}
+
+/// Blocking scrim style backed by Tier 2 `scrim_color(alpha)` (pass `0.0` for invisible hit layer).
+@budget(max_heap_allocs: 0)
+pub fn scrim_overlay_style(alpha: f32) -> ui.Style {
+    if alpha > 0.0 {
+        ui.Style {
+            bg: .Some(scrim_color(alpha)),
+            overlay: true,
+            blocks_input: true,
+        }
+    } else {
+        ui.Style {
+            overlay: true,
+            blocks_input: true,
+        }
+    }
+}
+
+/// Inline warning banner container style.
+@budget(max_heap_allocs: 0)
+pub fn warning_banner_style(p: ThemePalette, pad_x: f32, pad_y: f32) -> ui.Style {
+    ui.Style {
+        bg: .Some(ui.Color.scale_alpha(p.status_warning, 0.12)),
+        border: .Some(ui.Color.scale_alpha(p.status_warning, 0.40)),
+        border_w: 1.0,
+        radius: RADIUS_CARD,
+        corners: .Squircle,
+        pad: ui.Insets.xy(pad_x, pad_y),
+    }
+}
+
+/// Toast status indicator dot style for `ui.kit.ToastTone`.
+@budget(max_heap_allocs: 0)
+pub fn toast_dot_style(p: ThemePalette, tone: ui.kit.ToastTone) -> ui.Style {
+    let dot_color = match tone {
+        .Error => p.danger_ink,
+        .Success => p.status_done_bg,
+        .Info => p.accent_highlight,
+        .Warning => p.status_warning,
+    }
+    ui.Style {
+        bg: .Some(dot_color),
+        radius: RADIUS_PILL,
+        corners: .Circle,
+    }
+}
+
+/// Icon-button outer band wrapper matching the inner button's `overlay` flag.
+@budget(max_heap_allocs: 0)
+pub fn icon_btn_wrap_style(base_style: ui.Style) -> ui.Style {
+    ui.Style {
+        overlay: base_style.overlay,
+        blocks_input: false,
+    }
+}
+
+/// Accessible-only zero-font button style for `glass_icon_button`.
+@budget(max_heap_allocs: 0)
+pub fn icon_btn_action_style(p: ThemePalette, base_style: ui.Style, action_id: ui.Id) -> ui.Style {
+    let styled = glassy_button_style(base_style, p, p.surface_hover, p.surface_active, p.active_rim, p.focus_ring)
+    ui.Style {
+        font: ui.Font.sized(0.0, 0u8),
+        pad: ui.Insets.zero(),
+        focus_for: action_id,
+        overlay: false,
+        blocks_input: false,
+        ..styled
+    }
+}
+
+/// Toggle switch track style matching `ui.kit.REGULAR_SWITCH`.
+@budget(max_heap_allocs: 0)
+pub fn switch_track_style(p: ThemePalette) -> ui.Style {
+    ui.Style {
+        bg: .Some(p.switch_off_track),
+        border: .Some(p.glass_rim),
+        border_w: 1.0,
+        radius: RADIUS_PILL,
+        corners: .Capsule,
+    }
+}
+
+/// Toggle switch active accent fill style with opacity driven by spring progress.
+@budget(max_heap_allocs: 0)
+pub fn switch_accent_style(p: ThemePalette, opacity: f32) -> ui.Style {
+    ui.Style {
+        bg: .Some(p.accent_a),
+        gradient: .Some(ui.Gradient {
+            from: p.accent_a,
+            to: p.accent_b,
+            vertical: false,
+            rim_alpha: 0.0,
+        }),
+        opacity,
+        radius: RADIUS_PILL,
+        corners: .Capsule,
+    }
+}
+
+/// Toggle switch sliding thumb knob style.
+@budget(max_heap_allocs: 0)
+pub fn switch_thumb_style(p: ThemePalette) -> ui.Style {
+    ui.Style {
+        bg: .Some(p.switch_thumb),
+        radius: RADIUS_PILL,
+        corners: .Capsule,
+        shadow_blur: 2.0,
+        shadow_dy: 0.5,
+        shadow_alpha: 0.24,
+    }
+}
+
+/// Toggle switch outer interactive hit-target style.
+@budget(max_heap_allocs: 0)
+pub fn switch_hit_style(p: ThemePalette) -> ui.Style {
+    ui.Style {
+        hover_bg: .Some(p.surface_hover),
+        pressed_bg: .Some(p.surface_active),
+        border: .Some(ui.Color.clear()),
+        hover_border: .Some(p.active_rim),
+        pressed_border: .Some(p.focus_ring),
+        border_w: 1.5,
+        radius: RADIUS_PILL,
+        corners: .Capsule,
+    }
+}
+
+/// Select trigger button style with focus-ring rim when open.
+@budget(max_heap_allocs: 0)
+pub fn select_trigger_style(p: ThemePalette, open: bool) -> ui.Style {
+    let trig_base = ui.Style {
+        bg: .Some(p.menu_bg),
+        border: .Some(if open { p.focus_ring } else { p.glass_rim }),
+        radius: RADIUS_CARD,
+        corners: .Squircle,
+        color: .Some(p.menu_ink),
+        pad: ui.Insets.xy(SPACE_12, SPACE_0),
+    }
+    glassy_button_style(
+        trig_base,
+        p,
+        p.surface_hover,
+        p.surface_active,
+        if open { p.focus_ring } else { p.active_rim },
+        p.focus_ring,
+    )
+}
+
+/// Centered bold typography helper for empty states.
+@budget(max_heap_allocs: 0)
+pub fn empty_state_title_style(p: ThemePalette, is_phone: bool) -> ui.Style {
+    let fs = if is_phone { FONT_DISPLAY_MOBILE } else { FONT_PAGE_TITLE }
+    align_style(text_style(p, fs, ui.FACE_BOLD, fs * 1.35, p.ink_primary), .Some(.Center))
+}
+
+/// Centered body typography helper for empty states.
+@budget(max_heap_allocs: 0)
+pub fn empty_state_body_style(p: ThemePalette) -> ui.Style {
+    align_style(text_style(p, FONT_BODY, ui.FACE_REGULAR, FONT_BODY * 1.45, p.ink_secondary), .Some(.Center))
+}
