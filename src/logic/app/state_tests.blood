@@ -631,3 +631,148 @@ test "sidebar Library count stays total while filtered/search updates header cou
         std.r#test.TempDir.close(move td) catch { _ => () }
     }
 }
+
+test "Command Palette indexes series beyond 80, collections, and folders lazily (F9)" {
+    provide { std.sys.Host, ui.WindowHost } {
+        let td = std.r#test.TempDir.with_prefix("shiro-f9-") catch { _ => assert false }
+        let root = std.r#test.TempDir.path(td)
+        let db_path = std.path.join(root, "lib.db")
+        let ldb = LibraryDb.open(db_path) catch { _ => assert false }
+        let fid = ldb.add_folder("/tmp/f9-shelf", 1i64) catch { _ => assert false }
+        let cid = ldb.create_collection("Weekend Gems") catch { _ => assert false }
+        let last_sid: i64 = 0i64
+        loop (i: u64 = 0u64) {
+            if i >= 95u64 { break }
+            let title = if i == 94u64 { "Zzz Ninety-Fifth Manga" } else { "Series Item $i" }
+            let sid = ldb.upsert_series(SeriesUpsert {
+                folder_id: fid,
+                path: "/tmp/f9-shelf/s$i",
+                title: title.clone(),
+                sort_title: title,
+                author: .None,
+                summary: .None,
+                read_mode: .None,
+                cover_source: .None,
+                cover_entry: .None,
+                added_at: i.to_i64(),
+            }) catch { _ => assert false }
+            if i == 94u64 {
+                last_sid = sid
+                let _ = ldb.add_series_to_collection(sid, cid) catch { _ => assert false }
+            }
+            continue(i + 1u64)
+        }
+
+        let paths = AppPaths {
+            data_dir: root.clone(),
+            db_path,
+            thumb_dir: std.path.join(root, "thumbs"),
+            themes_dir: std.path.join(root, "themes"),
+            home_dir: root.clone(),
+        }
+        let s = AppState.new(move paths)
+        let sh = ui.Window.headless(s.palette.ui_theme())
+        let _ = refresh_library_from_db(mut s, mut ldb) catch { _ => assert false }
+        // Grid stays paginated at LIBRARY_PAGE_SIZE (80), total is 95, palette index stays lazy until open.
+        assert s.library_items.len() == LIBRARY_PAGE_SIZE.to_u64()
+        assert s.all_series_total == 95u64
+        assert !s.switcher_index_loaded
+
+        // Opening Command Palette builds full index including series #95, collection, and folder.
+        handle_app_msg(mut s, mut ldb, mut sh, .OpenSwitcher)
+        assert s.switcher_index_loaded
+        assert s.switcher_open
+
+        let hit_95 = rank_switcher_titles(s.switcher_titles.view_of(), "Ninety-Fifth", SWITCHER_MAX_RESULTS)
+        assert !hit_95.is_empty()
+        let item_95 = s.switcher_all[hit_95[0u64].item_index]
+        assert item_95.id == last_sid
+        assert item_95.kind_label == "Series"
+
+        let hit_col = rank_switcher_titles(s.switcher_titles.view_of(), "Weekend Gems", SWITCHER_MAX_RESULTS)
+        assert !hit_col.is_empty()
+        let item_col = s.switcher_all[hit_col[0u64].item_index]
+        assert item_col.kind_label == "Collection"
+
+        let hit_fld = rank_switcher_titles(s.switcher_titles.view_of(), "f9-shelf", SWITCHER_MAX_RESULTS)
+        assert !hit_fld.is_empty()
+        let item_fld = s.switcher_all[hit_fld[0u64].item_index]
+        assert item_fld.kind_label == "Folder"
+
+        let col_sw_id = item_col.id
+        let fld_sw_id = item_fld.id
+
+        // Selecting the collection filters Library to the 1 series inside it while sidebar total stays 95.
+        handle_app_msg(mut s, mut ldb, mut sh, .SwitcherSelect { id: col_sw_id })
+        assert s.route is .Library
+        assert s.filter == .Collection { id: cid }
+        assert s.total_series == 1u64
+        assert s.all_series_total == 95u64
+
+        // Selecting the folder resets filter to that folder (all 95 series).
+        handle_app_msg(mut s, mut ldb, mut sh, .SwitcherSelect { id: fld_sw_id })
+        assert s.route is .Library
+        assert s.filter == .Folder { id: fid }
+        assert s.total_series == 95u64
+
+        ldb.close()
+        std.r#test.TempDir.close(move td) catch { _ => () }
+    }
+}
+
+test "Shortcuts list Ctrl+K and / once each; / only skips palette on Library (F21)" {
+    let reg = shortcuts_registry()
+    let palette_rows: u64 = 0u64
+    let search_rows: u64 = 0u64
+    for d in reg {
+        if d.action_label == "Open Command Palette" {
+            palette_rows += 1u64
+            assert d.keys == switcher_shortcut_label()
+        }
+        if d.action_label == "Focus search in Library" {
+            search_rows += 1u64
+            assert d.keys == "/"
+        }
+    }
+    assert palette_rows == 1u64
+    assert search_rows == 1u64
+
+    let ks = KeyState {}
+    assert resolve_key(mut ks, .Library, "k", true, false, true) == .OpenSwitcher
+    assert resolve_key(mut ks, .Library, "/", false, false, true) == .FocusSearch
+    assert resolve_key(mut ks, .Continue, "/", false, false, true) == .FocusSearch
+
+    provide { std.sys.Host, ui.WindowHost } {
+        let td = std.r#test.TempDir.with_prefix("shiro-f21-") catch { _ => assert false }
+        let root = std.r#test.TempDir.path(td)
+        let db_path = std.path.join(root, "lib.db")
+        let ldb = LibraryDb.open(db_path) catch { _ => assert false }
+        let paths = AppPaths {
+            data_dir: root.clone(),
+            db_path,
+            thumb_dir: std.path.join(root, "thumbs"),
+            themes_dir: std.path.join(root, "themes"),
+            home_dir: root.clone(),
+        }
+        let s = AppState.new(move paths)
+        let sh = ui.Window.headless(s.palette.ui_theme())
+
+        // On Library, FocusSearch does NOT open Command Palette (run_shiro focuses search field via sink.focus).
+        s.route = .Library
+        apply_input_action(mut s, mut ldb, mut sh, .Library, .FocusSearch)
+        assert !s.switcher_open
+
+        // On other routes, `/` keeps opening Command Palette.
+        s.route = .Continue
+        apply_input_action(mut s, mut ldb, mut sh, .Continue, .FocusSearch)
+        assert s.switcher_open
+
+        s.switcher_open = false
+        s.route = .Settings
+        apply_input_action(mut s, mut ldb, mut sh, .Settings, .FocusSearch)
+        assert s.switcher_open
+
+        ldb.close()
+        std.r#test.TempDir.close(move td) catch { _ => () }
+    }
+}

@@ -132,6 +132,11 @@ pub fn shell_content_slot_id<Msg>(mut v: ui.View<Msg>) -> ui.Id {
     v.scope_id().child("shell-keys").child("shell-root").child("content-slot")
 }
 
+/// Returns the `ui.Id` of the shell search `v.field` so `/` can focus it via `sink.focus`.
+pub fn shell_search_input_id<Msg>(mut v: ui.View<Msg>) -> ui.Id {
+    v.scope_id().child("shell-keys").child("shell-root").child("topbar-anchor").child("search-capsule").child("search-input")
+}
+
 /// Returns the logical width available to page content inside the shell.
 @budget(max_heap_allocs: 0)
 pub fn shell_content_width(viewport_w: f32, rail_collapsed: bool) -> f32 {

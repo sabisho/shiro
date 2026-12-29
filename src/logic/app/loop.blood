@@ -168,6 +168,7 @@ pub struct AppState {
     pub switcher_titles: Vec<str>
     pub switcher_results: Vec<SwitcherResult>
     pub switcher_results_dirty: bool
+    pub switcher_index_loaded: bool
     pub library_idx_by_id: Map<i64, u64>
     pub library_dirty: bool
     pub pending_thumb_uploads: Vec<PendingThumbUpload>
@@ -320,6 +321,7 @@ pub fn AppState.new(move paths: AppPaths) -> AppState {
         switcher_titles: [],
         switcher_results: [],
         switcher_results_dirty: true,
+        switcher_index_loaded: false,
         library_idx_by_id: Map.new(),
         library_dirty: true,
         pending_thumb_uploads: [],
@@ -452,6 +454,7 @@ pub fn reload_custom_themes(mut s: AppState) needs { std.sys.Fs } {
     s.palette = resolve_palette(s.theme_key, s.custom_themes)
     rebuild_theme_cache(mut s)
     s.custom_themes_loaded = true
+    s.switcher_index_loaded = false
 }
 
 /// Human-friendly label for `FitMode`.
@@ -556,6 +559,69 @@ fn append_switcher_commands(mut out: Vec<SwitcherItem>, mut titles: Vec<str>, cu
     }
 }
 
+const SWITCHER_COL_BASE: i64 = -1_000_000_000i64
+const SWITCHER_FOLDER_BASE: i64 = -2_000_000_000i64
+
+/// Builds the full Command Palette index (views, themes, collections, folders, and ALL series)
+/// lazily on open, reusing the in-memory `(search_ids, search_titles)` index so repeat opens
+/// perform zero database queries.
+pub fn ensure_switcher_index(mut s: AppState, mut ldb: LibraryDb) needs { std.sys.Fs } {
+    if s.switcher_index_loaded {
+        return
+    }
+    if !s.search_index_loaded {
+        let loaded_opt = try {
+            ldb.list_series_titles_with_cap(s.all_series_total)?
+        } catch {
+            _ => {
+                set_toast(mut s, .Error, "Could not load series list for Command Palette")
+                return
+            }
+        }
+        let (ids, titles) = move loaded_opt
+        s.search_ids = move ids
+        s.search_titles = move titles
+        s.search_index_loaded = true
+    }
+    s.switcher_all.clear()
+    s.switcher_titles.clear()
+    append_switcher_commands(mut s.switcher_all, mut s.switcher_titles, s.custom_themes)
+    for col in s.collections {
+        let meta = if col.series_count == 1i64 { "1 series" } else { "${col.series_count} series" }
+        s.switcher_titles.push(col.name.clone())
+        s.switcher_all.push(SwitcherItem {
+            id: SWITCHER_COL_BASE - col.id,
+            title: col.name.clone(),
+            meta_label: meta,
+            kind_label: "Collection",
+        })
+    }
+    for fld in s.browse_folders {
+        let meta = if fld.series_count == 1u64 { "1 series" } else { "${fld.series_count} series" }
+        s.switcher_titles.push(fld.name.clone())
+        s.switcher_all.push(SwitcherItem {
+            id: SWITCHER_FOLDER_BASE - fld.id,
+            title: fld.name.clone(),
+            meta_label: meta,
+            kind_label: "Folder",
+        })
+    }
+    let n = std.num.min<u64>(s.search_ids.len(), s.search_titles.len())
+    loop (i: u64 = 0u64) {
+        if i >= n { break }
+        s.switcher_titles.push(s.search_titles[i].clone())
+        s.switcher_all.push(SwitcherItem {
+            id: s.search_ids[i],
+            title: s.search_titles[i].clone(),
+            meta_label: "",
+            kind_label: "Series",
+        })
+        continue(i + 1u64)
+    }
+    s.switcher_index_loaded = true
+    s.switcher_results_dirty = true
+}
+
 /// Appends one `SeriesSummary` row into cached library, switcher, and cover-source vectors.
 fn push_series_row(mut s: AppState, row: SeriesSummary, add_switcher: bool) {
     let img = s.tex_cache.thumbs.peek("thumb:${row.id}") ?? ui.ImageId.none()
@@ -621,7 +687,7 @@ pub fn maybe_load_more_series(mut s: AppState, mut ldb: LibraryDb) needs { std.s
     s.library_loaded_limit += LIBRARY_PAGE_SIZE
     s.thumbs_all_loaded = false
     for row in next_rows {
-        push_series_row(mut s, row, true)
+        push_series_row(mut s, row, false)
     }
 }
 
@@ -727,16 +793,16 @@ pub fn refresh_library_from_db(mut s: AppState, mut ldb: LibraryDb) needs { std.
     }
     s.library_items.clear()
     s.library_idx_by_id.clear()
-    s.switcher_all.clear()
-    s.switcher_titles.clear()
-    s.switcher_results_dirty = true
+    s.switcher_index_loaded = false
     s.cover_sources.clear()
     s.last_thumb_cursor = 0u64
     s.thumbs_all_loaded = false
     for row in summaries {
-        push_series_row(mut s, row, true)
+        push_series_row(mut s, row, false)
     }
-    append_switcher_commands(mut s.switcher_all, mut s.switcher_titles, s.custom_themes)
+    if s.switcher_open {
+        ensure_switcher_index(mut s, mut ldb)
+    }
 
     let cont = ldb.query_continue_reading(12i64)?
     s.continue_items.clear()
@@ -791,6 +857,7 @@ pub fn load_settings_from_db(mut s: AppState, mut ldb: LibraryDb) needs { std.sy
     s.palette = resolve_palette(s.theme_key, s.custom_themes)
     rebuild_theme_cache(mut s)
     s.custom_themes_loaded = true
+    s.switcher_index_loaded = false
 }
 
 /// Picks the best chapter to resume: most recently read incomplete, else first unread, else first.
@@ -2414,6 +2481,7 @@ pub fn handle_app_msg(
             if !s.custom_themes_loaded {
                 reload_custom_themes(mut s)
             }
+            ensure_switcher_index(mut s, mut ldb)
             s.switcher_open = true
             s.switcher_query = ""
             s.switcher_index = 0u64
@@ -2452,6 +2520,20 @@ pub fn handle_app_msg(
                     else if id == -104i64 { "pink-bliss" }
                     else { "blood" }
                 apply_theme(mut s, mut ldb, mut sh, tkey, true)
+            } else if id <= SWITCHER_FOLDER_BASE {
+                let fid = SWITCHER_FOLDER_BASE - id
+                s.filter = .Folder { id: fid }
+                s.search_query = ""
+                s.nav = .Library
+                s.route = .Library
+                let _ = refresh_grid_window(mut s, mut ldb) catch { _ => () }
+            } else if id <= SWITCHER_COL_BASE {
+                let cid = SWITCHER_COL_BASE - id
+                s.filter = .Collection { id: cid }
+                s.search_query = ""
+                s.nav = .Library
+                s.route = .Library
+                let _ = refresh_grid_window(mut s, mut ldb) catch { _ => () }
             } else if id <= -200i64 {
                 let idx = (-200i64 - id).to_u64()
                 if idx < s.custom_themes.len() {
@@ -2895,10 +2977,25 @@ pub fn apply_input_action(
     match action {
         .None => (),
         .ToggleRail => s.rail_collapsed = !s.rail_collapsed,
-        .FocusSearch | .OpenSwitcher => {
+        .FocusSearch => {
+            // On Library, `/` focuses the inline search field via `sink.focus` in `run_shiro`.
+            // Other routes keep existing behavior (opening the Command Palette).
+            if !(scope is .Library) {
+                if !s.custom_themes_loaded {
+                    reload_custom_themes(mut s)
+                }
+                ensure_switcher_index(mut s, mut ldb)
+                s.switcher_open = true
+                s.switcher_query = ""
+                s.switcher_index = 0u64
+                s.switcher_results_dirty = true
+            }
+        }
+        .OpenSwitcher => {
             if !s.custom_themes_loaded {
                 reload_custom_themes(mut s)
             }
+            ensure_switcher_index(mut s, mut ldb)
             s.switcher_open = true
             s.switcher_query = ""
             s.switcher_index = 0u64
@@ -3567,6 +3664,16 @@ pub fn run_shiro() -> u8 needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys
                     let sink = ui.dispatch_prepare(mut scene)
                     match move msg {
                         .FocusField { id } => sink.focus(id),
+                        .KeyInput { key, ctrl, shift } => {
+                            if !ctrl && !shift && key == "/" && current_input_scope(state) is .Library {
+                                state.key_state.pending_g = false
+                                if state.has_folders {
+                                    sink.focus(shell_search_input_id(mut scene.draft))
+                                }
+                            } else {
+                                handle_app_msg_async(mut state, mut ldb, mut sh, pool, .KeyInput { key, ctrl, shift })
+                            }
+                        }
                         other => handle_app_msg_async(mut state, mut ldb, mut sh, pool, move other),
                     }
                     ui.dispatch_enqueue(mut scene, move sink)
