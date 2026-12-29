@@ -60,12 +60,12 @@ fn push_unique_tags(mut out: Vec<str>, raw: str) {
     for p in parts {
         let t = p.trim()
         if t.is_empty() { continue }
-        let exists = false
-        for existing in out.view_of() {
+        let exists = for existing in out.view_of() {
             if existing == t {
-                exists = true
-                break
+                break true
             }
+        } else {
+            false
         }
         if !exists {
             out.push(t)

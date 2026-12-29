@@ -67,19 +67,19 @@ check_dir_forbidden \
   all \
   src/host
 
-# 5. app-ui firewall: zero domain symbols in src/ui/ (including widget tests)
+# 5. app-ui firewall: zero domain symbols in src/ui/ (including widget and gallery tests)
 check_dir_forbidden \
-  "domain symbol found in src/ui/widgets/, src/ui/icons/, src/ui/shells/, or src/ui/tokens/" \
+  "domain symbol found in src/ui/widgets/, src/ui/icons/, src/ui/shells/, src/ui/tokens/, or src/ui/gallery/" \
   '\b(NavDest|SettingsTab|SeriesCard|SeriesRow|ChapterRow|FolderRow|CollectionRow|AppState|AppMsg|brand_mark)\b' \
   all \
-  src/ui/widgets src/ui/icons src/ui/shells src/ui/tokens
+  src/ui/widgets src/ui/icons src/ui/shells src/ui/tokens src/ui/gallery
 
-# 6. Layer 3 widgets must use centralized style helpers (no raw ui.Style/Color/Gradient/Font structs)
+# 6. Widgets, shells, and Layer 5 components must use centralized style helpers (no raw ui.Style/Color/Gradient/Font structs)
 check_dir_forbidden \
-  "raw ui.Style/Color/Gradient/Font struct found in src/ui/widgets/" \
+  "raw ui.Style/Color/Gradient/Font struct found in src/ui/widgets/, src/ui/shells/, or src/app/components/" \
   'ui\.Style \{|ui\.Color\.|ui\.Gradient \{|ui\.GlassRim \{|ui\.Font \{' \
   no-tests \
-  src/ui/widgets
+  src/ui/widgets src/ui/shells src/app/components
 
 # 7. Pure TOML parser must stay free of host filesystem I/O
 if strip_comments src/ui/theme/toml_loader.blood | grep -nE '\bstd\.sys\.'; then
@@ -91,19 +91,20 @@ if strip_comments src/link/workers.blood | grep -nE '\bui\.|ThemePalette'; then
   fail_check "ui.* or ThemePalette reference found in src/link/workers.blood"
 fi
 
-# 9. Zero raw non-zero numeric spacing/padding/size literals in Layer 6 screens/shell
+# 9. Zero raw non-zero numeric layout/style prop literals or icon_* size literals in UI layers
+#    (scoped strictly to layout/style props and icon_* calls; domain math floats remain allowed).
 check_dir_forbidden \
-  "raw non-zero numeric spacing/size literal found in src/screens/ or src/shell/" \
-  '\b(gap|min_h|max_h|min_w|max_w)\s*:\s*[1-9][0-9]*\.0\b|Insets\.(all|xy)\([^)]*[1-9][0-9]*\.0|Insets \{[^}]*[1-9][0-9]*\.0' \
+  "raw non-zero layout/style or icon_* size literal found in UI layers" \
+  '\b(gap|pad_x|pad_y|min_h|max_h|min_w|max_w|left|top|right|bottom)\s*:\s*([1-9][0-9]*(\.[0-9]+)?|0\.[0-9]*[1-9])\b|Insets\.(all|xy)\([^)]*\b([1-9][0-9]*(\.[0-9]+)?|0\.[0-9]*[1-9])\b|\.Fixed \{ pt:\s*([1-9][0-9]*(\.[0-9]+)?|0\.[0-9]*[1-9])\b|\bicon_[a-z_]+\([^)]*,\s*([1-9][0-9]*(\.[0-9]+)?|0\.[0-9]*[1-9])\b' \
   no-tests \
-  src/screens src/shell
+  src/screens src/shell src/app/components src/ui/widgets src/ui/shells src/ui/gallery
 
-# 10. Zero direct v.button_box calls in Layer 6 screens/shell (use ui_button / ui_menu_button)
+# 10. Zero direct v.button_box calls in screens, shell, or Layer 5 components (use ui_button / ui_menu_button)
 check_dir_forbidden \
-  "direct v.button_box call found in src/screens/ or src/shell/ (use ui_button / ui_menu_button)" \
+  "direct v.button_box call found in src/screens/, src/shell/, or src/app/components/ (use ui_button / ui_menu_button)" \
   '\bv\.button_box\(' \
   no-tests \
-  src/screens src/shell
+  src/screens src/shell src/app/components
 
 # 11. One-way dependency: src/ui/ must never reference src/shell/ functions or types
 check_dir_forbidden \

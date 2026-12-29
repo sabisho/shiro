@@ -58,7 +58,7 @@ pub fn open_page_shell<Msg>(
         if spec.show_back {
             if move on_back is .Some(back_msg) {
                 glass_icon_button(mut v, "${spec.key}-back", p, BTN_CHROME_SIZE, spec.back_label, surface_pill(p), move back_msg) { mut v =>
-                    icon_chevron_left(mut v, "ico", 18.0, p.ink_primary)
+                    icon_chevron_left(mut v, "ico", ICON_LG, p.ink_primary)
                 }
             }
         }

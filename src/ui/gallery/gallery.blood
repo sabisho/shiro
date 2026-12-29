@@ -200,7 +200,7 @@ pub fn gallery_view(
     ui_button(mut v, "btn-danger", "Danger", p, .Danger, .Compact, is_phone, false, .Noop)
     ui_button(mut v, "btn-disabled", "Disabled", p, .Ghost, .Regular, is_phone, true, .Noop)
     glass_icon_button(mut v, "btn-chrome", p, BTN_CHROME_SIZE, "Settings icon", glassy_icon_btn_style(p), .Noop) { mut v =>
-        icon_settings(mut v, "ico", 16.0, p.ink_primary)
+        icon_settings(mut v, "ico", ICON_MD, p.ink_primary)
     }
     v.end(move g_btns)
 

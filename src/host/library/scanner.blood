@@ -41,6 +41,7 @@ pub struct ScanReport {
     pub warnings: Vec<ScanWarning>,
 }
 
+@derive(Copy)
 struct ExistingChapter {
     id: i64,
     series_id: i64,

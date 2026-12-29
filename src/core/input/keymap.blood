@@ -186,12 +186,12 @@ pub fn shortcut_table() -> Vec<ShortcutTableRow> {
 pub fn shortcut_groups(defs: [ShortcutDef]) -> Vec<str> {
     let out: Vec<str> = []
     for d in defs {
-        let seen = false
-        for g in out {
+        let seen = for g in out {
             if g == d.group {
-                seen = true
-                break
+                break true
             }
+        } else {
+            false
         }
         if !seen && !d.group.is_empty() {
             out.push(d.group.clone())

@@ -23,9 +23,9 @@ test "TexPool enforces entry LRU eviction and promotes on get" {
     let id3 = test_img(3u32)
     let id4 = test_img(4u32)
 
-    pool.put("a".clone(), id1, 10u32, 10u32, 100u64)
-    pool.put("b".clone(), id2, 10u32, 10u32, 100u64)
-    pool.put("c".clone(), id3, 10u32, 10u32, 100u64)
+    pool.put("a", id1, 10u32, 10u32, 100u64)
+    pool.put("b", id2, 10u32, 10u32, 100u64)
+    pool.put("c", id3, 10u32, 10u32, 100u64)
     assert pool.len() == 3u64
     assert pool.bytes_used() == 300u64
 
@@ -33,7 +33,7 @@ test "TexPool enforces entry LRU eviction and promotes on get" {
     let hit = pool.get("a")
     assert hit == .Some(id1)
 
-    pool.put("d".clone(), id4, 10u32, 10u32, 100u64)
+    pool.put("d", id4, 10u32, 10u32, 100u64)
     assert pool.len() == 3u64
     assert pool.contains("a")
     assert !pool.contains("b")
@@ -53,18 +53,18 @@ test "TexPool enforces byte budget across multiple evictions" {
     let id3 = test_img(12u32)
     let id4 = test_img(13u32)
 
-    pool.put("p1".clone(), id1, 5u32, 5u32, 100u64)
-    pool.put("p2".clone(), id2, 5u32, 5u32, 100u64)
+    pool.put("p1", id1, 5u32, 5u32, 100u64)
+    pool.put("p2", id2, 5u32, 5u32, 100u64)
     assert pool.bytes_used() == 200u64
 
     // Inserting p3 (100B) pushes total to 300B > 250B -> evicts p1 (oldest).
-    pool.put("p3".clone(), id3, 5u32, 5u32, 100u64)
+    pool.put("p3", id3, 5u32, 5u32, 100u64)
     assert pool.len() == 2u64
     assert pool.bytes_used() == 200u64
     assert !pool.contains("p1")
 
     // Inserting p4 (200B) must evict both p2 and p3 to fit within 250B.
-    pool.put("p4".clone(), id4, 10u32, 5u32, 200u64)
+    pool.put("p4", id4, 10u32, 5u32, 200u64)
     assert pool.len() == 1u64
     assert pool.bytes_used() == 200u64
     assert pool.contains("p4")
@@ -81,8 +81,8 @@ test "TexPool replacing an existing key queues displaced image" {
     let old_id = test_img(21u32)
     let new_id = test_img(22u32)
 
-    pool.put("cover:7".clone(), old_id, 10u32, 10u32, 400u64)
-    pool.put("cover:7".clone(), new_id, 10u32, 10u32, 300u64)
+    pool.put("cover:7", old_id, 10u32, 10u32, 400u64)
+    pool.put("cover:7", new_id, 10u32, 10u32, 300u64)
 
     assert pool.len() == 1u64
     assert pool.bytes_used() == 300u64
