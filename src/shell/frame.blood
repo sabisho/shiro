@@ -34,15 +34,10 @@ pub fn NavDest.label(d: NavDest) -> str {
     }
 }
 
-/// Compact label used on the Phone bottom dock (`Browse` matches DESIGN.md & preview).
+/// Label used on the Phone bottom dock (matches `NavDest.label()` everywhere).
 @budget(max_heap_allocs: 0)
 pub fn NavDest.dock_label(d: NavDest) -> str {
-    match d {
-        .Library => "Library",
-        .Continue => "Continue",
-        .Collections => "Browse",
-        .Settings => "Settings",
-    }
+    d.label()
 }
 
 /// Indexed accessor for the 4 canonical navigation destinations.

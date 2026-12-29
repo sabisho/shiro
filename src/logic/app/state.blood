@@ -121,6 +121,22 @@ pub fn resolve_palette(key: str, customs: [CustomThemeEntry]) -> ThemePalette {
     ThemePalette.blood()
 }
 
+/// Human-friendly display label for a stored database `series.status` string.
+@budget(max_heap_allocs: 0)
+pub fn series_status_label(raw: str) -> str {
+    if raw == "on_hold" {
+        "On Hold"
+    } else if raw == "reading" {
+        "Reading"
+    } else if raw == "completed" {
+        "Completed"
+    } else if raw == "unread" {
+        "Unread"
+    } else {
+        ""
+    }
+}
+
 /// Human-friendly label for `SeriesFilter`.
 @budget(max_heap_allocs: 0)
 pub fn filter_label(f: SeriesFilter) -> str {

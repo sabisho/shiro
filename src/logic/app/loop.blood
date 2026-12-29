@@ -88,6 +88,7 @@ pub struct AppState {
     pub search_titles: Vec<str>
     pub search_index_loaded: bool
     pub total_series: u64
+    pub all_series_total: u64
     pub library_loaded_limit: i64
     pub library_scroll_y: f32
     pub selected_library_idx: u64
@@ -226,6 +227,7 @@ pub fn AppState.new(move paths: AppPaths) -> AppState {
         search_titles: [],
         search_index_loaded: false,
         total_series: 0u64,
+        all_series_total: 0u64,
         library_loaded_limit: LIBRARY_PAGE_SIZE,
         library_scroll_y: 0.0,
         selected_library_idx: 0u64,
@@ -414,6 +416,30 @@ pub fn rebuild_theme_cache(mut s: AppState) {
     }
 }
 
+/// Single shared path to apply a theme key from Command Palette, Settings, or Reset Preferences.
+pub fn apply_theme(
+    mut s: AppState,
+    mut ldb: LibraryDb,
+    mut sh: ui.Window,
+    key: str,
+    announce: bool,
+) needs { std.sys.Fs, ui.WindowHost } {
+    s.theme_key = key.clone()
+    s.palette = resolve_palette(s.theme_key, s.custom_themes)
+    rebuild_theme_cache(mut s)
+    let _ = sh.set_theme(s.palette.ui_theme())
+    let _ = ldb.set_setting("theme.key", key) catch {
+        _ => set_toast(mut s, .Error, "Could not save theme preference")
+    }
+    if announce {
+        let label = match s.theme_sel_ix {
+            .Some(ix) => if ix < s.theme_options.len() { s.theme_options[ix].label.clone() } else { "Blood" },
+            .None => "Blood",
+        }
+        set_toast(mut s, .Info, "Theme switched to $label")
+    }
+}
+
 /// Reloads custom `.toml` themes from `themes_dir` without crashing on malformed files.
 pub fn reload_custom_themes(mut s: AppState) needs { std.sys.Fs } {
     let (found, warnings) = discover_custom_themes(s.paths.themes_dir)
@@ -499,13 +525,13 @@ pub fn format_thumb_cache_label(dir: str) -> str needs { std.sys.Fs } {
 
 /// Appends built-in Views, built-in Themes, and discovered custom `.toml` themes to Command Palette.
 fn append_switcher_commands(mut out: Vec<SwitcherItem>, mut titles: Vec<str>, customs: [CustomThemeEntry]) {
-    out.push(SwitcherItem { id: -4i64, title: "Library", meta_label: "Route", kind_label: "View" })
+    out.push(SwitcherItem { id: -4i64, title: "Library", meta_label: "", kind_label: "View" })
     titles.push("Library")
-    out.push(SwitcherItem { id: -1i64, title: "Continue Reading", meta_label: "Route", kind_label: "View" })
+    out.push(SwitcherItem { id: -1i64, title: "Continue Reading", meta_label: "", kind_label: "View" })
     titles.push("Continue Reading")
-    out.push(SwitcherItem { id: -2i64, title: "Collections & Folders", meta_label: "Route", kind_label: "View" })
+    out.push(SwitcherItem { id: -2i64, title: "Collections & Folders", meta_label: "", kind_label: "View" })
     titles.push("Collections & Folders")
-    out.push(SwitcherItem { id: -3i64, title: "Settings", meta_label: "Preferences", kind_label: "View" })
+    out.push(SwitcherItem { id: -3i64, title: "Settings", meta_label: "", kind_label: "View" })
     titles.push("Settings")
     out.push(SwitcherItem { id: -101i64, title: "Blood", meta_label: "Dark", kind_label: "Theme" })
     titles.push("Blood")
@@ -606,7 +632,7 @@ pub fn refresh_grid_window(mut s: AppState, mut ldb: LibraryDb) needs { std.sys.
     let q = s.search_query.trim()
     let summaries = if !q.is_empty() {
         if !s.search_index_loaded {
-            let (ids, titles) = ldb.list_series_titles_with_cap(s.total_series)?
+            let (ids, titles) = ldb.list_series_titles_with_cap(s.all_series_total)?
             s.search_ids = move ids
             s.search_titles = move titles
             s.search_index_loaded = true
@@ -662,6 +688,7 @@ pub fn refresh_library_from_db(mut s: AppState, mut ldb: LibraryDb) needs { std.
 
     s.collections = ldb.list_collections()?
     let (all_tot, unread_tot, done_tot) = ldb.count_status_summary()?
+    s.all_series_total = all_tot
     s.unread_total = unread_tot
     s.completed_total = done_tot
     s.thumb_cache_dirty = true
@@ -1319,7 +1346,7 @@ pub fn open_series_detail(mut s: AppState, mut ldb: LibraryDb, series_id: i64) n
         year_label: "",
         volume_count_label: "${vols.len()} Volumes",
         summary: d_summary,
-        status_label: summary.status.clone(),
+        status_label: series_status_label(summary.status),
         cover_image: cover_img,
         adaptive_backdrop: backdrop,
         use_adaptive_backdrop: s.adaptive_backdrop_enabled,
@@ -1839,7 +1866,7 @@ pub fn draw_app(mut s: AppState, mut v: ui.View<AppMsg>) {
         search_query: s.search_query.clone(),
         has_modal: has_any_modal,
         has_toast: !s.toast_queue.is_empty(),
-        library_count_label: if s.total_series > 0u64 { "${s.total_series}" } else { "" },
+        library_count_label: if s.all_series_total > 0u64 { "${s.all_series_total}" } else { "" },
         continue_count_label: if !s.continue_items.is_empty() { "${s.continue_items.len()}" } else { "" },
         collections_count_label: if browse_total > 0u64 { "$browse_total" } else { "" },
         unread_count_label: if s.unread_total > 0u64 { "${s.unread_total}" } else { "" },
@@ -2420,29 +2447,16 @@ pub fn handle_app_msg(
                 s.nav = .Settings
                 s.route = .Settings
             } else if id <= -101i64 && id >= -104i64 {
-                let (tkey, tname) = if id == -102i64 { ("gruvbox", "Gruvbox") }
-                    else if id == -103i64 { ("tokyo-night", "Tokyo Night") }
-                    else if id == -104i64 { ("pink-bliss", "Pink Bliss") }
-                    else { ("blood", "Blood") }
-                s.palette = resolve_palette(tkey, s.custom_themes)
-                let _ = sh.set_theme(s.palette.ui_theme())
-                let _ = ldb.set_setting("theme.key", tkey) catch {
-                    _ => set_toast(mut s, .Error, "Could not save theme preference")
-                }
-                s.theme_key = move tkey
-                set_toast(mut s, .Info, "Theme switched to $tname")
+                let tkey = if id == -102i64 { "gruvbox" }
+                    else if id == -103i64 { "tokyo-night" }
+                    else if id == -104i64 { "pink-bliss" }
+                    else { "blood" }
+                apply_theme(mut s, mut ldb, mut sh, tkey, true)
             } else if id <= -200i64 {
                 let idx = (-200i64 - id).to_u64()
                 if idx < s.custom_themes.len() {
-                    let cname = s.custom_themes[idx].name.clone()
                     let tkey = "custom:${s.custom_themes[idx].file}"
-                    s.palette = resolve_palette(tkey, s.custom_themes)
-                    let _ = sh.set_theme(s.palette.ui_theme())
-                    let _ = ldb.set_setting("theme.key", tkey) catch {
-                        _ => set_toast(mut s, .Error, "Could not save theme preference")
-                    }
-                    s.theme_key = move tkey
-                    set_toast(mut s, .Info, "Theme switched to $cname")
+                    apply_theme(mut s, mut ldb, mut sh, tkey, true)
                 }
             } else if id > 0i64 {
                 let _ = open_series_detail(mut s, mut ldb, id) catch {
@@ -2561,11 +2575,7 @@ pub fn handle_app_msg(
         }
         .SettingsSelectTheme { key } => {
             s.open_menu = .None
-            s.theme_key = key.clone()
-            s.palette = resolve_palette(s.theme_key, s.custom_themes)
-            rebuild_theme_cache(mut s)
-            let _ = sh.set_theme(s.palette.ui_theme())
-            let _ = ldb.set_setting("theme.key", key) catch { _ => () }
+            apply_theme(mut s, mut ldb, mut sh, key, true)
         }
         .SettingsReloadThemes => reload_custom_themes(mut s),
         .SettingsOpenThemesFolder => (),
@@ -2664,10 +2674,9 @@ pub fn handle_app_msg(
                     }
                 }
                 .ResetPrefs => {
-                    s.theme_key = "blood"
-                    s.palette = ThemePalette.blood()
-                    let _ = sh.set_theme(s.palette.ui_theme())
+                    apply_theme(mut s, mut ldb, mut sh, "blood", false)
                     s.adaptive_backdrop_enabled = true
+                    s.detail_props.use_adaptive_backdrop = true
                     s.default_read_mode = .Single
                     s.default_rtl = true
                     s.cover_offset = true
@@ -2678,7 +2687,6 @@ pub fn handle_app_msg(
                     s.auto_scan = true
                     s.group_folders = true
                     s.import_comic_info = true
-                    let _ = ldb.set_setting("theme.key", "blood") catch { _ => () }
                     let _ = ldb.set_setting("theme.adaptive_backdrop", "1") catch { _ => () }
                     let _ = ldb.set_setting("reader.default_mode", "single") catch { _ => () }
                     let _ = ldb.set_setting("reader.direction", "rtl") catch { _ => () }

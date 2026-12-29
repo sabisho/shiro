@@ -524,3 +524,110 @@ test "rapid keyboard reader turns and mode toggles stay async and reject stale j
         std.r#test.TempDir.close(move td) catch { _ => () }
     }
 }
+
+test "apply_theme keeps Command Palette, Settings, and Reset Preferences in sync (F7)" {
+    provide { std.sys.Host, ui.WindowHost } {
+        let td = std.r#test.TempDir.with_prefix("shiro-f7-") catch { _ => assert false }
+        let root = std.r#test.TempDir.path(td)
+        let db_path = std.path.join(root, "lib.db")
+        let ldb = LibraryDb.open(db_path) catch { _ => assert false }
+        let paths = AppPaths {
+            data_dir: root.clone(),
+            db_path,
+            thumb_dir: std.path.join(root, "thumbs"),
+            themes_dir: std.path.join(root, "themes"),
+            home_dir: root.clone(),
+        }
+        let s = AppState.new(move paths)
+        let sh = ui.Window.headless(s.palette.ui_theme())
+
+        // 1. Switch via Command Palette (Pink Bliss = -104)
+        handle_app_msg(mut s, mut ldb, mut sh, .SwitcherSelect { id: -104i64 })
+        assert s.theme_key == "pink-bliss"
+        assert s.palette.is_light
+        assert s.theme_sel_ix == .Some(3u64)
+        assert (ldb.get_setting("theme.key") catch { _ => .None }) == .Some("pink-bliss")
+
+        // 2. Switch via Settings (Tokyo Night)
+        handle_app_msg(mut s, mut ldb, mut sh, .SettingsSelectTheme { key: "tokyo-night" })
+        assert s.theme_key == "tokyo-night"
+        assert !s.palette.is_light
+        assert s.theme_sel_ix == .Some(2u64)
+        assert current_toast(s).0 == "Theme switched to Tokyo Night"
+        assert (ldb.get_setting("theme.key") catch { _ => .None }) == .Some("tokyo-night")
+
+        // 3. Reset Preferences returns theme dropdown + detail backdrop to defaults
+        s.adaptive_backdrop_enabled = false
+        s.detail_props.use_adaptive_backdrop = false
+        s.settings_confirm_kind = .ResetPrefs
+        handle_app_msg(mut s, mut ldb, mut sh, .SettingsConfirm)
+        assert s.theme_key == "blood"
+        assert s.palette == ThemePalette.blood()
+        assert s.theme_sel_ix == .Some(0u64)
+        assert s.adaptive_backdrop_enabled
+        assert s.detail_props.use_adaptive_backdrop
+        assert (ldb.get_setting("theme.key") catch { _ => .None }) == .Some("blood")
+
+        ldb.close()
+        std.r#test.TempDir.close(move td) catch { _ => () }
+    }
+}
+
+test "status labels, palette commands, and Collections dock label are human-readable (F10)" {
+    assert series_status_label("on_hold") == "On Hold"
+    assert series_status_label("reading") == "Reading"
+    assert series_status_label("completed") == "Completed"
+    assert series_status_label("unread") == "Unread"
+    assert series_status_label("unknown") == ""
+
+    assert NavDest.Collections.dock_label() == "Collections"
+    assert NavDest.Collections.dock_label() == NavDest.Collections.label()
+
+    let sw: Vec<SwitcherItem> = []
+    let titles: Vec<str> = []
+    append_switcher_commands(mut sw, mut titles, [])
+    for it in sw {
+        assert it.meta_label != "Route"
+        assert it.meta_label != "Preferences"
+    }
+}
+
+test "sidebar Library count stays total while filtered/search updates header count (F15)" {
+    provide { std.sys.Host, ui.WindowHost } {
+        let td = std.r#test.TempDir.with_prefix("shiro-f15-") catch { _ => assert false }
+        let root = std.r#test.TempDir.path(td)
+        let db_path = std.path.join(root, "lib.db")
+        let ldb = LibraryDb.open(db_path) catch { _ => assert false }
+        let fid = ldb.add_folder("/tmp/f15", 1i64) catch { _ => assert false }
+        let _ = ldb.upsert_series(SeriesUpsert { folder_id: fid, path: "/tmp/f15/a", title: "Alpha", sort_title: "alpha", author: .None, summary: .None, read_mode: .None, cover_source: .None, cover_entry: .None, added_at: 1i64 }) catch { _ => assert false }
+        let _ = ldb.upsert_series(SeriesUpsert { folder_id: fid, path: "/tmp/f15/b", title: "Beta", sort_title: "beta", author: .None, summary: .None, read_mode: .None, cover_source: .None, cover_entry: .None, added_at: 2i64 }) catch { _ => assert false }
+        let _ = ldb.upsert_series(SeriesUpsert { folder_id: fid, path: "/tmp/f15/c", title: "Gamma", sort_title: "gamma", author: .None, summary: .None, read_mode: .None, cover_source: .None, cover_entry: .None, added_at: 3i64 }) catch { _ => assert false }
+
+        let paths = AppPaths {
+            data_dir: root.clone(),
+            db_path,
+            thumb_dir: std.path.join(root, "thumbs"),
+            themes_dir: std.path.join(root, "themes"),
+            home_dir: root.clone(),
+        }
+        let s = AppState.new(move paths)
+        let _ = refresh_library_from_db(mut s, mut ldb) catch { _ => assert false }
+        assert s.all_series_total == 3u64
+        assert s.total_series == 3u64
+
+        // Search narrows header count to 1 while all_series_total stays 3.
+        s.search_query = "Alpha"
+        let _ = refresh_grid_window(mut s, mut ldb) catch { _ => assert false }
+        assert s.total_series == 1u64
+        assert s.all_series_total == 3u64
+
+        // Non-matching search yields 0 header count while all_series_total stays 3.
+        s.search_query = "nonexistent-xyz"
+        let _ = refresh_grid_window(mut s, mut ldb) catch { _ => assert false }
+        assert s.total_series == 0u64
+        assert s.all_series_total == 3u64
+
+        ldb.close()
+        std.r#test.TempDir.close(move td) catch { _ => () }
+    }
+}
