@@ -527,3 +527,65 @@ pub fn contrast_ratio(fg: ui.Color, bg: ui.Color) -> f32 {
         color.Rgb.new(bg.r, bg.g, bg.b),
     ).to_f32()
 }
+
+/// Computes the exact 2:3 cover height for a given logical width.
+@budget(max_heap_allocs: 0)
+pub fn cover_height_for_width(width_pt: f32) -> f32 {
+    ui.nonneg_f32(width_pt) * 1.5
+}
+
+/// Returns the grid gap token for a viewport tier.
+@budget(max_heap_allocs: 0)
+pub fn grid_gap_for_tier(tier: ViewportTier) -> f32 {
+    match tier {
+        .Phone => GRID_GAP_MOBILE,
+        _ => GRID_GAP,
+    }
+}
+
+/// Computes responsive `auto-fill minmax(min_pt, 1fr)` cover column count.
+@budget(max_heap_allocs: 0)
+pub fn grid_columns(avail_w: f32, tier: ViewportTier) -> u64 {
+    let gap = grid_gap_for_tier(tier)
+    let min_w: f32 = match tier {
+        .Desktop => COVER_MIN_DESKTOP,
+        .Tablet => COVER_MIN_TABLET,
+        .Phone => COVER_MIN_PHONE,
+    }
+    if avail_w <= min_w {
+        return 1u64
+    }
+    let raw = ((avail_w + gap) / (min_w + gap)).to_i64()
+    if raw < 1i64 { 1u64 } else { raw.to_u64() }
+}
+
+/// Computes the exact logical width of each cover tile in a row.
+@budget(max_heap_allocs: 0)
+pub fn card_width_for_grid(avail_w: f32, cols: u64, gap: f32) -> f32 {
+    let c = if cols > 0u64 { cols } else { 1u64 }
+    let gaps = gap * (c - 1u64).to_f32()
+    ui.nonneg_f32((avail_w - gaps) / c.to_f32())
+}
+
+/// Computes the deterministic logical height of one cover-grid row (including bottom gap).
+@budget(max_heap_allocs: 0)
+pub fn grid_row_height(card_w: f32, gap: f32) -> f32 {
+    let title_box_h = FONT_CARD_TITLE * 1.3 * 2.0
+    let meta_h = FONT_META * 1.25
+    cover_height_for_width(card_w) + 8.0 + title_box_h + 8.0 + meta_h + gap
+}
+
+/// Returns the logical width available to page content inside the adaptive shell.
+@budget(max_heap_allocs: 0)
+pub fn shell_content_width(viewport_w: f32, rail_collapsed: bool) -> f32 {
+    let tier = viewport_tier(viewport_w)
+    match tier {
+        .Desktop => {
+            let rw = if rail_collapsed { COLLAPSED_RAIL_W } else { RAIL_W }
+            let inset_total = if rail_collapsed { 0.0 } else { RAIL_INSET }
+            ui.nonneg_f32(viewport_w - rw - inset_total - PAGE_PAD * 2.0)
+        }
+        .Tablet => ui.nonneg_f32(viewport_w - PAGE_PAD * 2.0),
+        .Phone => ui.nonneg_f32(viewport_w - PAGE_PAD_MOBILE * 2.0),
+    }
+}

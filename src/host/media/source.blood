@@ -414,6 +414,64 @@ pub fn ArchiveSlot.ensure_open(mut slot: ArchiveSlot, path: str) needs { std.sys
     slot.cbz = .Some(move opened)
 }
 
+/// Borrows the open CBZ for `path` inside `body`, guaranteeing restore and
+/// `release_if_not_reader()` after `body` returns.
+/// When `background` is true, refuses to evict an active reader archive (`DeferredByReader`).
+pub fn ArchiveSlot.with_cbz<T>(
+    mut slot: ArchiveSlot,
+    path: str,
+    background: bool,
+    body: |mut OpenCbz| -> T,
+) -> Result<T, SourceReadError> needs { std.sys.Fs } {
+    if background && !slot.can_open_background(path) {
+        return .Err(.DeferredByReader)
+    }
+    let ensure_res = try slot.ensure_open(path)
+    if ensure_res is .Err(err) {
+        return .Err(err)
+    }
+    let cbz_opt = std.mem.replace(mut slot.cbz, .None)
+    match move cbz_opt {
+        .None => {
+            slot.path = ""
+            .Err(.Zip(.Malformed))
+        }
+        .Some(cbz) => {
+            let out = body(mut cbz)
+            slot.cbz = .Some(move cbz)
+            slot.release_if_not_reader()
+            .Ok(move out)
+        }
+    }
+}
+
+/// Opens `path` as the active reader archive, runs `body` to read its metadata,
+/// and clears `reader_path` + RAM immediately if opening fails.
+pub fn ArchiveSlot.with_reader_cbz<T>(
+    mut slot: ArchiveSlot,
+    path: str,
+    body: |mut OpenCbz| -> T,
+) -> Result<T, SourceReadError> needs { std.sys.Fs } {
+    slot.reader_path = path.clone()
+    let ensure_res = try slot.ensure_open(path)
+    if ensure_res is .Err(err) {
+        slot.close_reader()
+        return .Err(err)
+    }
+    let cbz_opt = std.mem.replace(mut slot.cbz, .None)
+    match move cbz_opt {
+        .None => {
+            slot.close_reader()
+            .Err(.Zip(.Malformed))
+        }
+        .Some(cbz) => {
+            let out = body(mut cbz)
+            slot.cbz = .Some(move cbz)
+            .Ok(move out)
+        }
+    }
+}
+
 /// Opens and parses a CBZ archive from disk once with bounded decompression options.
 pub fn OpenCbz.open(path: str) -> OpenCbz needs { std.sys.Fs } fails { SourceReadError } {
     let raw = std.sys.Fs.read(path) catch { e => fail .Io(e) }

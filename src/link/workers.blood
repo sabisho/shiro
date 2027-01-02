@@ -340,37 +340,27 @@ priv fn exec_load_thumb(
         .Some(img) => move img,
         .None => {
             let raw_opt: Option<Vec<u8>> = if !entry_name.is_empty() {
-                let b_res = std.sync.Shared.with_mutex(archive_slot) { mut slot =>
+                let b_res: Result<ThumbArchiveRead, SourceReadError> = std.sync.Shared.with_mutex(archive_slot) { mut slot =>
                     if is_cancelled(cancel) {
-                        return ThumbArchiveRead.Failed
-                    }
-                    if !slot.can_open_background(source_path) {
-                        return ThumbArchiveRead.Deferred
-                    }
-                    slot.ensure_open(source_path) catch {
-                        SourceReadError.Io(_) | SourceReadError.Zip(_) | SourceReadError.DeferredByReader => return ThumbArchiveRead.Failed,
-                    }
-                    let .Some(cbz_res) = std.mem.replace(mut slot.cbz, .None) else {
-                        slot.path = ""
-                        return ThumbArchiveRead.Failed
-                    }
-                    let out_opt: ThumbArchiveRead = match cbz_res.find_zip_index(entry_name) {
-                        .Some(zidx) => {
-                            match (try cbz_res.read_zip_index(zidx)) {
-                                .Ok(b) => .Bytes(move b),
-                                .Err(_) => .Failed,
+                        Result<ThumbArchiveRead, SourceReadError>.Ok(ThumbArchiveRead.Failed)
+                    } else {
+                        slot.with_cbz(source_path, true) { mut cbz_res =>
+                            match cbz_res.find_zip_index(entry_name) {
+                                .Some(zidx) => {
+                                    match (try cbz_res.read_zip_index(zidx)) {
+                                        .Ok(b) => ThumbArchiveRead.Bytes(move b),
+                                        .Err(_) => ThumbArchiveRead.Failed,
+                                    }
+                                }
+                                .None => ThumbArchiveRead.Failed,
                             }
                         }
-                        .None => .Failed,
                     }
-                    slot.cbz = .Some(move cbz_res)
-                    slot.release_if_not_reader()
-                    move out_opt
                 }
                 match move b_res {
-                    .Bytes(b) => .Some(move b),
-                    .Deferred => return .Some(.ThumbDeferred { series_id }),
-                    .Failed => .None,
+                    .Ok(.Bytes(b)) => .Some(move b),
+                    .Err(.DeferredByReader) => return .Some(.ThumbDeferred { series_id }),
+                    _ => .None,
                 }
             } else {
                 let b = std.sys.Fs.read(source_path) catch {
@@ -439,32 +429,17 @@ priv fn exec_open_chapter(
             if stale {
                 Result<Vec<PageEntry>, SourceReadError>.Err(.DeferredByReader)
             } else {
-                slot.reader_path = source_path.clone()
-                let ensure_res = try slot.ensure_open(source_path)
-                if ensure_res is .Err(err) {
-                    slot.close_reader()
-                    Result<Vec<PageEntry>, SourceReadError>.Err(err)
-                } else {
-                    let cbz_opt = std.mem.replace(mut slot.cbz, .None)
-                    match move cbz_opt {
-                        .None => {
-                            slot.close_reader()
-                            Result<Vec<PageEntry>, SourceReadError>.Err(.Zip(.Malformed))
-                        }
-                        .Some(cbz_ref) => {
-                            let pgs: Vec<PageEntry> = Vec.with_capacity(cbz_ref.pages.len())
-                            for pg in cbz_ref.pages {
-                                pgs.push(PageEntry {
-                                    name: pg.name.clone(),
-                                    index: pg.index,
-                                    support: pg.support,
-                                    zip_index: pg.zip_index,
-                                })
-                            }
-                            slot.cbz = .Some(move cbz_ref)
-                            Result<Vec<PageEntry>, SourceReadError>.Ok(move pgs)
-                        }
+                slot.with_reader_cbz(source_path) { mut cbz_ref =>
+                    let pgs: Vec<PageEntry> = Vec.with_capacity(cbz_ref.pages.len())
+                    for pg in cbz_ref.pages {
+                        pgs.push(PageEntry {
+                            name: pg.name.clone(),
+                            index: pg.index,
+                            support: pg.support,
+                            zip_index: pg.zip_index,
+                        })
                     }
+                    move pgs
                 }
             }
         }
@@ -542,26 +517,15 @@ priv fn exec_load_page_cached(
             if stale {
                 Result<(zip.Method, u32, u64), SourceReadError>.Err(.DeferredByReader)
             } else {
-                let ensure_res = try slot.ensure_open(source_path)
-                if ensure_res is .Err(err) {
-                    Result<(zip.Method, u32, u64), SourceReadError>.Err(err)
-                } else {
-                    let cbz_opt = std.mem.replace(mut slot.cbz, .None)
-                    match move cbz_opt {
-                        .None => {
-                            slot.path = ""
-                            Result<(zip.Method, u32, u64), SourceReadError>.Err(.Zip(.Malformed))
-                        }
-                        .Some(cbz_val) => {
-                            let res: Result<(zip.Method, u32, u64), SourceReadError> = match cbz_val.find_zip_index(entry_name) {
-                                .Some(zidx) => try cbz_val.copy_raw_entry_into(zidx, mut comp_buf),
-                                .None => .Err(.Zip(.Missing)),
-                            }
-                            slot.cbz = .Some(move cbz_val)
-                            slot.release_if_not_reader()
-                            move res
-                        }
+                let inner = slot.with_cbz(source_path, false) { mut cbz_val =>
+                    match cbz_val.find_zip_index(entry_name) {
+                        .Some(zidx) => try cbz_val.copy_raw_entry_into(zidx, mut comp_buf),
+                        .None => Result<(zip.Method, u32, u64), SourceReadError>.Err(.Zip(.Missing)),
                     }
+                }
+                match move inner {
+                    .Ok(r) => move r,
+                    .Err(e) => .Err(e),
                 }
             }
         }

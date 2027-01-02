@@ -180,16 +180,25 @@ pub fn maybe_load_more_series(mut s: AppState, mut ldb: LibraryDb) needs { std.s
     }
 }
 
-/// Fast grid-only refresh for Search, Filter, and Sort (zero `stat()` calls, zero folder/collection/continue queries).
-/// Uses the in-memory `(search_ids, search_titles)` index during fuzzy search to avoid full table scans per keystroke.
-pub fn refresh_grid_window(mut s: AppState, mut ldb: LibraryDb) needs { std.sys.Fs } fails { bsqlite.Error } {
+/// Shared grid query + fuzzy-index + cursor reset pipeline used by both `refresh_grid_window`
+/// and `refresh_library_from_db` so index invalidation and cursor resets never drift.
+priv fn populate_library_grid(
+    mut s: AppState,
+    mut ldb: LibraryDb,
+    has_summary_counts: bool,
+    all_tot: u64,
+    unread_tot: u64,
+    done_tot: u64,
+    force_reload_search_index: bool,
+    invalidate_switcher: bool,
+) needs { std.sys.Fs } fails { bsqlite.Error } {
     let limit = if s.library_loaded_limit > LIBRARY_PAGE_SIZE { s.library_loaded_limit } else { LIBRARY_PAGE_SIZE }
     let q = s.search_query.trim()
     let summaries = if !q.is_empty() {
-        if !s.search_index_loaded {
-            let (ids, titles) = ldb.list_series_titles_with_cap(s.all_series_total)?
-            s.search_ids = move ids
-            s.search_titles = move titles
+        if force_reload_search_index || !s.search_index_loaded {
+            let (s_ids, s_titles) = ldb.list_series_titles_with_cap(s.all_series_total)?
+            s.search_ids = move s_ids
+            s.search_titles = move s_titles
             s.search_index_loaded = true
         }
         let matcher = fuzzy.Matcher.new(.Smart)
@@ -203,18 +212,42 @@ pub fn refresh_grid_window(mut s: AppState, mut ldb: LibraryDb) needs { std.sys.
         s.total_series = hit_ids.len()
         ldb.query_series_grid_by_ids(hit_ids.view_of())?
     } else {
-        let total = ldb.count_series(s.filter)?
+        if invalidate_switcher {
+            // Lazy-invalidate instead of scanning all 1,500+ titles on every startup/mutation refresh.
+            s.search_ids.clear()
+            s.search_titles.clear()
+            s.search_index_loaded = false
+        }
+        let total = if has_summary_counts {
+            match s.filter {
+                .All => all_tot.to_i64(),
+                .Unread => unread_tot.to_i64(),
+                .Completed => done_tot.to_i64(),
+                other => ldb.count_series(other)?,
+            }
+        } else {
+            ldb.count_series(s.filter)?
+        }
         s.total_series = if total > 0i64 { total.to_u64() } else { 0u64 }
         ldb.query_series_grid_window(s.filter, s.sort, 0i64, limit)?
     }
     s.library_items.clear()
     s.library_idx_by_id.clear()
+    if invalidate_switcher {
+        s.switcher_index_loaded = false
+    }
     s.cover_sources.clear()
     s.last_thumb_cursor = 0u64
     s.thumbs_all_loaded = false
     for row in summaries {
         push_series_row(mut s, row, false)
     }
+}
+
+/// Fast grid-only refresh for Search, Filter, and Sort (zero `stat()` calls, zero folder/collection/continue queries).
+/// Uses the in-memory `(search_ids, search_titles)` index during fuzzy search to avoid full table scans per keystroke.
+pub fn refresh_grid_window(mut s: AppState, mut ldb: LibraryDb) needs { std.sys.Fs } fails { bsqlite.Error } {
+    populate_library_grid(mut s, mut ldb, false, 0u64, 0u64, 0u64, false, false)?
 }
 
 /// Refreshes cached library, continue strip, collections, live folder counts, and in-memory search index.
@@ -248,47 +281,7 @@ pub fn refresh_library_from_db(mut s: AppState, mut ldb: LibraryDb) needs { std.
     s.completed_total = done_tot
     s.thumb_cache_dirty = true
 
-    let limit = if s.library_loaded_limit > LIBRARY_PAGE_SIZE { s.library_loaded_limit } else { LIBRARY_PAGE_SIZE }
-    let q = s.search_query.trim()
-    let summaries = if !q.is_empty() {
-        // Only materialize the full (id, title) fuzzy index when an active search query exists.
-        let (s_ids, s_titles) = ldb.list_series_titles_with_cap(all_tot)?
-        s.search_ids = move s_ids
-        s.search_titles = move s_titles
-        s.search_index_loaded = true
-        let matcher = fuzzy.Matcher.new(.Smart)
-        let ranked = matcher.rank_lines(q, s.search_titles.view_of(), limit.to_u64(), .Fuzzy)
-        let hit_ids: Vec<i64> = Vec.with_capacity(ranked.len())
-        for r in ranked {
-            if r.index < s.search_ids.len() {
-                hit_ids.push(s.search_ids[r.index])
-            }
-        }
-        s.total_series = hit_ids.len()
-        ldb.query_series_grid_by_ids(hit_ids.view_of())?
-    } else {
-        // Lazy-invalidate instead of scanning all 1,500+ titles on every startup/mutation refresh.
-        s.search_ids.clear()
-        s.search_titles.clear()
-        s.search_index_loaded = false
-        let total = match s.filter {
-            .All => all_tot.to_i64(),
-            .Unread => unread_tot.to_i64(),
-            .Completed => done_tot.to_i64(),
-            other => ldb.count_series(other)?,
-        }
-        s.total_series = if total > 0i64 { total.to_u64() } else { 0u64 }
-        ldb.query_series_grid_window(s.filter, s.sort, 0i64, limit)?
-    }
-    s.library_items.clear()
-    s.library_idx_by_id.clear()
-    s.switcher_index_loaded = false
-    s.cover_sources.clear()
-    s.last_thumb_cursor = 0u64
-    s.thumbs_all_loaded = false
-    for row in summaries {
-        push_series_row(mut s, row, false)
-    }
+    populate_library_grid(mut s, mut ldb, true, all_tot, unread_tot, done_tot, true, true)?
     if s.switcher_open {
         ensure_switcher_index(mut s, mut ldb)
     }

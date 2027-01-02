@@ -170,46 +170,42 @@ fn extract_cbz_for_scan(
     import_comic_info: bool,
     want_cover_bytes: bool,
 ) -> CbzScanExtract needs { std.sys.Fs } fails { SourceReadError } {
-    std.sync.Shared.with_mutex(archive_slot) { mut slot =>
-        if !slot.can_open_background(cbz_path) {
-            fail .DeferredByReader
-        }
-        slot.ensure_open(cbz_path)?
-        let .Some(cbz) = std.mem.replace(mut slot.cbz, .None) else {
-            slot.path = ""
-            fail .Zip(.Malformed)
-        }
-        let unsupported_count: u64 = 0
-        let page_count = cbz.pages.len()
-        let cover_entry: Option<str> = .None
-        let cover_zip_index: Option<u64> = .None
-        for p in cbz.pages {
-            if p.support == .UnsupportedCodec { unsupported_count += 1 }
-            if cover_entry.is_none() && p.support == .Supported {
-                cover_entry = .Some(p.name.clone())
-                if want_cover_bytes {
-                    cover_zip_index = .Some(p.zip_index)
+    let res = std.sync.Shared.with_mutex(archive_slot) { mut slot =>
+        slot.with_cbz(cbz_path, true) { mut cbz =>
+            let unsupported_count: u64 = 0
+            let page_count = cbz.pages.len()
+            let cover_entry: Option<str> = .None
+            let cover_zip_index: Option<u64> = .None
+            for p in cbz.pages {
+                if p.support == .UnsupportedCodec { unsupported_count += 1 }
+                if cover_entry.is_none() && p.support == .Supported {
+                    cover_entry = .Some(p.name.clone())
+                    if want_cover_bytes {
+                        cover_zip_index = .Some(p.zip_index)
+                    }
                 }
             }
+            let ci_bytes: Vec<u8> = if import_comic_info {
+                cbz.read_comic_info()
+            } else {
+                []
+            }
+            let cover_bytes: Vec<u8> = match cover_zip_index {
+                .Some(zidx) => cbz.read_zip_index(zidx) catch { _ => [] },
+                .None => [],
+            }
+            CbzScanExtract {
+                page_count,
+                unsupported_count,
+                ci_bytes: move ci_bytes,
+                cover_entry,
+                cover_bytes: move cover_bytes,
+            }
         }
-        let ci_bytes: Vec<u8> = if import_comic_info {
-            cbz.read_comic_info()
-        } else {
-            []
-        }
-        let cover_bytes: Vec<u8> = match cover_zip_index {
-            .Some(zidx) => cbz.read_zip_index(zidx) catch { _ => [] },
-            .None => [],
-        }
-        slot.cbz = .Some(move cbz)
-        slot.release_if_not_reader()
-        CbzScanExtract {
-            page_count,
-            unsupported_count,
-            ci_bytes: move ci_bytes,
-            cover_entry,
-            cover_bytes: move cover_bytes,
-        }
+    }
+    match move res {
+        .Ok(ext) => move ext,
+        .Err(err) => fail err,
     }
 }
 

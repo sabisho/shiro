@@ -109,7 +109,7 @@ check_dir_forbidden \
 # 11. One-way dependency: src/ui/ must never reference src/shell/ functions or types
 check_dir_forbidden \
   "src/shell/ symbol referenced from src/ui/ (dependency direction must be one-way)" \
-  '\b(shell_frame|ShellProps|shell_content_width|shell_content_top_inset|shell_content_bottom_inset|shell_search_input_id|shell_content_root_id|switcher_modal|SwitcherProps)\b' \
+  '\b(shell_frame|ShellProps|shell_content_top_inset|shell_content_bottom_inset|shell_search_input_id|shell_content_root_id|switcher_modal|SwitcherProps)\b' \
   all \
   src/ui
 
@@ -119,6 +119,13 @@ check_dir_forbidden \
   '\b(AppState|AppMsg|WorkerPool|WorkerReceivers|TexCache|detail_props)\b' \
   all \
   src/host
+
+# 13. One-way dependency: src/link/ must never reference src/screens/ or src/shell/ view/layout symbols
+check_dir_forbidden \
+  "src/screens/ or src/shell/ symbol referenced from src/link/ (dependency direction must be one-way)" \
+  '\b(shell_frame|ShellProps|shell_content_top_inset|shell_content_bottom_inset|shell_search_input_id|shell_content_root_id|switcher_modal|SwitcherProps|settings_view|library_view|detail_view|reader_view|continue_view|collections_view|reader_effective_mode|library_menu_trigger_id|settings_menu_trigger_id|detail_more_button_id)\b' \
+  no-tests \
+  src/link
 
 if [[ "$failed" -ne 0 ]]; then
   exit 1

@@ -26,12 +26,6 @@ pub struct CoverCardProps {
     pub stagger_idx: u64 = 0u64
 }
 
-/// Computes the exact 2:3 cover height for a given logical width.
-@budget(max_heap_allocs: 0)
-pub fn cover_height_for_width(width_pt: f32) -> f32 {
-    ui.nonneg_f32(width_pt) * 1.5
-}
-
 /// Shared style bundle hoisted once per view frame across cover cards.
 pub struct CoverCardStyles {
     pub cover_base: ui.Style

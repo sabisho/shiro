@@ -78,47 +78,6 @@ pub fn library_menu_trigger_id<Msg>(mut v: ui.View<Msg>, menu: LibraryMenu) -> u
     }
 }
 
-/// Returns the grid gap token for a viewport tier.
-@budget(max_heap_allocs: 0)
-pub fn grid_gap_for_tier(tier: ViewportTier) -> f32 {
-    match tier {
-        .Phone => GRID_GAP_MOBILE,
-        _ => GRID_GAP,
-    }
-}
-
-/// Computes responsive `auto-fill minmax(min_pt, 1fr)` cover column count.
-@budget(max_heap_allocs: 0)
-pub fn grid_columns(avail_w: f32, tier: ViewportTier) -> u64 {
-    let gap = grid_gap_for_tier(tier)
-    let min_w: f32 = match tier {
-        .Desktop => COVER_MIN_DESKTOP,
-        .Tablet => COVER_MIN_TABLET,
-        .Phone => COVER_MIN_PHONE,
-    }
-    if avail_w <= min_w {
-        return 1u64
-    }
-    let raw = ((avail_w + gap) / (min_w + gap)).to_i64()
-    if raw < 1i64 { 1u64 } else { raw.to_u64() }
-}
-
-/// Computes the exact logical width of each cover tile in a row.
-@budget(max_heap_allocs: 0)
-pub fn card_width_for_grid(avail_w: f32, cols: u64, gap: f32) -> f32 {
-    let c = if cols > 0u64 { cols } else { 1u64 }
-    let gaps = gap * (c - 1u64).to_f32()
-    ui.nonneg_f32((avail_w - gaps) / c.to_f32())
-}
-
-/// Computes the deterministic logical height of one cover-grid row (including bottom gap).
-@budget(max_heap_allocs: 0)
-pub fn grid_row_height(card_w: f32, gap: f32) -> f32 {
-    let title_box_h = FONT_CARD_TITLE * 1.3 * 2.0
-    let meta_h = FONT_META * 1.25
-    cover_height_for_width(card_w) + 8.0 + title_box_h + 8.0 + meta_h + gap
-}
-
 /// Computes `(first_row, end_row_exclusive)` to emit for a virtualized cover grid.
 /// Zero heap allocations. Handles empty lists, negative rubber-band offsets, and overscan.
 @budget(max_heap_allocs: 0)

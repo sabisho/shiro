@@ -272,7 +272,7 @@ pub fn dispatch_reader_page_jobs(mut s: AppState, pool: WorkerPool) {
         }
         return
     }
-    let eff_mode = to_domain_read_mode(reader_effective_mode(to_reader_view_mode(s.reader_mode), s.viewport_w))
+    let eff_mode = effective_read_mode(s.reader_mode, s.viewport_w)
     s.prefetch_buf.clear()
     let prev_mode = s.reader_prefetch.mode
     s.reader_prefetch.mode = eff_mode

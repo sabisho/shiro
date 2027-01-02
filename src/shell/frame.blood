@@ -78,21 +78,6 @@ pub fn shell_search_input_id<Msg>(mut v: ui.View<Msg>) -> ui.Id {
     v.scope_id().child("shell-keys").child("shell-root").child("topbar-anchor").child("search-capsule").child("search-input")
 }
 
-/// Returns the logical width available to page content inside the shell.
-@budget(max_heap_allocs: 0)
-pub fn shell_content_width(viewport_w: f32, rail_collapsed: bool) -> f32 {
-    let tier = viewport_tier(viewport_w)
-    match tier {
-        .Desktop => {
-            let rw = if rail_collapsed { COLLAPSED_RAIL_W } else { RAIL_W }
-            let inset_total = if rail_collapsed { 0.0 } else { RAIL_INSET }
-            ui.nonneg_f32(viewport_w - rw - inset_total - PAGE_PAD * 2.0)
-        }
-        .Tablet => ui.nonneg_f32(viewport_w - PAGE_PAD * 2.0),
-        .Phone => ui.nonneg_f32(viewport_w - PAGE_PAD_MOBILE * 2.0),
-    }
-}
-
 /// Computes the top content inset reserved for the floating search bar / expand button.
 @budget(max_heap_allocs: 0)
 pub fn shell_content_top_inset(viewport_w: f32, show_search_bar: bool) -> f32 {
