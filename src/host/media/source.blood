@@ -325,6 +325,7 @@ pub fn format_zip_error(err: zip.Error) -> str {
             .PatchedData => "Unsupported archive feature (patched data)",
             .UnsupportedFlags { .. } => "Unsupported archive flags",
             .SplitArchive => "Split or multi-disk archive is not supported",
+            .Symlink => "Archive contains unsupported symbolic links",
             .CompressionMethod { method } => "Unsupported compression method ($method)",
         },
         .TooManyEntries { count, limit } => "Too many files in archive ($count, max $limit)",

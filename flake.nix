@@ -1,5 +1,5 @@
 {
-  description = "Blood 0.0.26 development shell";
+  description = "Blood 0.0.30 development shell";
 
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";

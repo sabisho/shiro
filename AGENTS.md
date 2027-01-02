@@ -3,7 +3,7 @@
 Read [PRODUCT.md](PRODUCT.md), [DESIGN.md](DESIGN.md), and [ARCHITECTURE.md](ARCHITECTURE.md) before designing or implementing any feature in this repository. Every new screen, dialog, control, theme change, and animation **must** match the existing design system automatically without needing per-task reminders.
 
 ## Toolchain
-- Pin: `flake.nix` pins **Blood `0.0.26`**. Always run Blood via `nix develop -c blood` (bare `blood` on `PATH` may be older).
+- Pin: `flake.nix` pins **Blood `0.0.30`**. Always run Blood via `nix develop -c blood` (bare `blood` on `PATH` may be older).
 - Inner loop: `nix develop -c blood test`. Finish gate: `./scripts/check_consistency.sh && nix develop -c blood check && nix develop -c blood lint && nix develop -c blood build`.
 - **Component reuse:** reuse `src/ui/*` and `src/app/components/*` (one file per component; text buttons in `src/ui/widgets/button.blood`, icon buttons in `src/ui/widgets/icon_button.blood`, blocking scrims in `src/ui/widgets/scrim.blood`, popover clamping in `src/ui/widgets/popover_anchor.blood`). Never add inline `ui.Style`, `ui.Font`, `ui.Color`, `ui.Gradient`, `ui.GlassRim`, or hex literals in `src/screens/` or `src/shell/` — run `./scripts/check_consistency.sh` to enforce. Keep single-use styles inside their owning component.
 - Commit `PRODUCT.md`, `DESIGN.md`, `ARCHITECTURE.md`, `AGENTS.md`, `UPSTREAM_TODOS.md`, `.impeccable/config.json`, `.impeccable/design.json`, `.impeccable/surfaces/`, and `package.lock`.
