@@ -190,25 +190,21 @@ pub fn library_view<Msg>(
     )
 
     // Non-blocking inline warnings (scan / codec notices) with dismiss control
-    if !warnings.is_empty() {
-        let g_warns = v.open_col("warnings", ui.Box { w: .Fill, h: .Hug, gap: SPACE_8 })
-        warning_banner(
-            mut v,
-            p,
-            WarningBannerSpec {
-                key: "warn-bar",
-                msg_prefix: "msg",
-                dismiss_key: "dismiss-warns",
-                dismiss_label: "Dismiss warnings",
-                pad_x: SPACE_14,
-                pad_y: SPACE_10,
-                is_phone,
-            },
-            warnings,
-            move on_dismiss_warnings,
-        )
-        v.end(move g_warns)
-    }
+    warning_banner(
+        mut v,
+        p,
+        WarningBannerSpec {
+            key: "warn-bar",
+            msg_prefix: "msg",
+            dismiss_key: "dismiss-warns",
+            dismiss_label: "Dismiss warnings",
+            pad_x: SPACE_14,
+            pad_y: SPACE_10,
+            is_phone,
+        },
+        warnings,
+        move on_dismiss_warnings,
+    )
 
     // Empty state when no manga folder has been configured yet
     if !props.has_folders {
@@ -288,9 +284,14 @@ pub fn library_view<Msg>(
     }
     let g_tg = v.open_row("title-group", ui.Box { w: .Hug, h: .Hug, gap: if is_phone { SPACE_6 } else { SPACE_10 }, align: .Baseline })
     v.label_styled("Library", page_title_st)
-    v.label_styled("${props.total_count}", count_st)
+    v.label_styled("${props.total_count} series", count_st)
     v.end(move g_tg)
-    let ctrl_w: f32 = LIB_CTRL_W
+    let ctrl_w: f32 = if is_phone {
+        let half = ui.nonneg_f32((avail_w - SPACE_6) * 0.5)
+        if half < LIB_CTRL_W { half } else { LIB_CTRL_W }
+    } else {
+        LIB_CTRL_W
+    }
     let display_filter_labels: [str] = if !props.filter_label.is_empty() && props.filter_ix.is_none() {
         [props.filter_label.clone()]
     } else {

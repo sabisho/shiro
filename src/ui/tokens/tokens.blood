@@ -149,6 +149,7 @@ pub const SPACE_6: f32 = 6.0
 pub const SPACE_10: f32 = 10.0
 pub const SPACE_14: f32 = 14.0
 pub const SPACE_20: f32 = 20.0
+pub const LH_COMPACT: f32 = 1.1
 pub const LH_TIGHT: f32 = 1.15
 pub const LH_CONTROL: f32 = 1.2
 pub const LH_META: f32 = 1.25
@@ -222,7 +223,7 @@ pub const FONT_CARD_TITLE: f32 = 14.0
 pub const FONT_BODY: f32 = 14.0
 pub const FONT_META: f32 = 12.0
 pub const FONT_KEYCAP: f32 = 11.0
-pub const FONT_TAB_MOBILE: f32 = 10.0
+pub const FONT_TAB_MOBILE: f32 = 11.0
 
 /// 3-tier adaptive viewport class.
 @derive(Copy, Eq, Hash, Show)

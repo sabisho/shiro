@@ -295,7 +295,7 @@ test "settings dropdown popovers align near their triggers across tiers" {
             }
             let (trig_id, pop_id) = match m {
                 .Theme => (
-                    card.child("row-theme").child("ctl").child("theme-sel-wrap").child("theme-select"),
+                    card.child("row-theme").child("ctl").child("theme-ctl-row").child("theme-sel-wrap").child("theme-select"),
                     root.child("theme-pop-pos").child("theme-pop-menu"),
                 ),
                 .DefaultLayout => (
@@ -342,7 +342,7 @@ test "settings dropdown popovers align near their triggers across tiers" {
     let laid_w = ui.engine.Laid.new(scene_w.draft.decl.len())
     ui.engine.place(scene_w.draft.decl, 1440.0, 900.0, text, mut laid_w)
     let root_w = ui.key("settings-root")
-    let trig_w = root_w.child("settings-layout").child("settings-scroll").child("settings-body").child("settings-card").child("row-theme").child("ctl").child("theme-sel-wrap").child("theme-select")
+    let trig_w = root_w.child("settings-layout").child("settings-scroll").child("settings-body").child("settings-card").child("row-theme").child("ctl").child("theme-ctl-row").child("theme-sel-wrap").child("theme-select")
     let pop_w = root_w.child("theme-pop-pos").child("theme-pop-menu")
     let .Some(tr_w) = find_node_rect(scene_w.draft.decl, laid_w, trig_w) else {
         assert false
@@ -436,9 +436,10 @@ test "Appearance Theme controls stack vertically within card bounds at 320x640" 
     let card_id = ui.key("shell-root").child("content-slot").child("settings-root").child("settings-layout").child("settings-scroll").child("settings-body").child("settings-card")
     let ctl_id = card_id.child("row-theme").child("ctl")
     let sw_id = ctl_id.child("swatches")
-    let tsel_id = ctl_id.child("theme-sel-wrap")
+    let tctl_row_id = ctl_id.child("theme-ctl-row")
+    let tsel_id = tctl_row_id.child("theme-sel-wrap")
     let trig_id = tsel_id.child("theme-select")
-    let reload_id = ctl_id.child("reload-themes")
+    let reload_id = tctl_row_id.child("reload-themes")
 
     let .Some(card_r) = find_node_rect(scene.draft.decl, laid, card_id) else {
         assert false
@@ -470,4 +471,35 @@ test "Appearance Theme controls stack vertically within card bounds at 320x640" 
     assert reload_r.x >= inner_left && reload_r.x + reload_r.w <= inner_right
     // Reload stacks strictly below Theme select below 360pt.
     assert reload_r.y >= tsel_r.y + tsel_r.h
+}
+
+test "Appearance Custom Theme Guide action buttons stack inside 320pt card bounds" {
+    let p = ThemePalette.blood()
+    let text = ui.TestText.default_fractional().as_outline()
+    let w: f32 = 320.0
+    let h: f32 = 640.0
+    let scene = ui.Scene.new<SettingsTestMsg>(w, h)
+    let set_props = SettingsViewProps {
+        active_tab: .Appearance,
+        viewport_w: w,
+        viewport_h: h,
+        guide_expanded: true,
+    }
+    let themes = sample_themes()
+    let sc = shortcuts_registry()
+    settings_view(mut scene.draft, p, set_props, themes, ["Blood"], .Some(0u64), [], sc, [], st_tab, st_toggle_menu, st_theme, .ReloadThemes, .ReloadThemes, .ToggleAdaptive, .CopyToml, .ToggleGuide, st_read_mode, .ToggleRtl, .ToggleCoverOffset, st_fit, st_prefetch, .ToggleAutoHide, .Rescan, .ToggleAutoScan, .ToggleGroupFolders, .ToggleComicInfo, .ClearThumbs, .AddFolder, st_remove_folder, .ResetAll, .ResetPrefs, st_cancel, .ConfirmAction, .CancelConfirm)
+    let laid = ui.engine.Laid.new(scene.draft.decl.len())
+    ui.engine.place(scene.draft.decl, w, h, text, mut laid)
+    let card_id = ui.key("settings-root").child("settings-layout").child("settings-scroll").child("settings-body").child("settings-card")
+    let acts_id = card_id.child("custom-theme-guide").child("guide-body").child("guide-hdr").child("guide-acts")
+    let open_id = acts_id.child("open-themes-dir")
+    let copy_id = acts_id.child("copy-toml")
+    let .Some(card_ix) = scene.draft.decl.find(card_id) else { assert false; return }
+    let .Some(open_ix) = scene.draft.decl.find(open_id) else { assert false; return }
+    let .Some(copy_ix) = scene.draft.decl.find(copy_id) else { assert false; return }
+    let cr = laid.target[card_ix]
+    let open_r = laid.target[open_ix]
+    let copy_r = laid.target[copy_ix]
+    assert copy_r.y >= open_r.y + open_r.h
+    assert open_r.x + open_r.w <= cr.x + cr.w - SPACE_16 + 0.5
 }

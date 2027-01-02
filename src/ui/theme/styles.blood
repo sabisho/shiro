@@ -1002,6 +1002,13 @@ pub fn tabular_meta_style(p: ThemePalette, ink: ui.Color) -> ui.Style {
     tabular_text_style(p, FONT_META, ui.FACE_MEDIUM, FONT_META * LH_META, ink)
 }
 
+/// Semantic group/section eyebrow heading style (`FONT_META`, semibold, muted or `accent_highlight`).
+@budget(max_heap_allocs: 0)
+pub fn group_heading_style(p: ThemePalette, accent: bool) -> ui.Style {
+    let ink = if accent { p.accent_highlight } else { p.ink_muted }
+    text_style(p, FONT_META, ui.FACE_SEMIBOLD, FONT_META * LH_META, ink)
+}
+
 /// Vertical cover placeholder gradient style (`bg_bottom -> bg_top`).
 @budget(max_heap_allocs: 0)
 pub fn cover_placeholder_style(p: ThemePalette) -> ui.Style {

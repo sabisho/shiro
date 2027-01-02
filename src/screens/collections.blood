@@ -51,7 +51,9 @@ pub fn collections_view<Msg>(
     p: ThemePalette,
     viewport_w: f32,
     unread_count: u64,
+    reading_count: u64,
     completed_count: u64,
+    on_hold_count: u64,
     collections: [CollectionRow],
     folders: [BrowseFolderRow],
     on_filter_status: |SeriesFilter| -> Msg,
@@ -59,7 +61,7 @@ pub fn collections_view<Msg>(
     on_filter_folder: |i64| -> Msg,
 ) {
     let is_phone = viewport_tier(viewport_w) is .Phone
-    let sec_st = v.style(text_style(p, FONT_META, ui.FACE_SEMIBOLD, FONT_META * LH_META, p.ink_muted))
+    let sec_st = v.style(group_heading_style(p, false))
     let empty_st = v.style(body_text_style(p, p.ink_muted))
     let rule_st = v.style(hairline_divider_style(p))
     let (g_scroll, g_body) = open_page_shell(
@@ -81,19 +83,17 @@ pub fn collections_view<Msg>(
 
     // Status group
     let g_st = v.open_col("grp-status", ui.Box { w: .Fill, h: .Hug, gap: SPACE_8 })
-    let g_sh = v.open_row("hdr", ui.Box { w: .Fill, h: .Hug, pad: ui.Insets.xy(SPACE_8, SPACE_0) })
-    v.label_styled("Status", sec_st)
-    v.end(move g_sh)
+    group_heading_styled(mut v, "hdr", "Status", sec_st, SPACE_8)
     hairline_divider_styled(mut v, "top-rule", rule_st)
     browse_hairline_row(mut v, "st-unread", p, "Unread", unread_count, is_phone, on_filter_status(.Unread))
+    browse_hairline_row(mut v, "st-reading", p, "Reading", reading_count, is_phone, on_filter_status(.Reading))
     browse_hairline_row(mut v, "st-done", p, "Completed", completed_count, is_phone, on_filter_status(.Completed))
+    browse_hairline_row(mut v, "st-onhold", p, "On Hold", on_hold_count, is_phone, on_filter_status(.OnHold))
     v.end(move g_st)
 
     // Collections group
     let g_cl = v.open_col("grp-collections", ui.Box { w: .Fill, h: .Hug, gap: SPACE_8 })
-    let g_ch = v.open_row("hdr", ui.Box { w: .Fill, h: .Hug, pad: ui.Insets.xy(SPACE_8, SPACE_0) })
-    v.label_styled("Collections", sec_st)
-    v.end(move g_ch)
+    group_heading_styled(mut v, "hdr", "Collections", sec_st, SPACE_8)
     hairline_divider_styled(mut v, "top-rule", rule_st)
     if collections.is_empty() {
         let g_ec = v.open_row("col-empty", ui.Box { w: .Fill, h: .Fixed { pt: TOPBAR_H }, pad: ui.Insets.xy(SPACE_8, SPACE_0), align: .Center })
@@ -112,9 +112,7 @@ pub fn collections_view<Msg>(
 
     // Folders group
     let g_fl = v.open_col("grp-folders", ui.Box { w: .Fill, h: .Hug, gap: SPACE_8 })
-    let g_fh = v.open_row("hdr", ui.Box { w: .Fill, h: .Hug, pad: ui.Insets.xy(SPACE_8, SPACE_0) })
-    v.label_styled("Folders", sec_st)
-    v.end(move g_fh)
+    group_heading_styled(mut v, "hdr", "Folders", sec_st, SPACE_8)
     hairline_divider_styled(mut v, "top-rule", rule_st)
     if folders.is_empty() {
         let g_ef = v.open_row("fld-empty", ui.Box { w: .Fill, h: .Fixed { pt: TOPBAR_H }, pad: ui.Insets.xy(SPACE_8, SPACE_0), align: .Center })

@@ -421,7 +421,7 @@ priv fn upload_pending_textures(
             (.Some(th), .Some(bh)) => {
                 if s.detail_props.series_id == series_id {
                     if AdaptiveBackdrop.from_hex_pair(th, bh) is .Some(ab) {
-                        s.detail_props.adaptive_backdrop = ab
+                        s.detail_props.adaptive_backdrop = reclamp_adaptive_backdrop(ab, s.palette)
                     }
                 }
                 s.pending_accents.push((series_id, th, bh))

@@ -40,6 +40,7 @@ pub struct ReaderViewProps {
     pub zoom: f32 = 1.0
     pub pan_x: f32 = 0.0
     pub pan_y: f32 = 0.0
+    pub fit_mode: FitMode = .FitScreen
     pub page_label: str = "1 / 1"
     pub page_idx: u64 = 0u64
     pub total_pages: u64 = 1u64
@@ -178,9 +179,9 @@ pub fn reader_hud_overlay_count(props: ReaderViewProps) -> u64 {
     if props.hud_visible { 4u64 } else { 0u64 }
 }
 
-/// Computes the aspect-preserving page display size inside `max_w x max_h` scaled by `zoom`.
+/// Computes the aspect-preserving page display size inside `max_w x max_h` respecting `fit_mode` and `zoom`.
 @budget(max_heap_allocs: 0)
-pub fn fit_page_size(src_w: f32, src_h: f32, max_w: f32, max_h: f32, zoom: f32) -> ui.Size {
+pub fn fit_page_size_mode(src_w: f32, src_h: f32, max_w: f32, max_h: f32, fit_mode: FitMode, zoom: f32) -> ui.Size {
     let safe_max_w = ui.nonneg_f32(max_w)
     let safe_max_h = ui.nonneg_f32(max_h)
     let z = if !std.f32.is_finite(zoom) || zoom < 0.25 {
@@ -196,13 +197,19 @@ pub fn fit_page_size(src_w: f32, src_h: f32, max_w: f32, max_h: f32, zoom: f32) 
     if safe_max_w <= 0.0 || safe_max_h <= 0.0 {
         return ui.Size { w: 0.0, h: 0.0 }
     }
-    let sx = safe_max_w / src_w
-    let sy = safe_max_h / src_h
-    let scale = if sx < sy { sx } else { sy }
-    ui.Size {
-        w: src_w * scale * z,
-        h: src_h * scale * z,
+    let (w, h) = if z < MIN_ZOOM {
+        let (bw, bh) = fit_page_rect(src_w, src_h, safe_max_w, safe_max_h, fit_mode, MIN_ZOOM)
+        (bw * z, bh * z)
+    } else {
+        fit_page_rect(src_w, src_h, safe_max_w, safe_max_h, fit_mode, z)
     }
+    ui.Size { w, h }
+}
+
+/// Computes the aspect-preserving page display size inside `max_w x max_h` scaled by `zoom`.
+@budget(max_heap_allocs: 0)
+pub fn fit_page_size(src_w: f32, src_h: f32, max_w: f32, max_h: f32, zoom: f32) -> ui.Size {
+    fit_page_size_mode(src_w, src_h, max_w, max_h, .FitScreen, zoom)
 }
 
 /// Computes symmetric stage padding insets matching zoom pan offsets.
@@ -216,6 +223,16 @@ priv fn reader_pan_insets(pan_x: f32, pan_y: f32) -> ui.Insets {
     }
 }
 
+/// Computes the maximum Reader HUD title pill width so it never crowds flanking controls on narrow tablets.
+@budget(max_heap_allocs: 0)
+pub fn reader_title_pill_max_w(viewport_w: f32, edge_pad: f32, is_phone: bool) -> f32 {
+    if is_phone {
+        return DIALOG_MAX_W
+    }
+    let avail = ui.nonneg_f32(viewport_w - edge_pad * 2.0 - READER_TITLE_SIDE_PAD * 2.0)
+    if avail < DIALOG_MAX_W { avail } else { DIALOG_MAX_W }
+}
+
 /// Renders the split-truncation Reader HUD title pill (`series_name` ellipses first; `· Vol. X` never truncates).
 priv fn render_hud_title_pill<Msg>(
     mut v: ui.View<Msg>,
@@ -223,15 +240,23 @@ priv fn render_hud_title_pill<Msg>(
     volume_label: str,
     pill_h: f32,
     is_phone: bool,
+    pill_max_w: f32,
     top_pill_st: ui.StyleId,
     series_st: ui.StyleId,
     vol_st: ui.StyleId,
     shrink_wrap_st: ui.StyleId,
 ) {
+    let series_max_w = if is_phone {
+        DIALOG_MAX_W
+    } else {
+        let reserved = if volume_label.is_empty() { SPACE_32 } else { 108.0 }
+        let s_avail = ui.nonneg_f32(pill_max_w - reserved)
+        if s_avail < DIALOG_SM_MAX_W { s_avail } else { DIALOG_SM_MAX_W }
+    }
     let g_title = v.open_row("hud-title-pill", ui.Box {
         w: if is_phone { .Fill } else { .Hug },
         min_w: SPACE_0,
-        max_w: DIALOG_MAX_W,
+        max_w: pill_max_w,
         h: .Fixed { pt: pill_h },
         style: top_pill_st,
         pad: ui.Insets.xy(if is_phone { SPACE_8 } else { SPACE_16 }, SPACE_0),
@@ -242,7 +267,7 @@ priv fn render_hud_title_pill<Msg>(
     let g_sname = v.open_row("series-wrap", ui.Box {
         w: if is_phone { .Fill } else { .Hug },
         min_w: SPACE_0,
-        max_w: if is_phone { DIALOG_MAX_W } else { DIALOG_SM_MAX_W },
+        max_w: series_max_w,
         h: .Fixed { pt: FONT_BODY * 1.4 },
         style: shrink_wrap_st,
         align: .Center,
@@ -273,9 +298,10 @@ priv fn render_page_slot<Msg>(
     slot: ReaderPageSlot,
     max_w: f32,
     max_h: f32,
+    fit_mode: FitMode,
     zoom: f32,
 ) {
-    let size = fit_page_size(slot.width, slot.height, max_w, max_h, zoom)
+    let size = fit_page_size_mode(slot.width, slot.height, max_w, max_h, fit_mode, zoom)
     let box_w = if size.w > 0.0 { size.w } else { ui.nonneg_f32(max_w) }
     let box_h = if size.h > 0.0 { size.h } else { ui.nonneg_f32(max_h) }
     let img_st = v.style(solid_bg_style(p.reader_backdrop))
@@ -364,6 +390,8 @@ pub fn reader_view<Msg>(
         .Webtoon => {
             // `View.on_click` is a no-op on `Kind.Scroll`; attach tap-to-toggle on `reader-root`
             // (behind `hud-layer` buttons, without blocking wheel/pan routing to `webtoon-scroll`).
+            let hud_tap_label = if props.hud_visible { "Hide reader controls" } else { "Show reader controls" }
+            v.describe_click_label(hud_tap_label)
             v.on_click(move on_toggle_hud)
             let scroll_st = v.style(scroll_stretch_style())
             let g_scroll = v.open_scroll("webtoon-scroll", ui.Box {
@@ -384,7 +412,7 @@ pub fn reader_view<Msg>(
             let slot_max_w = if props.viewport_w > WEBTOON_MAX_W { WEBTOON_MAX_W } else { ui.nonneg_f32(props.viewport_w) }
             let n_slots = webtoon_slots.len()
             if n_slots == 0u64 {
-                render_page_slot(mut v, "wt-fallback", p, props.left_slot, slot_max_w, props.viewport_h, 1.0)
+                render_page_slot(mut v, "wt-fallback", p, props.left_slot, slot_max_w, props.viewport_h, .FitScreen, 1.0)
             } else {
                 let top_pad_h = ui.nonneg_f32(props.webtoon_scroll_y)
                 if top_pad_h > 0.0 {
@@ -395,7 +423,7 @@ pub fn reader_view<Msg>(
                     if i >= n_slots { break }
                     let s = webtoon_slots[i]
                     let sz = fit_page_size(s.width, s.height, slot_max_w, 10000.0, 1.0)
-                    render_page_slot(mut v, "wt-${s.page_idx}", p, s, slot_max_w, sz.h, 1.0)
+                    render_page_slot(mut v, "wt-${s.page_idx}", p, s, slot_max_w, sz.h, .FitScreen, 1.0)
                     used_h += sz.h
                     continue(i + 1u64)
                 }
@@ -421,17 +449,18 @@ pub fn reader_view<Msg>(
                 justify: .Center,
                 pad: reader_pan_insets(props.pan_x, props.pan_y),
             })
+            v.describe_click_label(if props.hud_visible { "Hide reader controls" } else { "Show reader controls" })
             v.on_click(move on_toggle_hud)
             if props.right_slot is .Some(second) {
                 if props.rtl {
-                    render_page_slot(mut v, "page-right", p, second, half_w, props.viewport_h, props.zoom)
-                    render_page_slot(mut v, "page-left", p, props.left_slot, half_w, props.viewport_h, props.zoom)
+                    render_page_slot(mut v, "page-right", p, second, half_w, props.viewport_h, props.fit_mode, props.zoom)
+                    render_page_slot(mut v, "page-left", p, props.left_slot, half_w, props.viewport_h, props.fit_mode, props.zoom)
                 } else {
-                    render_page_slot(mut v, "page-left", p, props.left_slot, half_w, props.viewport_h, props.zoom)
-                    render_page_slot(mut v, "page-right", p, second, half_w, props.viewport_h, props.zoom)
+                    render_page_slot(mut v, "page-left", p, props.left_slot, half_w, props.viewport_h, props.fit_mode, props.zoom)
+                    render_page_slot(mut v, "page-right", p, second, half_w, props.viewport_h, props.fit_mode, props.zoom)
                 }
             } else {
-                render_page_slot(mut v, "page-solo", p, props.left_slot, props.viewport_w, props.viewport_h, props.zoom)
+                render_page_slot(mut v, "page-solo", p, props.left_slot, props.viewport_w, props.viewport_h, props.fit_mode, props.zoom)
             }
             v.end(move g_stage)
         }
@@ -446,8 +475,9 @@ pub fn reader_view<Msg>(
                 justify: .Center,
                 pad: reader_pan_insets(props.pan_x, props.pan_y),
             })
+            v.describe_click_label(if props.hud_visible { "Hide reader controls" } else { "Show reader controls" })
             v.on_click(move on_toggle_hud)
-            render_page_slot(mut v, "page-single", p, props.left_slot, props.viewport_w, props.viewport_h, props.zoom)
+            render_page_slot(mut v, "page-single", p, props.left_slot, props.viewport_w, props.viewport_h, props.fit_mode, props.zoom)
             v.end(move g_stage)
         }
     }
@@ -499,7 +529,7 @@ pub fn reader_view<Msg>(
             }
 
             // Pill 2: Split-truncation Title pill
-            render_hud_title_pill(mut v, props.series_name, props.volume_label, hud_btn_h, true, top_pill_st, series_st, vol_st, shrink_wrap_st)
+            render_hud_title_pill(mut v, props.series_name, props.volume_label, hud_btn_h, true, reader_title_pill_max_w(props.viewport_w, edge_pad, true), top_pill_st, series_st, vol_st, shrink_wrap_st)
 
             // Circle 3: Single direction button on Phone (no outer capsule pill)
             glass_icon_button(mut v, "dir-toggle", p, hud_btn_h, dir_label, single_dir_base, move on_cycle_direction) { mut v =>
@@ -519,7 +549,7 @@ pub fn reader_view<Msg>(
                 align: .Center,
                 justify: .Center,
             })
-            render_hud_title_pill(mut v, props.series_name, props.volume_label, hud_btn_h, false, top_pill_st, series_st, vol_st, shrink_wrap_st)
+            render_hud_title_pill(mut v, props.series_name, props.volume_label, hud_btn_h, false, reader_title_pill_max_w(props.viewport_w, edge_pad, false), top_pill_st, series_st, vol_st, shrink_wrap_st)
             v.end(move g_tc)
 
             // Layer 1: Back circle (left) & Controls (single circle in Webtoon, equal-padded pill with 2 buttons)
@@ -573,12 +603,13 @@ pub fn reader_view<Msg>(
             let warn_pill_st = v.style(reader_warning_pill_style(p))
             let g_wp = v.open_row("warning-pill", ui.Box {
                 w: .Hug,
+                max_w: ui.nonneg_f32(props.viewport_w - edge_pad * 2.0),
                 h: .Hug,
                 style: warn_pill_st,
                 align: .Center,
                 justify: .Center,
             })
-            v.label_styled(props.warning_label, warn_st)
+            v.text("warn-msg", props.warning_label, warn_st)
             v.end(move g_wp)
         }
         let scrub_h: f32 = if is_phone { READER_SCRUB_H_MOBILE } else { READER_SCRUB_H }

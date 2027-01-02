@@ -20,7 +20,7 @@ pub fn toast_pill<Msg>(
     let is_phone = viewport_tier(viewport_w) is .Phone
     // Unified `surface_pill` applies solid `glass_fallback` on Linux WGSL automatically.
     let pill_st = v.style(interactive_toast_pill_style(p))
-    let txt_st = v.style(text_style(p, FONT_META, ui.FACE_MEDIUM, FONT_META * 1.3, p.ink_primary))
+    let txt_st = v.style(text_style(p, FONT_META, ui.FACE_MEDIUM, FONT_META * LH_TITLE, p.ink_primary))
     let dot_st = v.style(toast_dot_style(p, tone))
     let max_pill_w = if is_phone { ui.nonneg_f32(viewport_w - SPACE_32) } else { TOAST_MAX_W }
     let g_anchor = v.open_col("${key}-anchor", ui.Box {

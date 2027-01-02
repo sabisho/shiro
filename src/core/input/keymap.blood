@@ -134,7 +134,7 @@ pub fn shortcut_table() -> Vec<ShortcutTableRow> {
         ShortcutTableRow { bind_scope: .Global, key: .Char { ch: '?' }, ctrl: false, cmd: false, shift: false, key_name: "?", action: .ToggleHelp, display_keys: "?", action_label: "Show keyboard shortcuts", group: "Navigation" },
 
         // --- Shell bindings (Library, Continue, Collections, Detail, Settings) ---
-        ShortcutTableRow { bind_scope: .Shell, key: .Char { ch: 'h' }, ctrl: false, cmd: false, shift: false, key_name: "h", action: .MoveLeft, display_keys: "h / j / k / l", action_label: "Move selection", group: "Navigation" },
+        ShortcutTableRow { bind_scope: .Shell, key: .Char { ch: 'h' }, ctrl: false, cmd: false, shift: false, key_name: "h", action: .MoveLeft, display_keys: "h / j / k / l", action_label: "Move selection (Library / Detail)", group: "Navigation" },
         ShortcutTableRow { bind_scope: .Shell, key: .Char { ch: 'j' }, ctrl: false, cmd: false, shift: false, key_name: "j", action: .MoveDown },
         ShortcutTableRow { bind_scope: .Shell, key: .Char { ch: 'k' }, ctrl: false, cmd: false, shift: false, key_name: "k", action: .MoveUp },
         ShortcutTableRow { bind_scope: .Shell, key: .Char { ch: 'l' }, ctrl: false, cmd: false, shift: false, key_name: "l", action: .MoveRight },
@@ -142,11 +142,11 @@ pub fn shortcut_table() -> Vec<ShortcutTableRow> {
         ShortcutTableRow { bind_scope: .Shell, key: .Right, ctrl: false, cmd: false, shift: false, key_name: "Right", action: .MoveRight },
         ShortcutTableRow { bind_scope: .Shell, key: .Up, ctrl: false, cmd: false, shift: false, key_name: "Up", action: .MoveUp },
         ShortcutTableRow { bind_scope: .Shell, key: .Down, ctrl: false, cmd: false, shift: false, key_name: "Down", action: .MoveDown },
-        ShortcutTableRow { bind_scope: .Shell, key: .Char { ch: 'g' }, ctrl: false, cmd: false, shift: false, key_name: "g", action: .JumpTop, display_keys: "gg / G", action_label: "Jump to top or bottom", group: "Navigation" },
+        ShortcutTableRow { bind_scope: .Shell, key: .Char { ch: 'g' }, ctrl: false, cmd: false, shift: false, key_name: "g", action: .JumpTop, display_keys: "gg / G", action_label: "Jump to top or bottom (Library / Detail / Reader)", group: "Navigation" },
         ShortcutTableRow { bind_scope: .Shell, key: .Char { ch: 'G' }, ctrl: false, cmd: false, shift: true, key_name: "G", action: .JumpBottom },
-        ShortcutTableRow { bind_scope: .Shell, key: .Enter, ctrl: false, cmd: false, shift: false, key_name: "Enter", action: .OpenSelected, display_keys: "Enter", action_label: "Open selected item", group: "Navigation" },
+        ShortcutTableRow { bind_scope: .Shell, key: .Enter, ctrl: false, cmd: false, shift: false, key_name: "Enter", action: .OpenSelected, display_keys: "Enter", action_label: "Open selected item (Library / Detail)", group: "Navigation" },
         ShortcutTableRow { bind_scope: .Shell, key: .Char { ch: '[' }, ctrl: false, cmd: false, shift: false, key_name: "[", action: .ToggleRail, display_keys: "[", action_label: "Toggle sidebar rail", group: "Navigation" },
-        ShortcutTableRow { bind_scope: .Shell, key: .Char { ch: '/' }, ctrl: false, cmd: false, shift: false, key_name: "/", action: .FocusSearch, display_keys: "/", action_label: "Focus search in Library", group: "Navigation" },
+        ShortcutTableRow { bind_scope: .Shell, key: .Char { ch: '/' }, ctrl: false, cmd: false, shift: false, key_name: "/", action: .FocusSearch, display_keys: "/", action_label: "Focus search (Library / Continue / Collections)", group: "Navigation" },
         ShortcutTableRow { bind_scope: .Shell, key: .Backspace, ctrl: false, cmd: false, shift: false, key_name: "Backspace", action: .Back, display_keys: "Backspace", action_label: "Go back (Detail / Settings / Reader)", group: "Navigation" },
 
         // --- Reader bindings ---

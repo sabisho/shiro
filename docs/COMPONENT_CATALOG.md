@@ -32,6 +32,7 @@ Because `ui.tokens.Theme` is strictly binary (`.Dark | .Light`, see `UPSTREAM_TO
 | Badge (Unread / Done) | `src/ui/widgets/badge.blood` | `View.label_styled` + `unread_badge_style` | Tabular unread counter | Clean; keep in `app-ui` |
 | Progress Bar | `src/ui/widgets/progress_bar.blood` | `View.open_row` + gradient fill rect | Clamped `[0, 1]` | Clean; keep in `app-ui` |
 | Warning Banner | `src/ui/widgets/banner.blood` | `View.open_row` + `warning_banner_style` | Dismissible inline warning | Clean; keep in `app-ui` |
+| Group Heading | `src/ui/widgets/group_heading.blood` (`group_heading`, `group_heading_styled`) | `View.open_row` + `View.label_styled` + `group_heading_style` | Consistent `FONT_META` semibold muted or `accent_highlight` section heading | Shared across Sidebar, Collections, Settings, Help, Gallery |
 | Empty State | `src/ui/widgets/empty_state.blood` + `src/app/components/empty_state_branded.blood` | `View.open_col` + `primary_cta` | Centered CTA | Brand mark isolated in Layer 5 |
 | Brand Mark | `src/app/components/brand_mark.blood` | `View.open_row` + `icon_shiro_mark` | Brand emblem tile | Layer 5 domain component |
 | Cover Frame / Card | `src/app/components/cover_frame.blood`, `cover_card.blood` | `View.open_stack` + `View.image` + `View.hover_within` + `unread_badge` | 2:3 squircle, shared-element key, selection ring | Layer 5 domain component |
@@ -53,7 +54,7 @@ Because `ui.tokens.Theme` is strictly binary (`.Dark | .Light`, see `UPSTREAM_TO
 - `src/ui/theme/adaptive.blood` — `pkg/kmeans` + `pkg/color` adaptive backdrop extractor.
 
 ### Layer 3 — Atomic Widgets (`src/ui/widgets/`) — Zero Domain Knowledge
-`button.blood`, `icon_button.blood`, `scrim.blood`, `keycap.blood`, `badge.blood`, `progress_bar.blood`, `switch.blood`, `select.blood`, `toast.blood`, `banner.blood`, `empty_state.blood`, `hairline_row.blood`, `search_input.blood`, `popover_anchor.blood`, `tab_bar.blood`, `bottom_nav.blood`, plus icons in `src/ui/icons/icons.blood`.
+`button.blood`, `icon_button.blood`, `scrim.blood`, `keycap.blood`, `badge.blood`, `progress_bar.blood`, `switch.blood`, `select.blood`, `toast.blood`, `banner.blood`, `group_heading.blood`, `empty_state.blood`, `hairline_row.blood`, `search_input.blood`, `popover_anchor.blood`, `tab_bar.blood`, `bottom_nav.blood`, plus icons in `src/ui/icons/icons.blood`.
 
 ### Layer 4 — Layout Shells (`src/ui/shells/`) — Slot-Owned Sizing
 `modal.blood` (`open_modal_shell`, `open_bottom_sheet_shell`), `pill_bar.blood` (`open_sliding_pill_bar`), `page_shell.blood` (`open_page_shell`).
@@ -69,9 +70,8 @@ Because `ui.tokens.Theme` is strictly binary (`.Dark | .Light`, see `UPSTREAM_TO
 ## 3. Token Audit & Collapse Proposal (Phase 3 Input)
 
 ### 3.1 Colors & Raw Style Structs
-- **Color literals outside `src/theme/`:** **1 total** — `src/components/scrim.blood:15` (`ui.Color.srgb(0u8, 0u8, 0u8, alpha)`). Move into Tier 2 semantic `bg.scrim` token in `ThemePalette` / `styles.blood`.
-- **Inline `ui.Style` / `ui.Font` / `ui.Gradient` / `ui.Color` in `src/screens/` & `src/shell/`:** **0** (already enforced by `./scripts/check_consistency.sh`).
-- **Inline `ui.Style` / `ui.Font` / `ui.Gradient` in `src/components/`:** Found in 10 files (`banner`, `continue_card`, `cover_card`, `cover_frame`, `empty_state`, `icon_button`, `scrim`, `select`, `switch`, `toast`). Consolidate into `app-ui` Tier 3 style helpers during Phase 3.
+- **Color literals outside `src/ui/tokens/` and `src/ui/theme/`:** **0** (migrated `scrim.blood` to `scrim_color(alpha)` and enforced by `./scripts/check_consistency.sh`).
+- **Inline `ui.Style` / `ui.Font` / `ui.Gradient` / `ui.Color` in `src/screens/`, `src/shell/`, `src/ui/widgets/`, `src/ui/shells/`, and `src/app/components/`:** **0** (all centralized in `src/ui/theme/styles.blood` and enforced by `./scripts/check_consistency.sh`).
 
 ### 3.2 Radii Audit
 **0 raw numeric radius literals** outside `src/theme/`! Every UI file already uses named tokens:
@@ -80,7 +80,7 @@ Because `ui.tokens.Theme` is strictly binary (`.Dark | .Light`, see `UPSTREAM_TO
 
 ### 3.3 Typography Audit
 Every UI file uses `FONT_*` tokens (no raw `size_pt:` literals in screens/shell):
-`FONT_META` (72x, 12pt), `FONT_BODY` (49x, 14pt), `FONT_SECTION_TITLE` (18x, 17pt), `FONT_PAGE_TITLE` (10x, 24pt), `FONT_CARD_TITLE` (5x, 14pt — identical to `FONT_BODY`), `FONT_KEYCAP` (2x, 11pt), `FONT_DISPLAY` (2x, 34pt), `FONT_TAB_MOBILE` (2x, 10pt), `FONT_DISPLAY_MOBILE` (1x, 26pt).
+`FONT_META` (72x, 12pt), `FONT_BODY` (49x, 14pt), `FONT_SECTION_TITLE` (18x, 17pt), `FONT_PAGE_TITLE` (10x, 24pt), `FONT_CARD_TITLE` (5x, 14pt — identical to `FONT_BODY`), `FONT_KEYCAP` (2x, 11pt), `FONT_DISPLAY` (2x, 34pt), `FONT_TAB_MOBILE` (2x, 11pt), `FONT_DISPLAY_MOBILE` (1x, 26pt). Line-height multipliers: `LH_COMPACT` (1.1), `LH_TIGHT` (1.15), `LH_CONTROL` (1.2), `LH_META` (1.25), `LH_TITLE` (1.3), `LH_BODY` (1.4), `LH_PROSE` (1.45).
 
 ### 3.4 Spacing, Padding & Gap Audit → Collapsed Tier 1 Scale
 Observed raw numeric literals across `src/components/`, `src/shell/`, and `src/screens/`:

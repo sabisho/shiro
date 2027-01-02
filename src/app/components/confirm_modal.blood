@@ -16,22 +16,36 @@ pub fn confirm_modal<Msg>(
     move on_confirm: Msg,
 ) {
     let is_phone = viewport_tier(viewport_w) is .Phone
+    let is_compact_stack = viewport_w < BP_COMPACT_STACK
+    let modal_pad: f32 = if is_phone { SPACE_16 } else { MODAL_DEFAULT_PAD }
     let modal_w = if viewport_w - SPACE_32 < DIALOG_SM_MAX_W { ui.nonneg_f32(viewport_w - SPACE_32) } else { DIALOG_SM_MAX_W }
     let dlg_title_st = v.style(section_title_style(p))
     let dlg_body_st = v.style(text_style(p, FONT_BODY, ui.FACE_REGULAR, FONT_BODY * LH_PROSE, p.ink_secondary))
-    let (g_scrim, g_anchor, g_dlg) = open_modal_shell(mut v, key, p, modal_w, MODAL_DEFAULT_PAD, SPACE_16, true, on_cancel)
+    let (g_scrim, g_anchor, g_dlg) = open_modal_shell(mut v, key, p, modal_w, modal_pad, SPACE_16, true, on_cancel)
     v.label_styled(title, dlg_title_st)
     v.text("confirm-body", body, dlg_body_st)
-    let g_da = v.open_row("confirm-actions", ui.Box {
-        w: .Fill,
-        h: .Hug,
-        gap: SPACE_10,
-        align: .Center,
-        justify: .End,
-    })
     let confirm_variant: ButtonVariant = if is_primary { .Primary } else { .Danger }
-    ui_button(mut v, "cancel", "Cancel", p, .Ghost, .Regular, is_phone, false, on_cancel())
-    ui_button(mut v, "confirm", confirm_label, p, confirm_variant, .Regular, is_phone, false, move on_confirm)
-    v.end(move g_da)
+    if is_compact_stack {
+        let g_da = v.open_col("confirm-actions", ui.Box {
+            w: .Fill,
+            h: .Hug,
+            gap: SPACE_8,
+            align: .Start,
+        })
+        ui_menu_button(mut v, "confirm", confirm_label, p, confirm_variant, TOUCH_MIN, move on_confirm)
+        ui_menu_button(mut v, "cancel", "Cancel", p, .Ghost, TOUCH_MIN, on_cancel())
+        v.end(move g_da)
+    } else {
+        let g_da = v.open_row("confirm-actions", ui.Box {
+            w: .Fill,
+            h: .Hug,
+            gap: SPACE_10,
+            align: .Center,
+            justify: .End,
+        })
+        ui_button(mut v, "cancel", "Cancel", p, .Ghost, .Regular, is_phone, false, on_cancel())
+        ui_button(mut v, "confirm", confirm_label, p, confirm_variant, .Regular, is_phone, false, move on_confirm)
+        v.end(move g_da)
+    }
     close_modal_shell(mut v, move g_scrim, move g_anchor, move g_dlg)
 }

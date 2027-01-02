@@ -119,7 +119,7 @@ pub fn settings_menu_trigger_id<Msg>(mut v: ui.View<Msg>, menu: SettingsMenu) ->
     let layout = settings_root_id(mut v).child("settings-layout")
     let base = page_shell_body_id(layout, "settings-scroll", "settings-body").child("settings-card")
     match menu {
-        .Theme => base.child("row-theme").child("ctl").child("theme-sel-wrap").child("theme-select"),
+        .Theme => base.child("row-theme").child("ctl").child("theme-ctl-row").child("theme-sel-wrap").child("theme-select"),
         .DefaultLayout => base.child("row-mode").child("row").child("ctl").child("mode-select"),
         .ImageScaling => base.child("row-fit").child("row").child("ctl").child("fit-select"),
         .Prefetch => base.child("row-prefetch").child("row").child("ctl").child("prefetch-select"),
@@ -540,15 +540,22 @@ pub fn settings_view<Msg>(
             }
             let g_ttxt = v.open_col("text", ui.Box { w: .Fill, h: .Hug, gap: SPACE_2 })
             v.label_styled("Theme", row_title_st)
-            v.text("sub", "Built-in presets and custom themes in your themes folder", meta_st)
+            v.text("sub", "Built-in presets and custom .toml themes.", meta_st)
             v.end(move g_ttxt)
             let is_ultra_narrow = props.viewport_w < BP_ULTRA_NARROW
-            let g_tctl = if is_ultra_narrow {
+            let g_tctl = if is_phone {
                 v.open_col("ctl", ui.Box { w: .Fill, h: .Hug, gap: SPACE_8, align: .Start })
             } else {
                 v.open_row("ctl", ui.Box { w: .Hug, h: .Hug, gap: SPACE_8, align: .Center })
             }
             theme_swatch_dots(mut v, "swatches", p)
+            let g_tsel_row = if is_ultra_narrow {
+                v.open_col("theme-ctl-row", ui.Box { w: .Fill, h: .Hug, gap: SPACE_8, align: .Start })
+            } else if is_phone {
+                v.open_row("theme-ctl-row", ui.Box { w: .Fill, h: .Hug, gap: SPACE_8, align: .Center })
+            } else {
+                v.open_row("theme-ctl-row", ui.Box { w: .Hug, h: .Hug, gap: SPACE_8, align: .Center })
+            }
             let g_tsel = v.open_col("theme-sel-wrap", ui.Box { w: .Fixed { pt: sel_w }, h: .Hug })
             themed_select_trigger(
                 mut v,
@@ -563,6 +570,7 @@ pub fn settings_view<Msg>(
             )
             v.end(move g_tsel)
             ui_button(mut v, "reload-themes", "Reload", p, .Ghost, .Regular, is_phone, false, move on_reload_themes)
+            v.end(move g_tsel_row)
             v.end(move g_tctl)
             v.end(move g_tr)
             hairline_divider_styled(mut v, "rule-theme", rule_st)
@@ -593,7 +601,7 @@ pub fn settings_view<Msg>(
                 align: .Center,
                 justify: .Start,
             })
-            v.describe_click_label("Toggle custom theme guide")
+            v.describe_click_label(if props.guide_expanded { "Hide custom theme guide" } else { "Show custom theme guide" })
             v.on_click(move on_toggle_guide)
             v.cursor(.Pointer)
             icon_disclosure(mut v, "disc", ICON_SM, props.guide_expanded, p.ink_secondary)
@@ -613,8 +621,12 @@ pub fn settings_view<Msg>(
                 } else {
                     v.open_row("guide-hdr", ui.Box { w: .Fill, h: .Hug, align: .Center, justify: .SpaceBetween, gap: SPACE_8 })
                 }
-                v.text("guide-line-1", "Drop a custom theme file in your themes folder and select Reload above.", body_st)
-                let g_gbtns = v.open_row("guide-acts", ui.Box { w: .Hug, h: .Hug, gap: SPACE_4, align: .Center })
+                v.text("guide-line-1", "Add a .toml file to your themes folder, then click Reload.", body_st)
+                let g_gbtns = if is_phone {
+                    v.open_col("guide-acts", ui.Box { w: .Fill, h: .Hug, gap: SPACE_8, align: .Start })
+                } else {
+                    v.open_row("guide-acts", ui.Box { w: .Hug, h: .Hug, gap: SPACE_4, align: .Center })
+                }
                 ui_button(mut v, "open-themes-dir", "Open Themes Folder", p, .Ghost, .Regular, is_phone, false, move on_open_themes_folder)
                 ui_button(mut v, "copy-toml", "Copy", p, .Ghost, .Regular, is_phone, false, move on_copy_toml)
                 v.end(move g_gbtns)
@@ -627,7 +639,7 @@ pub fn settings_view<Msg>(
                 })
                 v.text_box("guide-toml", TOML_SAMPLE_TEXT, .Fill, .Hug, code_txt_st)
                 v.end(move g_code)
-                v.text("guide-line-2", "Malformed files are skipped safely with a warning banner so your library stays usable.", meta_st)
+                v.text("guide-line-2", "Malformed files are skipped with a warning banner.", meta_st)
                 v.end(move g_gb)
             }
             v.end(move g_acc)
@@ -744,10 +756,8 @@ pub fn settings_view<Msg>(
             v.end(move g_lacts)
             v.end(move g_lh)
 
-            let grp_hd_st = v.style(text_style(p, FONT_META, ui.FACE_SEMIBOLD, FONT_META * 1.25, p.accent_highlight))
-            let g_fhd = v.open_row("lib-folders-hd", ui.Box { w: .Fill, h: .Hug, pad: ui.Insets { left: SPACE_0, top: SPACE_8, right: SPACE_0, bottom: SPACE_2 } })
-            v.label_styled("Folders", grp_hd_st)
-            v.end(move g_fhd)
+            let grp_hd_st = v.style(group_heading_style(p, true))
+            group_heading_styled(mut v, "lib-folders-hd", "Folders", grp_hd_st, SPACE_0, SPACE_8, SPACE_2)
 
             // Flat 1pt hairline folder rows with live series counts
             if folders.is_empty() {
@@ -768,7 +778,7 @@ pub fn settings_view<Msg>(
                         align: .Center,
                         justify: .SpaceBetween,
                     })
-                    let g_fl = v.open_col("info", ui.Box { w: .Fill, h: .Hug, gap: SPACE_2 })
+                    let g_fl = v.open_col("info", ui.Box { w: .Fill, min_w: SPACE_0, h: .Hug, gap: SPACE_2 })
                     v.text("name", folder.name, body_st)
                     if !folder.series_count_label.is_empty() {
                         v.label_styled(folder.series_count_label, meta_st)
@@ -782,9 +792,7 @@ pub fn settings_view<Msg>(
                 }
             }
 
-            let g_shd = v.open_row("lib-scan-hd", ui.Box { w: .Fill, h: .Hug, pad: ui.Insets { left: SPACE_0, top: RAIL_INSET, right: SPACE_0, bottom: SPACE_2 } })
-            v.label_styled("Scanning", grp_hd_st)
-            v.end(move g_shd)
+            group_heading_styled(mut v, "lib-scan-hd", "Scanning", grp_hd_st, SPACE_0, RAIL_INSET, SPACE_2)
 
             setting_switch_row(
                 mut v,
@@ -823,16 +831,12 @@ pub fn settings_view<Msg>(
                 move on_toggle_comic_info,
             )
             // Supported Formats readout (honestly reflects v1 decoder support)
-            let g_fmt = v.open_col("row-formats", ui.Box { w: .Fill, h: .Hug })
-            let g_frow = v.open_col("content", ui.Box { w: .Fill, min_h: ROW_REGULAR_H, pad: ui.Insets.xy(SPACE_0, SPACE_12), gap: SPACE_4 })
+            let g_fmt = v.open_col("row-formats", ui.Box { w: .Fill, min_h: ROW_REGULAR_H, pad: ui.Insets.xy(SPACE_0, SPACE_12), gap: SPACE_4 })
             v.label_styled("Supported Formats", row_title_st)
             v.text("sub", "CBZ · ZIP · PNG · JPEG · WebP (AVIF & JXL not yet supported)", meta_st)
-            v.end(move g_frow)
             v.end(move g_fmt)
 
-            let g_sthd = v.open_row("lib-storage-hd", ui.Box { w: .Fill, h: .Hug, pad: ui.Insets { left: SPACE_0, top: RAIL_INSET, right: SPACE_0, bottom: SPACE_2 } })
-            v.label_styled("Storage", grp_hd_st)
-            v.end(move g_sthd)
+            group_heading_styled(mut v, "lib-storage-hd", "Storage", grp_hd_st, SPACE_0, RAIL_INSET, SPACE_2)
 
             setting_button_row(
                 mut v,
@@ -859,8 +863,22 @@ pub fn settings_view<Msg>(
                 .Danger,
                 is_phone,
                 false,
-                false,
+                true,
                 move on_request_reset_all,
+            )
+            setting_button_row(
+                mut v,
+                "row-reset-data",
+                p,
+                "Default Preferences",
+                "Restore default appearance, reader, and library settings.",
+                "reset-prefs-btn",
+                "Reset Preferences",
+                .Ghost,
+                is_phone,
+                false,
+                false,
+                move on_request_reset_prefs,
             )
         }
         .Shortcuts => {
@@ -869,7 +887,7 @@ pub fn settings_view<Msg>(
             if sc_count == 0u64 {
                 v.label_styled("No shortcuts registered", meta_st)
             } else {
-                let grp_hd_st = v.style(text_style(p, FONT_META, ui.FACE_SEMIBOLD, FONT_META * 1.25, p.accent_highlight))
+                let grp_hd_st = v.style(group_heading_style(p, true))
                 let sc_tracks: [ui.GridTrack] = if is_phone {
                     [ui.GridTrack.fr(1.0)]
                 } else {
@@ -879,13 +897,7 @@ pub fn settings_view<Msg>(
                 loop (gi: u64 = 0u64) {
                     if gi >= groups.len() { break }
                     let gname = groups[gi]
-                    let g_gh = v.open_row("sc-grp-hd-$gi", ui.Box {
-                        w: .Fill,
-                        h: .Hug,
-                        pad: ui.Insets { left: SPACE_0, top: if gi == 0u64 { SPACE_4 } else { RAIL_INSET }, right: SPACE_0, bottom: SPACE_2 },
-                    })
-                    v.label_styled(gname, grp_hd_st)
-                    v.end(move g_gh)
+                    group_heading_styled(mut v, "sc-grp-hd-$gi", gname, grp_hd_st, SPACE_0, if gi == 0u64 { SPACE_4 } else { RAIL_INSET }, SPACE_2)
                     let g_scgrid = v.open_grid("sc-grid-$gi", ui.Box { w: .Fill, h: .Hug, gap: if is_phone { SPACE_0 } else { SPACE_20 } }, sc_tracks)
                     loop (si: u64 = 0u64) {
                         if si >= sc_count { break }
@@ -912,32 +924,6 @@ pub fn settings_view<Msg>(
                     continue(gi + 1u64)
                 }
             }
-
-            // Reset Preferences row (Reset Progress lives in Library → Storage)
-            let g_rd = if is_phone {
-                v.open_col("row-reset-data", ui.Box {
-                    w: .Fill,
-                    min_h: ROW_SETTINGS_H,
-                    pad: ui.Insets.xy(SPACE_0, RAIL_INSET),
-                    gap: SPACE_8,
-                    align: .Start,
-                })
-            } else {
-                v.open_row("row-reset-data", ui.Box {
-                    w: .Fill,
-                    min_h: ROW_SETTINGS_H,
-                    pad: ui.Insets.xy(SPACE_0, RAIL_INSET),
-                    gap: SPACE_16,
-                    align: .Center,
-                    justify: .SpaceBetween,
-                })
-            }
-            let g_rtxt = v.open_col("text", ui.Box { w: .Fill, h: .Hug, gap: SPACE_2 })
-            v.label_styled("Default Preferences", row_title_st)
-            v.text("sub", "Restore default appearance, reader, and library settings.", meta_st)
-            v.end(move g_rtxt)
-            ui_button(mut v, "reset-prefs-btn", "Reset Preferences", p, .Ghost, .Regular, is_phone, false, move on_request_reset_prefs)
-            v.end(move g_rd)
         }
     }
 

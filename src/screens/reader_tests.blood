@@ -56,6 +56,19 @@ test "reader_progress_fraction and fit_page_size clamp cleanly" {
     let zoomed = fit_page_size(1000.0, 2000.0, 800.0, 1000.0, 2.0)
     assert zoomed.w == 1000.0
     assert zoomed.h == 2000.0
+
+    let fit_w = fit_page_size_mode(1000.0, 2000.0, 800.0, 1000.0, .FitWidth, 1.0)
+    assert fit_w.w == 800.0 && fit_w.h == 1600.0
+
+    let fit_h = fit_page_size_mode(1000.0, 2000.0, 800.0, 1000.0, .FitHeight, 1.0)
+    assert fit_h.w == 500.0 && fit_h.h == 1000.0
+
+    let orig = fit_page_size_mode(1000.0, 2000.0, 800.0, 1000.0, .Original, 1.0)
+    assert orig.w == 1000.0 && orig.h == 2000.0
+
+    // Narrow tablet 640pt clamps title pill to remaining gap between flanking controls.
+    assert reader_title_pill_max_w(640.0, READER_EDGE_PAD, false) == 308.0
+    assert reader_title_pill_max_w(1440.0, READER_EDGE_PAD, false) == DIALOG_MAX_W
 }
 
 test "reader_view renders desktop spread RTL, phone 320pt split truncation, and hidden HUD" {
@@ -352,4 +365,37 @@ test "reader_scrubber_layout keeps 3- and 4-digit page counters single-line insi
         }
         continue(wi + 1u64)
     }
+}
+
+test "reader warning pill wraps cleanly within 320pt phone bounds" {
+    let text = ui.TestText.default_fractional().as_outline()
+    let p = ThemePalette.blood()
+    let sc = ui.Scene.new<ReaderTestMsg>(320.0, 640.0)
+    let props = ReaderViewProps {
+        series_name: "Vagabond",
+        volume_label: "Vol. 1",
+        mode: .Single,
+        rtl: true,
+        hud_visible: true,
+        viewport_w: 320.0,
+        viewport_h: 640.0,
+        zoom: 1.0,
+        pan_x: 0.0,
+        pan_y: 0.0,
+        page_label: "1 / 10",
+        page_idx: 0u64,
+        total_pages: 10u64,
+        left_slot: sample_slot(0u64),
+        right_slot: .None,
+        webtoon_total_h: 0.0,
+        webtoon_scroll_y: 0.0,
+        warning_label: "Could not decode AVIF page — this format is not yet supported in v1",
+    }
+    reader_view(mut sc.draft, p, props, [], .Back, .ToggleHud, .CycleDirection, .ToggleSpread, rd_prev, rd_next, rd_seek)
+    let laid = ui.engine.Laid.new(sc.draft.decl.len())
+    ui.engine.place(sc.draft.decl, 320.0, 640.0, text, mut laid)
+    let wp_id = ui.key("reader-root").child("hud-layer").child("hud-bottom-wrap").child("warning-pill")
+    let .Some(wp_ix) = sc.draft.decl.find(wp_id) else { assert false; return }
+    let wpr = laid.target[wp_ix]
+    assert wpr.w <= 320.0 - READER_EDGE_PAD_MOBILE * 2.0 + 0.5
 }

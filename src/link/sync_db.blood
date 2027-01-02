@@ -275,10 +275,12 @@ pub fn refresh_library_from_db(mut s: AppState, mut ldb: LibraryDb) needs { std.
     }
 
     s.collections = ldb.list_collections()?
-    let (all_tot, unread_tot, done_tot) = ldb.count_status_summary()?
+    let (all_tot, unread_tot, reading_tot, done_tot, on_hold_tot) = ldb.count_full_status_summary()?
     s.all_series_total = all_tot
     s.unread_total = unread_tot
+    s.reading_total = reading_tot
     s.completed_total = done_tot
+    s.on_hold_total = on_hold_tot
     s.thumb_cache_dirty = true
 
     populate_library_grid(mut s, mut ldb, true, all_tot, unread_tot, done_tot, true, true)?
@@ -393,9 +395,10 @@ pub fn open_series_detail(mut s: AppState, mut ldb: LibraryDb, series_id: i64) n
     for ch in chapters {
         let tot = if ch.page_count > 0i64 { ch.page_count.to_u64() } else { 1u64 }
         let lp = if ch.last_page > 0i64 { ch.last_page.to_u64() } else { 0u64 }
+        let started = lp > 0u64 || ch.last_read_at is .Some(_)
         let pct = if ch.completed {
             100u64
-        } else if tot > 0u64 {
+        } else if started && tot > 0u64 {
             ((lp + 1u64) * 100u64) / tot
         } else {
             0u64
@@ -417,7 +420,10 @@ pub fn open_series_detail(mut s: AppState, mut ldb: LibraryDb, series_id: i64) n
         })
     }
     let backdrop = match (summary.accent_top, summary.accent_bottom) {
-        (.Some(t), .Some(b)) => AdaptiveBackdrop.from_hex_pair(t, b) ?? AdaptiveBackdrop.from_palette(s.palette),
+        (.Some(t), .Some(b)) => match AdaptiveBackdrop.from_hex_pair(t, b) {
+            .Some(cached) => reclamp_adaptive_backdrop(cached, s.palette),
+            .None => AdaptiveBackdrop.from_palette(s.palette),
+        },
         _ => AdaptiveBackdrop.from_palette(s.palette),
     }
     let cover_img = s.tex_cache.thumbs.peek("thumb:${summary.id}") ?? ui.ImageId.none()
@@ -436,7 +442,7 @@ pub fn open_series_detail(mut s: AppState, mut ldb: LibraryDb, series_id: i64) n
         title: summary.title.clone(),
         author: d_author,
         year_label: "",
-        volume_count_label: "${vols.len()} Volumes",
+        volume_count_label: if vols.len() == 1u64 { "1 Volume" } else { "${vols.len()} Volumes" },
         summary: d_summary,
         status_label: series_status_label(summary.status),
         cover_image: cover_img,

@@ -141,11 +141,13 @@ fn decode_series_row(rows: bsqlite.RowSet, r: u64) -> Option<SeriesSummary> {
 const SERIES_SELECT_COLS: str = "SELECT id, folder_id, path, title, sort_title, author, summary, status, read_mode, cover_source, cover_entry, accent_top, accent_bottom, chapter_count, read_count, unread_count, last_read_at FROM series"
 const SERIES_GRID_SELECT_COLS: str = "SELECT id, folder_id, path, title, sort_title, author, NULL, status, read_mode, cover_source, cover_entry, accent_top, accent_bottom, chapter_count, read_count, unread_count, last_read_at FROM series"
 
-/// Returns `(total, unread, completed)` series counts in one cached SQL pass.
-pub fn LibraryDb.count_status_summary(mut ldb: LibraryDb) -> (u64, u64, u64) needs { std.sys.Fs } fails { bsqlite.Error } {
+/// Returns `(total, unread, reading, completed, on_hold)` series counts in one cached SQL pass.
+pub fn LibraryDb.count_full_status_summary(mut ldb: LibraryDb) -> (u64, u64, u64, u64, u64) needs { std.sys.Fs } fails { bsqlite.Error } {
     let tot: i64 = 0i64
     let unr: i64 = 0i64
+    let rdg: i64 = 0i64
     let cmp: i64 = 0i64
+    let hld: i64 = 0i64
     ldb.stmt_count_status_summary.clear_bindings()?
     {
         errdefer { reset_stmt_clean(mut ldb.stmt_count_status_summary, mut ldb.db) }
@@ -153,17 +155,29 @@ pub fn LibraryDb.count_status_summary(mut ldb: LibraryDb) -> (u64, u64, u64) nee
             let c0 = ldb.stmt_count_status_summary.column(0u32)?
             let c1 = ldb.stmt_count_status_summary.column(1u32)?
             let c2 = ldb.stmt_count_status_summary.column(2u32)?
+            let c3 = ldb.stmt_count_status_summary.column(3u32)?
+            let c4 = ldb.stmt_count_status_summary.column(4u32)?
             tot = val_as_i64(c0)
             unr = val_as_i64(c1)
-            cmp = val_as_i64(c2)
+            rdg = val_as_i64(c2)
+            cmp = val_as_i64(c3)
+            hld = val_as_i64(c4)
         }
         reset_stmt_clean(mut ldb.stmt_count_status_summary, mut ldb.db)
     }
     (
         if tot > 0i64 { tot.to_u64() } else { 0u64 },
         if unr > 0i64 { unr.to_u64() } else { 0u64 },
+        if rdg > 0i64 { rdg.to_u64() } else { 0u64 },
         if cmp > 0i64 { cmp.to_u64() } else { 0u64 },
+        if hld > 0i64 { hld.to_u64() } else { 0u64 },
     )
+}
+
+/// Returns `(total, unread, completed)` series counts in one cached SQL pass.
+pub fn LibraryDb.count_status_summary(mut ldb: LibraryDb) -> (u64, u64, u64) needs { std.sys.Fs } fails { bsqlite.Error } {
+    let (tot, unr, _, cmp, _) = ldb.count_full_status_summary()?
+    (tot, unr, cmp)
 }
 
 /// Projects lightweight `(id, title)` index using a cached statement with pre-sized buffers.

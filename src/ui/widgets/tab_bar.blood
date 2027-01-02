@@ -19,7 +19,7 @@ pub struct TabBarSpec {
     pub active_ix: u64
     pub height_pt: f32
     pub is_phone: bool
-    pub icon_size_pt: f32 = 16.0
+    pub icon_size_pt: f32 = ICON_MD
 }
 
 /// Renders a full-width sliding-plate `.glass-pill` tab bar with equal-width centered `h: .Fill` slots.
@@ -35,7 +35,7 @@ pub fn tab_bar<Msg>(
     }
     let idle_tab_st = v.style(idle_pill_tab_style(p))
     let tab_font_pt: f32 = if spec.is_phone { FONT_TAB_MOBILE } else { FONT_BODY }
-    let tab_line_h: f32 = if spec.is_phone { FONT_TAB_MOBILE * 1.2 } else { FONT_BODY * 1.15 }
+    let tab_line_h: f32 = if spec.is_phone { FONT_TAB_MOBILE * LH_CONTROL } else { FONT_BODY * LH_TIGHT }
     let tab_txt_active = v.style(text_style(p, tab_font_pt, ui.FACE_SEMIBOLD, tab_line_h, p.ink_primary))
     let tab_txt_idle = v.style(text_style(p, tab_font_pt, ui.FACE_SEMIBOLD, tab_line_h, p.ink_muted))
     let pill_spec = PillBarSpec {

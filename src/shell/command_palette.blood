@@ -14,6 +14,16 @@ pub struct SwitcherProps {
     pub viewport_h: f32
 }
 
+/// Returns the `ui.Id` of the Command Palette search input so opening it from the keyboard focuses immediately.
+pub fn switcher_search_input_id<Msg>(mut v: ui.View<Msg>, root_key: str) -> ui.Id {
+    let base = if root_key.is_empty() {
+        v.scope_id()
+    } else {
+        v.scope_id().child(root_key)
+    }
+    base.child("quick-switcher").child("quick-switcher-anchor").child("quick-switcher-dialog").child("search-row").child("query")
+}
+
 /// Computes the responsive modal width for the Quick Switcher.
 @budget(max_heap_allocs: 0)
 pub fn switcher_width(viewport_w: f32) -> f32 {
@@ -42,7 +52,7 @@ pub fn switcher_modal_ranked<Msg>(
     }
     let is_phone = viewport_tier(props.viewport_w) is .Phone
     let modal_w = switcher_width(props.viewport_w)
-    let modal_pad: f32 = if is_phone { SPACE_16 } else { SPACE_16 }
+    let modal_pad: f32 = SPACE_16
     let inner_w = ui.nonneg_f32(modal_w - modal_pad * 2.0)
     let row_h: f32 = if is_phone { TOUCH_MIN } else { ROW_COMPACT_H }
 
@@ -60,8 +70,16 @@ pub fn switcher_modal_ranked<Msg>(
     let kind_st = v.style(meta_text_style(p, p.accent_highlight))
     let empty_st = v.style(body_text_style(p, p.ink_muted))
     let rule_st = v.style(hairline_divider_style(p))
-    let top_pad: f32 = if is_phone { PALETTE_TOP_PAD_MOBILE } else { PALETTE_TOP_PAD }
+    let is_short_h = props.viewport_h < 520.0
+    let top_pad: f32 = if is_short_h {
+        SPACE_16
+    } else if is_phone {
+        PALETTE_TOP_PAD_MOBILE
+    } else {
+        PALETTE_TOP_PAD
+    }
     let header_title_st = v.style(section_title_style(p))
+    let scroll_st = v.style(scroll_stretch_style())
 
     let (g_scrim, g_anchor, g_dlg) = open_modal_shell(mut v, key, p, modal_w, modal_pad, top_pad, false, on_close)
     v.key(.Up, ui.Mods {}, move on_move_up)
@@ -119,9 +137,13 @@ pub fn switcher_modal_ranked<Msg>(
         v.label_styled(msg, empty_st)
         v.end(move g_empty)
     } else {
-        let g_res = v.open_col("results", ui.Box {
+        let reserve_h = top_pad + modal_pad * 2.0 + field_h + TOUCH_MIN + SPACE_12 * 3.0 + SPACE_16 + BORDER_HAIRLINE
+        let max_results_h = ui.nonneg_f32(props.viewport_h - reserve_h)
+        let g_res = v.open_scroll("results", ui.Box {
             w: .Fixed { pt: inner_w },
             h: .Hug,
+            max_h: max_results_h,
+            style: scroll_st,
             gap: SPACE_0,
         })
         let row_styles = intern_hairline_row_styles(mut v, p)
@@ -131,6 +153,11 @@ pub fn switcher_modal_ranked<Msg>(
             let item = items[res.item_index]
             let is_sel = i == clamped_sel
             let id = item.id
+            let row_a11y = if item.kind_label.is_empty() {
+                item.title.clone()
+            } else {
+                "${item.title} · ${item.kind_label}"
+            }
             let (g_item, g_row) = open_hairline_row_styled(
                 mut v,
                 row_styles,
@@ -146,7 +173,7 @@ pub fn switcher_modal_ranked<Msg>(
                     selectable: true,
                     focus_ring_selected: false,
                 },
-                "",
+                row_a11y,
                 on_select_id(id),
             )
             let g_left = v.open_row("left", ui.Box { w: .Fill, h: .Hug, gap: SPACE_8, align: .Center })

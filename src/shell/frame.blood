@@ -48,8 +48,7 @@ pub fn shell_frosted_overlay_count(props: ShellProps) -> u64 {
     let count: u64 = 0u64
     match tier {
         .Desktop => {
-            if !props.rail_collapsed { count += 1u64 }
-            else { count += 1u64 }
+            count += 1u64
             if props.show_search_bar { count += 1u64 }
         }
         .Tablet => {
@@ -84,7 +83,7 @@ pub fn shell_content_top_inset(viewport_w: f32, show_search_bar: bool) -> f32 {
     let tier = viewport_tier(viewport_w)
     match tier {
         .Desktop => if show_search_bar { TOPBAR_H + RAIL_INSET * 2.0 } else { PAGE_PAD },
-        .Tablet => if show_search_bar { TOPBAR_H + DRAWER_INSET * 2.0 } else { TOPBAR_H + DRAWER_INSET * 2.0 },
+        .Tablet => TOPBAR_H + DRAWER_INSET * 2.0,
         .Phone => if show_search_bar { TOPBAR_H + DRAWER_INSET * 2.0 } else { PAGE_PAD_MOBILE },
     }
 }
@@ -211,7 +210,7 @@ priv fn shell_rail_contents<Msg>(
     show_switcher_hint: bool,
 ) {
     let brand_st = v.style(text_style(p, FONT_SECTION_TITLE, ui.FACE_BOLD, FONT_SECTION_TITLE * 1.2, p.ink_primary))
-    let hd_st = v.style(text_style(p, FONT_META, ui.FACE_SEMIBOLD, FONT_META * 1.2, p.ink_muted))
+    let hd_st = v.style(group_heading_style(p, false))
     let muted_st = v.style(text_style(p, FONT_META, ui.FACE_MEDIUM, FONT_META * 1.2, p.ink_muted))
     let rule_st = v.style(hairline_divider_style(p))
     let flat_ghost_st = v.style(flat_ghost_row_style(p))
@@ -239,16 +238,12 @@ priv fn shell_rail_contents<Msg>(
     hairline_divider_styled(mut v, "rail-rule", rule_st)
     let nav_sc_st = v.style(scroll_stretch_style())
     let g_nav_sc = v.open_scroll("${key_prefix}-scroll", ui.Box { w: .Fill, h: .Fill, style: nav_sc_st, gap: SPACE_8 })
-    let g_hd = v.open_row("nav-hd", ui.Box { w: .Fill, h: .Hug, pad: ui.Insets.xy(SPACE_12, SPACE_0) })
-    v.label_styled("Library", hd_st)
-    v.end(move g_hd)
+    group_heading_styled(mut v, "nav-hd", "Library", hd_st, SPACE_12)
 
     shell_main_nav_list(mut v, "${key_prefix}-main-nav", p, nav_items, props.active_nav_ix, row_h, on_nav_ix)
 
     hairline_divider_styled(mut v, "grp-rule-1", rule_st)
-    let g_shd = v.open_row("status-hd", ui.Box { w: .Fill, h: .Hug, pad: ui.Insets.xy(SPACE_12, SPACE_0) })
-    v.label_styled("Status", hd_st)
-    v.end(move g_shd)
+    group_heading_styled(mut v, "status-hd", "Status", hd_st, SPACE_12)
     let status_active_st = v.style(sliding_plate_style(p, RADIUS_CARD, .Squircle))
     let active_meta_st = v.style(text_style(p, FONT_META, ui.FACE_SEMIBOLD, FONT_META * LH_CONTROL, p.ink_primary))
     let active_count_st = v.style(tabular_text_style(p, FONT_META, ui.FACE_SEMIBOLD, FONT_META * LH_CONTROL, p.accent_highlight))
@@ -292,9 +287,7 @@ priv fn shell_rail_contents<Msg>(
     v.end(move g_drow)
 
     hairline_divider_styled(mut v, "grp-rule-2", rule_st)
-    let g_chd = v.open_row("collections-hd", ui.Box { w: .Fill, h: .Hug, pad: ui.Insets.xy(SPACE_12, SPACE_0) })
-    v.label_styled("Collections & Folders", hd_st)
-    v.end(move g_chd)
+    group_heading_styled(mut v, "collections-hd", "Collections & Folders", hd_st, SPACE_12)
     let shown_cols = std.num.min<u64>(top_collections.len(), 2u64)
     loop (ci: u64 = 0u64) {
         if ci >= shown_cols { break }
@@ -349,22 +342,21 @@ priv fn shell_rail_contents<Msg>(
         v.end(move g_fr)
         continue(fi + 1u64)
     }
-    let g_crow = v.open_row("col-summary", ui.Box {
-        w: .Fill,
-        h: .Fixed { pt: sub_row_h },
-        style: flat_ghost_st,
-        pad: ui.Insets.xy(SPACE_12, SPACE_0),
-        align: .Center,
-        justify: .SpaceBetween,
-    })
-    v.describe_click_label("Open Collections and Folders")
-    v.on_click(on_nav_ix(2u64))
-    v.cursor(.Pointer)
-    v.label_styled("Browse all", muted_st)
-    if !props.collections_count_label.is_empty() {
-        v.label_styled(props.collections_count_label, muted_st)
+    if top_collections.len() > 2u64 || top_folders.len() > 2u64 {
+        let g_crow = v.open_row("col-summary", ui.Box {
+            w: .Fill,
+            h: .Fixed { pt: sub_row_h },
+            style: flat_ghost_st,
+            pad: ui.Insets.xy(SPACE_12, SPACE_0),
+            align: .Center,
+            justify: .SpaceBetween,
+        })
+        v.describe_click_label("Open all collections and folders")
+        v.on_click(on_nav_ix(2u64))
+        v.cursor(.Pointer)
+        v.label_styled("View all…", muted_st)
+        v.end(move g_crow)
     }
-    v.end(move g_crow)
     v.end(move g_nav_sc)
     v.end(move g_top)
 

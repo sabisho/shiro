@@ -13,7 +13,7 @@ pub fn unread_badge<Msg>(
         return
     }
     let st = v.style(unread_badge_style(p))
-    let txt_st = v.style(tabular_text_style(p, FONT_META, ui.FACE_SEMIBOLD, FONT_META * 1.1, p.ink_primary))
+    let txt_st = v.style(tabular_text_style(p, FONT_META, ui.FACE_SEMIBOLD, FONT_META * LH_COMPACT, p.ink_primary))
     let txt = if count > 999u64 { "999+" } else { "$count" }
     v.row(key, ui.Box {
         w: .Hug,

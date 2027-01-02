@@ -62,7 +62,7 @@ pub fn clamp_popover_anchor(in: PopoverAnchorInput) -> PopoverPlacement {
     let width_pt: f32 = if in.anchor_w > 0.0 { in.anchor_w } else { in.default_w }
     let has_anchor = in.anchor_top >= 0.0 && in.anchor_left >= 0.0
     let raw_top = if has_anchor { in.anchor_top } else { in.fallback_top }
-    let max_top = ui.nonneg_f32(in.inner_h - in.est_h - 8.0)
+    let max_top = ui.nonneg_f32(in.inner_h - in.est_h - SPACE_8)
     let top_pt = if raw_top > max_top { max_top } else { raw_top }
     let max_left = ui.nonneg_f32(in.content_w - width_pt)
     let side_pt = if has_anchor {

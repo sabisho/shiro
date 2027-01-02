@@ -82,3 +82,23 @@ test "adaptive backdrop style uses strictly vertical gradient" {
     let .Some(grad) = st.gradient else { assert false; return }
     assert grad.vertical
 }
+
+test "reclamp_adaptive_backdrop stays readable across dark and light theme switches" {
+    let blood = ThemePalette.blood()
+    let pink = ThemePalette.pink_bliss()
+    let dark_cached = AdaptiveBackdrop.from_palette(blood)
+    let on_pink = reclamp_adaptive_backdrop(dark_cached, pink)
+    assert contrast_ratio(pink.ink_primary, on_pink.top) >= 4.5
+    assert contrast_ratio(pink.ink_primary, on_pink.bottom) >= 4.5
+    assert relative_luminance(on_pink.top) > 0.35
+
+    let light_cached = AdaptiveBackdrop.from_palette(pink)
+    let on_blood = reclamp_adaptive_backdrop(light_cached, blood)
+    assert contrast_ratio(blood.ink_primary, on_blood.top) >= 4.5
+    assert contrast_ratio(blood.ink_primary, on_blood.bottom) >= 4.5
+    assert relative_luminance(on_blood.top) < 0.35
+
+    // Already-matching polarity keeps cached hues intact.
+    assert reclamp_adaptive_backdrop(dark_cached, blood) == dark_cached
+    assert reclamp_adaptive_backdrop(light_cached, pink) == light_cached
+}

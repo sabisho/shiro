@@ -17,7 +17,7 @@ pub struct CoverCardProps {
     pub cover_image: ui.ImageId
     pub unread_count: u64
     /// Logical width in points; height is locked strictly to `width * 1.5` (2:3 ratio).
-    pub width_pt: f32 = 168.0
+    pub width_pt: f32 = COVER_MIN_DESKTOP
     /// Optional shared-element registration for the focal Library -> Detail MORPH handoff.
     pub enable_shared: bool = false
     /// Keyboard selection ring (wired from `resolve_key` `h/j/k/l` navigation).
@@ -77,7 +77,7 @@ pub fn cover_card_styled<Msg>(
     is_selected: bool,
     move on_open: Msg,
 ) {
-    let w = if width_pt > 0.0 { width_pt } else { 168.0 }
+    let w = if width_pt > 0.0 { width_pt } else { COVER_MIN_DESKTOP }
     let h = cover_height_for_width(w)
     let cover_base = if is_selected { styles.cover_selected_base } else { styles.cover_base }
     let card_id = v.scope_id().child(key)

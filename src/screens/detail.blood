@@ -180,7 +180,8 @@ pub fn detail_view<Msg>(
     let tier = viewport_tier(props.viewport_w)
     let is_phone = tier is .Phone
     let is_ultra_narrow = props.viewport_w < BP_COMPACT_STACK
-    let pad_x = if is_phone { PAGE_PAD_MOBILE } else { PAGE_PAD }
+    let is_embedded = !props.paint_backdrop
+    let pad_x = if is_embedded { SPACE_0 } else if is_phone { PAGE_PAD_MOBILE } else { PAGE_PAD }
     let avail_w = ui.nonneg_f32(shell_content_width(props.viewport_w, props.rail_collapsed) - pad_x * 2.0)
     let cover_w = detail_cover_width(props.viewport_w)
     let cover_h = cover_height_for_width(cover_w)
@@ -229,12 +230,12 @@ pub fn detail_view<Msg>(
             key: "detail-body",
             scroll_key: "detail-scroll",
             title: "",
-            top_inset: if props.hide_inline_back { SPACE_8 } else if is_phone { SPACE_16 } else { SPACE_24 },
-            bottom_inset: if props.hide_inline_back { SPACE_8 } else if is_phone { SPACE_16 } else { SPACE_24 },
+            top_inset: if props.hide_inline_back { SPACE_8 } else if is_embedded { SPACE_0 } else if is_phone { SPACE_16 } else { SPACE_24 },
+            bottom_inset: if props.hide_inline_back { SPACE_8 } else if is_embedded { SPACE_0 } else if is_phone { SPACE_16 } else { SPACE_24 },
             section_gap: SPACE_24,
             is_phone,
             show_back: false,
-            embedded: false,
+            embedded: is_embedded,
         },
         .None,
     )

@@ -12,7 +12,7 @@ pub struct BottomNavSpec {
     pub spring_prefix: str
     pub active_ix: u64
     pub height_pt: f32 = BOTTOM_NAV_H
-    pub icon_size_pt: f32 = 17.0
+    pub icon_size_pt: f32 = ICON_READER
 }
 
 /// Renders a floating sliding-plate `.glass-pill` bottom navigation bar with `>= TOUCH_MIN` centered slots.
@@ -45,7 +45,7 @@ pub fn bottom_nav<Msg>(
         let active = spec.active_ix == i
         let ink = if active { p.ink_primary } else { p.ink_muted }
         let ico_ink = if active { p.accent_highlight } else { p.ink_muted }
-        let lbl_st = v.style(text_style(p, FONT_META, ui.FACE_SEMIBOLD, FONT_META * 1.1, ink))
+        let lbl_st = v.style(text_style(p, FONT_META, ui.FACE_SEMIBOLD, FONT_META * LH_COMPACT, ink))
         let g_slot = open_pill_slot(mut v, spec.plate_prefix, i, PILL_CELL_PAD_X)
         let g_item = v.open_col("${spec.plate_prefix}-$i", ui.Box {
             w: .Fill,

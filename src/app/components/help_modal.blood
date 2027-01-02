@@ -17,7 +17,7 @@ pub fn help_modal<Msg>(
     let modal_pad: f32 = if is_phone { SPACE_16 } else { SPACE_24 }
     let inner_w = ui.nonneg_f32(modal_w - modal_pad * 2.0)
     let title_st = v.style(section_title_style(p))
-    let grp_st = v.style(text_style(p, FONT_META, ui.FACE_SEMIBOLD, FONT_META * LH_META, p.accent_highlight))
+    let grp_st = v.style(group_heading_style(p, true))
     let body_st = v.style(text_style(p, FONT_BODY, ui.FACE_REGULAR, FONT_BODY * 1.35, p.ink_primary))
     let rule_st = v.style(hairline_divider_style(p))
 
@@ -33,13 +33,7 @@ pub fn help_modal<Msg>(
         if i >= shortcuts.len() { break }
         let sc = shortcuts[i]
         if sc.group != last_grp {
-            let g_gh = v.open_row("hgrp-$i", ui.Box {
-                w: .Fill,
-                h: .Hug,
-                pad: ui.Insets { left: SPACE_0, top: if i == 0u64 { SPACE_4 } else { SPACE_12 }, right: SPACE_0, bottom: SPACE_4 },
-            })
-            v.label_styled(sc.group, grp_st)
-            v.end(move g_gh)
+            group_heading_styled(mut v, "hgrp-$i", sc.group, grp_st, SPACE_0, if i == 0u64 { SPACE_4 } else { SPACE_12 }, SPACE_4)
             last_grp = sc.group.clone()
         }
         let g_r = v.open_row("hrow-$i", ui.Box {

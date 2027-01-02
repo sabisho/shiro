@@ -106,6 +106,22 @@ pub fn clamp_backdrop_contrast(
     pole
 }
 
+/// Re-clamps a cached adaptive backdrop against the active theme palette so switching
+/// between dark and light themes never leaves low-contrast text on Series Detail.
+@budget(max_heap_allocs: 0)
+pub fn reclamp_adaptive_backdrop(b: AdaptiveBackdrop, p: ThemePalette) -> AdaptiveBackdrop {
+    let top_lum = relative_luminance(b.top)
+    let bot_lum = relative_luminance(b.bottom)
+    let top_ok = contrast_ratio(p.ink_primary, b.top) >= 4.5
+        && (p.is_light == (top_lum > 0.35))
+    let bot_ok = contrast_ratio(p.ink_primary, b.bottom) >= 4.5
+        && (p.is_light == (bot_lum > 0.35))
+    AdaptiveBackdrop {
+        top: if top_ok { b.top } else { clamp_backdrop_contrast(b.top, p.bg_top, p.ink_primary, p.is_light) },
+        bottom: if bot_ok { b.bottom } else { clamp_backdrop_contrast(b.bottom, p.bg_bottom, p.ink_primary, p.is_light) },
+    }
+}
+
 /// Samples up to `max_samples` opaque linear-RGB pixels from RGBA8 bytes with deterministic striding.
 priv fn sample_rgba_linear(rgba: [u8], width: u64, height: u64, max_samples: u64) -> Vec<f32> {
     let pixel_count = width * height

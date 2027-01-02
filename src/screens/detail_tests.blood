@@ -140,3 +140,61 @@ test "DetailConfirmAction labels carry zero jargon" {
     assert DetailConfirmAction.MarkAllRead.confirm_label() == "Mark All Read"
     assert DetailConfirmAction.ResetProgress.confirm_label() == "Reset Progress"
 }
+
+test "detail_view embedded inside shell uses single horizontal padding across tiers" {
+    let p = ThemePalette.blood()
+    let text = ui.TestText.default_fractional().as_outline()
+    let widths: [f32; 3] = [390.0, 768.0, 1440.0]
+    for w in widths {
+        let scene = ui.Scene.new<DetailTestMsg>(w, 900.0)
+        let props = DetailViewProps {
+            series_id: 1i64,
+            title: "Vagabond",
+            author: "Takehiko Inoue",
+            year_label: "1998",
+            volume_count_label: "37 Volumes",
+            summary: "Synopsis",
+            status_label: "Reading",
+            cover_image: ui.ImageId.none(),
+            adaptive_backdrop: AdaptiveBackdrop.from_palette(p),
+            use_adaptive_backdrop: false,
+            volumes: sample_volumes(),
+            confirm_dialog_open: false,
+            confirm_action: .None,
+            menu_open: false,
+            viewport_w: w,
+            viewport_h: 900.0,
+            paint_backdrop: false,
+        }
+        detail_view(mut scene.draft, p, props, .Back, .Continue, dt_toggle_menu, .ReqMarkAll, .ReqReset, .ReqRemove, dt_cancel, .ConfirmAction, dt_open_ch)
+        let laid = ui.engine.Laid.new(scene.draft.decl.len())
+        ui.engine.place(scene.draft.decl, w, 900.0, text, mut laid)
+        let body_id = ui.key("detail-root").child("detail-scroll").child("detail-body")
+        let .Some(body_ix) = scene.draft.decl.find(body_id) else { assert false; return }
+        let br = laid.target[body_ix]
+        assert br.x == 0.0
+        assert br.w == w
+    }
+}
+
+test "confirm_modal stacks action buttons vertically on 320pt phones" {
+    let p = ThemePalette.blood()
+    let text = ui.TestText.default_fractional().as_outline()
+    let scene = ui.Scene.new<DetailTestMsg>(320.0, 640.0)
+    confirm_modal(mut scene.draft, "dc", p, "Remove series?", "Your files stay safely on disk.", "Remove Series", false, 320.0, dt_cancel, .ConfirmAction)
+    let laid = ui.engine.Laid.new(scene.draft.decl.len())
+    ui.engine.place(scene.draft.decl, 320.0, 640.0, text, mut laid)
+    let dlg_id = ui.key("dc").child("dc-anchor").child("dc-dialog")
+    let acts_id = dlg_id.child("confirm-actions")
+    let c_id = acts_id.child("confirm")
+    let x_id = acts_id.child("cancel")
+    let .Some(dlg_ix) = scene.draft.decl.find(dlg_id) else { assert false; return }
+    let .Some(c_ix) = scene.draft.decl.find(c_id) else { assert false; return }
+    let .Some(x_ix) = scene.draft.decl.find(x_id) else { assert false; return }
+    let dr = laid.target[dlg_ix]
+    let cr = laid.target[c_ix]
+    let xr = laid.target[x_ix]
+    assert cr.h >= TOUCH_MIN && xr.h >= TOUCH_MIN
+    assert xr.y >= cr.y + cr.h
+    assert cr.x + cr.w <= dr.x + dr.w - SPACE_16 + 0.5
+}

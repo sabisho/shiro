@@ -98,7 +98,7 @@ const SQL_SET_SETTING: str = "INSERT INTO settings (key, value) VALUES (?1, ?2) 
 
 const SQL_SET_ACCENTS: str = "UPDATE series SET accent_top = ?1, accent_bottom = ?2 WHERE id = ?3"
 
-const SQL_COUNT_STATUS_SUMMARY: str = "SELECT COUNT(*), COALESCE(SUM(CASE WHEN status = 'unread' THEN 1 ELSE 0 END), 0), COALESCE(SUM(CASE WHEN status = 'completed' THEN 1 ELSE 0 END), 0) FROM series"
+const SQL_COUNT_STATUS_SUMMARY: str = "SELECT COUNT(*), COALESCE(SUM(CASE WHEN status = 'unread' THEN 1 ELSE 0 END), 0), COALESCE(SUM(CASE WHEN status = 'reading' THEN 1 ELSE 0 END), 0), COALESCE(SUM(CASE WHEN status = 'completed' THEN 1 ELSE 0 END), 0), COALESCE(SUM(CASE WHEN status = 'on_hold' THEN 1 ELSE 0 END), 0) FROM series"
 
 const SQL_LIST_SERIES_TITLES: str = "SELECT id, title FROM series ORDER BY sort_title ASC"
 

@@ -61,7 +61,7 @@ pub fn action_button<Msg>(
 ) {
     if disabled {
         let dis_st = v.style(disabled_btn_style(p))
-        let txt_st = v.style(text_style(p, FONT_BODY, ui.FACE_SEMIBOLD, FONT_BODY * 1.2, p.ink_muted))
+        let txt_st = v.style(text_style(p, FONT_BODY, ui.FACE_SEMIBOLD, FONT_BODY * LH_CONTROL, p.ink_muted))
         let g = v.open_row(key, ui.Box {
             w: .Hug,
             h: .Fixed { pt: height_pt },

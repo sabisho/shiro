@@ -48,7 +48,7 @@ pub fn open_page_shell<Msg>(
         align: .Start,
     })
     if spec.show_back || !spec.title.is_empty() {
-        let title_st = v.style(text_style(p, FONT_PAGE_TITLE, ui.FACE_BOLD, FONT_PAGE_TITLE * 1.15, p.ink_primary))
+        let title_st = v.style(page_title_style(p))
         let g_hdr = v.open_row("${spec.key}-hdr", ui.Box {
             w: .Fill,
             h: .Hug,

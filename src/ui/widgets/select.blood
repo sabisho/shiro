@@ -30,7 +30,8 @@ pub fn themed_select_trigger<Msg>(
         .None => "Select",
     }
     let trigger_st = v.style(select_trigger_style(p, open))
-    let lbl_st = v.style(text_style(p, FONT_META, ui.FACE_SEMIBOLD, FONT_META * 1.25, p.menu_ink))
+    let lbl_st = v.style(text_style(p, FONT_META, ui.FACE_SEMIBOLD, FONT_META * LH_META, p.menu_ink))
+    let clip_st = v.style(clip_children_style())
     let g_trig = v.open_row(key, ui.Box {
         w: .Fixed { pt: width_pt },
         h: .Fixed { pt: height_pt },
@@ -42,7 +43,15 @@ pub fn themed_select_trigger<Msg>(
     v.describe_click_label(cur_label)
     v.on_click(on_toggle())
     v.cursor(.Pointer)
-    v.label_styled(cur_label, lbl_st)
+    let g_lbl = v.open_row("lbl-wrap", ui.Box {
+        w: .Fill,
+        min_w: SPACE_0,
+        h: .Hug,
+        style: clip_st,
+        align: .Center,
+    })
+    v.text("lbl", cur_label, lbl_st)
+    v.end(move g_lbl)
     icon_chevron_dropdown(mut v, "chev", SWATCH_DOT_SIZE, open, p.ink_secondary)
     v.end(move g_trig)
 }

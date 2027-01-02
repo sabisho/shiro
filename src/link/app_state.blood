@@ -75,7 +75,9 @@ pub struct AppState {
     pub collections: Vec<CollectionRow>
     pub browse_folders: Vec<BrowseFolderRow>
     pub unread_total: u64
+    pub reading_total: u64
     pub completed_total: u64
+    pub on_hold_total: u64
     pub cover_sources: Vec<CoverSourceRef>
     pub thumb_retries: Map<i64, u8>
     pub thumb_inflight: Set<i64>
@@ -220,7 +222,9 @@ pub fn AppState.new(move paths: AppPaths) -> AppState {
         collections: [],
         browse_folders: [],
         unread_total: 0u64,
+        reading_total: 0u64,
         completed_total: 0u64,
+        on_hold_total: 0u64,
         cover_sources: [],
         thumb_retries: Map.new(),
         thumb_inflight: Set.new(),
@@ -438,6 +442,7 @@ pub fn apply_theme(
 ) needs { std.sys.Fs, ui.WindowHost } {
     s.theme_key = key.clone()
     s.palette = resolve_palette(s.theme_key, s.custom_themes)
+    s.detail_props.adaptive_backdrop = reclamp_adaptive_backdrop(s.detail_props.adaptive_backdrop, s.palette)
     rebuild_theme_cache(mut s)
     let _ = sh.set_theme(s.palette.ui_theme())
     let _ = ldb.set_setting("theme.key", key) catch {

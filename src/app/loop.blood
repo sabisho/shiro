@@ -162,16 +162,29 @@ pub fn run_shiro() -> u8 needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys
                     match move msg {
                         .FocusField { id } => sink.focus(id),
                         .KeyInput { key, ctrl, shift } => {
-                            if !ctrl && !shift && key == "/" && current_input_scope(state) is .Library {
+                            let scope = current_input_scope(state)
+                            if !ctrl && !shift && key == "/" && (scope is .Library || scope is .Continue || scope is .Collections) {
                                 state.key_state.pending_g = false
                                 if state.has_folders {
                                     sink.focus(shell_search_input_id(mut scene.draft))
                                 }
                             } else {
+                                let was_open = state.switcher_open
                                 handle_app_msg_async(mut state, mut ldb, mut sh, pool, .KeyInput { key, ctrl, shift })
+                                if !was_open && state.switcher_open {
+                                    let rk = if state.route is .Reader { .. } { "reader-keys" } else { "shell-keys" }
+                                    sink.focus(switcher_search_input_id(mut scene.draft, rk))
+                                }
                             }
                         }
-                        other => handle_app_msg_async(mut state, mut ldb, mut sh, pool, move other),
+                        other => {
+                            let was_open = state.switcher_open
+                            handle_app_msg_async(mut state, mut ldb, mut sh, pool, move other)
+                            if !was_open && state.switcher_open {
+                                let rk = if state.route is .Reader { .. } { "reader-keys" } else { "shell-keys" }
+                                sink.focus(switcher_search_input_id(mut scene.draft, rk))
+                            }
+                        }
                     }
                     ui.dispatch_enqueue(mut scene, move sink)
                     pump = drv.after_on(mut scene)

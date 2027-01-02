@@ -222,10 +222,12 @@ pub fn gallery_view(
         gallery_noop_query,
         gallery_noop_focus,
     )
+    group_heading(mut v, "gallery-grp-accent", p, "Controls & Indicators", true, SPACE_0, SPACE_4, SPACE_0)
+    group_heading(mut v, "gallery-grp-muted", p, "List Group Heading", false, SPACE_0, SPACE_0, SPACE_0)
     let opt_labels: [str; 3] = ["Compact", "Regular", "Chrome"]
     let g_ctrl = v.open_row("gallery-ctrls", ui.Box { w: .Fill, h: .Hug, gap: SPACE_12, align: .Center })
     themed_switch(mut v, "gallery-switch", p, props.switch_on, if is_phone { TOUCH_MIN } else { BTN_REGULAR_H }, .ToggleSwitch)
-    themed_select_trigger(mut v, "gallery-select", p, opt_labels, .Some(props.selected_option), props.select_open, 148.0, button_height(.Regular, is_phone), gallery_toggle_select)
+    themed_select_trigger(mut v, "gallery-select", p, opt_labels, .Some(props.selected_option), props.select_open, SELECT_W_MOBILE, button_height(.Regular, is_phone), gallery_toggle_select)
     unread_badge(mut v, "gallery-badge", p, 12u64)
     keycap_chip(mut v, "gallery-key", "Ctrl+K", p)
     v.end(move g_ctrl)

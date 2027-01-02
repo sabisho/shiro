@@ -1,0 +1,44 @@
+namespace shiro
+
+// Reusable flat group/section heading row shared by Sidebar rail, Collections, Settings, and Help.
+
+/// Renders a single-line `FONT_META` semibold group heading with consistent padding and ink role.
+/// Set `accent: true` for `accent_highlight` headings (Settings / Help) or `false` for muted list headings.
+pub fn group_heading<Msg>(
+    mut v: ui.View<Msg>,
+    key: str,
+    p: ThemePalette,
+    label: str,
+    accent: bool,
+    pad_x: f32 = SPACE_0,
+    pad_top: f32 = SPACE_0,
+    pad_bottom: f32 = SPACE_0,
+) {
+    let hd_st = v.style(group_heading_style(p, accent))
+    let g = v.open_row(key, ui.Box {
+        w: .Fill,
+        h: .Hug,
+        pad: ui.Insets { left: pad_x, top: pad_top, right: pad_x, bottom: pad_bottom },
+    })
+    v.label_styled(label, hd_st)
+    v.end(move g)
+}
+
+/// Renders a `group_heading` reusing a pre-interned `ui.StyleId` inside list loops.
+pub fn group_heading_styled<Msg>(
+    mut v: ui.View<Msg>,
+    key: str,
+    label: str,
+    hd_st: ui.StyleId,
+    pad_x: f32 = SPACE_0,
+    pad_top: f32 = SPACE_0,
+    pad_bottom: f32 = SPACE_0,
+) {
+    let g = v.open_row(key, ui.Box {
+        w: .Fill,
+        h: .Hug,
+        pad: ui.Insets { left: pad_x, top: pad_top, right: pad_x, bottom: pad_bottom },
+    })
+    v.label_styled(label, hd_st)
+    v.end(move g)
+}

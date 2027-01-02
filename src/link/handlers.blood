@@ -649,9 +649,9 @@ pub fn apply_input_action(
         .None => (),
         .ToggleRail => s.rail_collapsed = !s.rail_collapsed,
         .FocusSearch => {
-            // On Library, `/` focuses the inline search field via `sink.focus` in `run_shiro`.
+            // On browse routes, `/` focuses the inline search field via `sink.focus` in `run_shiro`.
             // Other routes keep existing behavior (opening the Command Palette).
-            if !(scope is .Library) {
+            if !(scope is .Library || scope is .Continue || scope is .Collections) {
                 open_switcher_modal(mut s, mut ldb)
             }
         }
@@ -799,13 +799,23 @@ pub fn apply_input_action(
             }
         }
         .OpenSelected => {
-            if scope is .Library && s.selected_library_idx < s.library_items.len() {
-                let sid = s.library_items[s.selected_library_idx].id
-                let _ = open_series_detail(mut s, mut ldb, sid) catch { _ => () }
-            } else if scope is .Detail && s.selected_detail_idx < s.detail_chapters.len() {
-                let cid = s.detail_chapters[s.selected_detail_idx].id
-                open_chapter_reader(mut s, mut sh, cid)
-                ensure_reader_visible_textures(mut s, mut sh)
+            if scope is .Library && !s.library_items.is_empty() {
+                if !s.show_library_selection {
+                    s.show_library_selection = true
+                    s.selected_library_idx = 0u64
+                } else if s.selected_library_idx < s.library_items.len() {
+                    let sid = s.library_items[s.selected_library_idx].id
+                    let _ = open_series_detail(mut s, mut ldb, sid) catch { _ => () }
+                }
+            } else if scope is .Detail && !s.detail_chapters.is_empty() {
+                if !s.show_detail_selection {
+                    s.show_detail_selection = true
+                    s.selected_detail_idx = 0u64
+                } else if s.selected_detail_idx < s.detail_chapters.len() {
+                    let cid = s.detail_chapters[s.selected_detail_idx].id
+                    open_chapter_reader(mut s, mut sh, cid)
+                    ensure_reader_visible_textures(mut s, mut sh)
+                }
             } else if scope is .Modal && s.switcher_open && !s.switcher_results.is_empty() {
                 let idx = if s.switcher_index < s.switcher_results.len() { s.switcher_index } else { s.switcher_results.len() - 1u64 }
                 let item_ix = s.switcher_results[idx].item_index
@@ -1038,9 +1048,14 @@ pub fn handle_app_msg_async(
                 start_rescan_async(mut s, pool)
                 return
             }
-            if scope is .Detail && action is .OpenSelected && s.selected_detail_idx < s.detail_chapters.len() {
-                let cid = s.detail_chapters[s.selected_detail_idx].id
-                open_chapter_reader_async(mut s, mut sh, pool, cid)
+            if scope is .Detail && action is .OpenSelected && !s.detail_chapters.is_empty() {
+                if !s.show_detail_selection {
+                    s.show_detail_selection = true
+                    s.selected_detail_idx = 0u64
+                } else if s.selected_detail_idx < s.detail_chapters.len() {
+                    let cid = s.detail_chapters[s.selected_detail_idx].id
+                    open_chapter_reader_async(mut s, mut sh, pool, cid)
+                }
                 return
             }
             if scope is .Reader {

@@ -622,6 +622,12 @@ test "rapid keyboard reader turns and mode toggles stay async and reject stale j
             last_read_at: .None,
         }]
         s.selected_detail_idx = 0u64
+        s.show_detail_selection = false
+        // First Enter reveals selection ring without navigating blind.
+        handle_app_msg_async(mut s, mut ldb, mut sh, pool, .KeyInput { key: "Enter", ctrl: false, shift: false })
+        assert s.show_detail_selection
+        assert s.route is .Detail { series_id: 1i64 }
+        // Second Enter opens the visibly selected chapter asynchronously.
         handle_app_msg_async(mut s, mut ldb, mut sh, pool, .KeyInput { key: "Enter", ctrl: false, shift: false })
         assert s.route is .Reader { series_id: 1i64, chapter_id: 999i64 }
         assert s.chapter_opening
@@ -850,7 +856,7 @@ test "Shortcuts list Ctrl+K and / once each; / only skips palette on Library (F2
             palette_rows += 1u64
             assert d.keys == switcher_shortcut_label()
         }
-        if d.action_label == "Focus search in Library" {
+        if d.action_label == "Focus search (Library / Continue / Collections)" {
             search_rows += 1u64
             assert d.keys == "/"
         }
@@ -878,16 +884,20 @@ test "Shortcuts list Ctrl+K and / once each; / only skips palette on Library (F2
         let s = AppState.new(move paths)
         let sh = ui.Window.headless(s.palette.ui_theme())
 
-        // On Library, FocusSearch does NOT open Command Palette (run_shiro focuses search field via sink.focus).
+        // On browse routes, FocusSearch does NOT open Command Palette (run_shiro focuses search field via sink.focus).
         s.route = .Library
         apply_input_action(mut s, mut ldb, mut sh, .Library, .FocusSearch)
         assert !s.switcher_open
 
-        // On other routes, `/` keeps opening Command Palette.
         s.route = .Continue
         apply_input_action(mut s, mut ldb, mut sh, .Continue, .FocusSearch)
-        assert s.switcher_open
+        assert !s.switcher_open
 
+        s.route = .Collections
+        apply_input_action(mut s, mut ldb, mut sh, .Collections, .FocusSearch)
+        assert !s.switcher_open
+
+        // On non-browse routes, `/` keeps opening Command Palette.
         s.switcher_open = false
         s.route = .Settings
         apply_input_action(mut s, mut ldb, mut sh, .Settings, .FocusSearch)
