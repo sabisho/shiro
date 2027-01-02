@@ -76,18 +76,6 @@ pub fn sliding_plate_style(p: ThemePalette, radius: f32, corners: ui.CornerShape
     }
 }
 
-/// Subtle 1pt top-edge specular sheen token helper matching `--glass-spec`.
-@budget(max_heap_allocs: 0)
-pub fn glass_spec_color(p: ThemePalette) -> ui.Color {
-    p.glass_spec
-}
-
-/// Keyboard focus ring style wired from `p.focus_ring`.
-@budget(max_heap_allocs: 0)
-pub fn focus_ring_color(p: ThemePalette) -> ui.Color {
-    p.focus_ring
-}
-
 /// Primary capsule call-to-action button (`accent_a -> accent_b` with verified `accent_ink`).
 @budget(max_heap_allocs: 0)
 pub fn primary_cta_style(p: ThemePalette) -> ui.Style {

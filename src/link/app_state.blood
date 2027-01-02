@@ -51,10 +51,6 @@ pub const IDLE_POLL_MS: u64 = 200u64
 /// Active poll timeout (ms) when workers or scans are active.
 pub const ACTIVE_POLL_MS: u64 = 16u64
 
-/// Target thumbnail dimensions (2:3 ratio matching cover cards).
-pub const THUMB_TARGET_W: u32 = 320u32
-pub const THUMB_TARGET_H: u32 = 480u32
-
 /// Runtime application state rendered by `draw_app`.
 pub struct AppState {
     pub palette: ThemePalette

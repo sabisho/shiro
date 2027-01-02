@@ -276,16 +276,11 @@ pub fn handle_app_msg(
             zoom_by(mut s.reader_vp, 0.8, s.viewport_w, s.viewport_h, s.viewport_w, s.viewport_h)
         }
         .ReaderZoomReset => {
-            s.reader_vp = ReaderViewport.default()
+            reset_zoom(mut s.reader_vp)
         }
         .ReaderExit => {
             persist_reader_progress(mut s, mut ldb)
-            s.reader_page_images.clear()
-            s.reader_page_tex_w.clear()
-            s.reader_page_full_res.clear()
-            s.wt_height_cache.invalidate()
-            s.tex_cache.clear_pages(mut sh)
-            s.pending_page_uploads.clear()
+            clear_reader_pages_state(mut s, mut sh)
             s.route = .Detail { series_id: s.reader_series_id }
             if s.library_dirty {
                 let _ = refresh_library_from_db(mut s, mut ldb) catch { _ => () }
@@ -306,6 +301,7 @@ pub fn handle_app_msg(
         .SettingsOpenThemesFolder => (),
         .SettingsToggleAdaptive => {
             s.adaptive_backdrop_enabled = !s.adaptive_backdrop_enabled
+            s.detail_props.use_adaptive_backdrop = s.adaptive_backdrop_enabled
             let _ = ldb.set_setting("theme.adaptive_backdrop", if s.adaptive_backdrop_enabled { "1" } else { "0" }) catch { _ => () }
         }
         .SettingsCopyToml => {
@@ -546,11 +542,7 @@ pub fn advance_reader_page_async(
     s.reader_page_idx = next_idx
     s.reader_prefetch.active_page = next_idx
     if !s.chapter_opening {
-        let gen = s.tex_cache.advance_generation()
-        pool.set_page_gen(gen)
-        s.reader_prefetch.gen = gen
-        s.page_inflight.clear()
-        s.pending_page_uploads.clear()
+        bump_reader_generation(mut s, pool)
         dispatch_reader_page_jobs(mut s, pool)
     }
     s.progress_dirty = true
@@ -570,22 +562,14 @@ pub fn apply_reader_mode_change_async(
     s.reader_prefetch.mode = s.reader_mode
     if !s.chapter_opening {
         if pages_changed {
-            let gen = s.tex_cache.advance_generation()
-            pool.set_page_gen(gen)
-            s.reader_prefetch.gen = gen
-            s.page_inflight.clear()
-            s.pending_page_uploads.clear()
+            bump_reader_generation(mut s, pool)
         }
         dispatch_reader_page_jobs(mut s, pool)
     }
 }
 
 priv fn exit_reader_cleanup_async(mut s: AppState, pool: WorkerPool) {
-    let gen = s.tex_cache.advance_generation()
-    pool.set_page_gen(gen)
-    s.reader_prefetch.gen = gen
-    s.page_inflight.clear()
-    s.pending_page_uploads.clear()
+    bump_reader_generation(mut s, pool)
     let _ = pool.submit_page(.CloseChapter)
     if s.scan_deferred {
         s.scan_deferred = false
@@ -698,13 +682,7 @@ pub fn apply_input_action(
                 }
                 .Reader => {
                     persist_reader_progress(mut s, mut ldb)
-                    s.reader_page_images.clear()
-                    s.reader_page_tex_w.clear()
-                    s.reader_page_full_res.clear()
-                    s.wt_height_cache.invalidate()
-                    s.tex_cache.clear_pages(mut sh)
-                    s.pending_page_uploads.clear()
-                    s.page_inflight.clear()
+                    clear_reader_pages_state(mut s, mut sh)
                     s.route = .Detail { series_id: s.reader_series_id }
                     if s.library_dirty {
                         let _ = refresh_library_from_db(mut s, mut ldb) catch { _ => () }
@@ -882,7 +860,7 @@ pub fn apply_input_action(
         .ToggleHud => toggle_reader_hud(mut s),
         .ZoomIn => zoom_by(mut s.reader_vp, 1.25, s.viewport_w, s.viewport_h, s.viewport_w, s.viewport_h),
         .ZoomOut => zoom_by(mut s.reader_vp, 0.8, s.viewport_w, s.viewport_h, s.viewport_w, s.viewport_h),
-        .ZoomReset => s.reader_vp = ReaderViewport.default(),
+        .ZoomReset => reset_zoom(mut s.reader_vp),
     }
 }
 

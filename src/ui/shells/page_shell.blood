@@ -70,6 +70,12 @@ pub fn open_page_shell<Msg>(
     (move g_scroll, move g_body)
 }
 
+/// Returns the `ui.Id` of the inner body container created by `open_page_shell`.
+/// Keeps popover anchor lookups coupled to the real `scroll_key -> key` nesting.
+pub fn page_shell_body_id(root_id: ui.Id, scroll_key: str, body_key: str) -> ui.Id {
+    root_id.child(scroll_key).child(body_key)
+}
+
 /// Closes a page frame opened by `open_page_shell`.
 pub fn close_page_shell<Msg>(
     mut v: ui.View<Msg>,

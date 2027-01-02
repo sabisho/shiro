@@ -103,19 +103,47 @@ pub fn ensure_webtoon_height_cache(mut s: AppState) -> f32 {
     s.wt_height_cache.total_h()
 }
 
-/// Computes target pixel width for HiDPI-aware JPEG DCT scaling.
-/// Returns `0` (request full-res `8/8`) when `zoom > 1.0`.
+/// Clears every mirrored reader page texture map, webtoon height cache, in-flight set,
+/// pending upload queue, and GPU page LRU entries in one atomic call.
+pub fn clear_reader_pages_state(mut s: AppState, mut sh: ui.Window) needs { ui.WindowHost } {
+    s.reader_page_images.clear()
+    s.reader_page_tex_w.clear()
+    s.reader_page_full_res.clear()
+    s.wt_height_cache.invalidate()
+    s.tex_cache.clear_pages(mut sh)
+    s.page_inflight.clear()
+    s.pending_page_uploads.clear()
+}
+
+/// Advances the reader generation across `tex_cache`, worker pool, and `reader_prefetch`
+/// in lockstep, discarding stale in-flight jobs and pending uploads.
+pub fn bump_reader_generation(mut s: AppState, pool: WorkerPool) {
+    let gen = s.tex_cache.advance_generation()
+    pool.set_page_gen(gen)
+    s.reader_prefetch.gen = gen
+    s.page_inflight.clear()
+    s.pending_page_uploads.clear()
+}
+
+/// Computes the physical display pixel width for the active reader layout mode.
 @budget(max_heap_allocs: 0)
-pub fn compute_reader_target_px_w(mode: ReadMode, viewport_w: f32, backing_scale: f32, zoom: f32) -> u32 {
-    if zoom > 1.0 { return 0u32 }
+priv fn reader_display_px_w(mode: ReadMode, viewport_w: f32, backing_scale: f32) -> f32 {
     let scale = if backing_scale > 0.0 && std.f32.is_finite(backing_scale) { backing_scale } else { 1.0 }
     let disp_w: f32 = match mode {
         .Webtoon => if viewport_w > WEBTOON_MAX_W { WEBTOON_MAX_W } else { nonneg_f32(viewport_w) },
         .Spread => nonneg_f32((viewport_w - READER_SPREAD_GAP) * 0.5),
         .Single => nonneg_f32(viewport_w),
     }
-    if disp_w <= 0.0 { return 0u32 }
-    let raw = disp_w * scale
+    disp_w * scale
+}
+
+/// Computes target pixel width for HiDPI-aware JPEG DCT scaling.
+/// Returns `0` (request full-res `8/8`) when `zoom > 1.0`.
+@budget(max_heap_allocs: 0)
+pub fn compute_reader_target_px_w(mode: ReadMode, viewport_w: f32, backing_scale: f32, zoom: f32) -> u32 {
+    if zoom > 1.0 { return 0u32 }
+    let raw = reader_display_px_w(mode, viewport_w, backing_scale)
+    if raw <= 0.0 { return 0u32 }
     let rounded = raw.to_u32()
     if rounded.to_f32() < raw { rounded + 1u32 } else if rounded == 0u32 { 1u32 } else { rounded }
 }
@@ -133,13 +161,7 @@ pub fn page_needs_full_res_upgrade(
     zoom: f32,
 ) -> bool {
     if !is_cached || is_full_res || zoom <= 1.0 { return false }
-    let scale = if backing_scale > 0.0 && std.f32.is_finite(backing_scale) { backing_scale } else { 1.0 }
-    let disp_w: f32 = match mode {
-        .Webtoon => if viewport_w > WEBTOON_MAX_W { WEBTOON_MAX_W } else { nonneg_f32(viewport_w) },
-        .Spread => nonneg_f32((viewport_w - READER_SPREAD_GAP) * 0.5),
-        .Single => nonneg_f32(viewport_w),
-    }
-    let needed = disp_w * scale * zoom
+    let needed = reader_display_px_w(mode, viewport_w, backing_scale) * zoom
     tex_w.to_f32() + 1.0 < needed
 }
 

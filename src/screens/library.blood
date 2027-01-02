@@ -65,12 +65,12 @@ pub struct LibraryViewProps {
 
 /// Returns the `ui.Id` of `library-root` (inner padded content origin) for exact popover anchoring.
 pub fn library_root_id<Msg>(mut v: ui.View<Msg>) -> ui.Id {
-    v.scope_id().child("shell-keys").child("shell-root").child("content-slot").child("library-root")
+    shell_content_root_id(mut v, "library-root")
 }
 
 /// Returns the `ui.Id` of the active Library Filter/Sort dropdown trigger for live anchoring.
 pub fn library_menu_trigger_id<Msg>(mut v: ui.View<Msg>, menu: LibraryMenu) -> ui.Id {
-    let base = v.scope_id().child("shell-keys").child("shell-root").child("content-slot").child("library-root").child("library-scroll").child("library-header").child("controls")
+    let base = page_shell_body_id(library_root_id(mut v), "library-scroll", "library-body").child("library-header").child("controls")
     match menu {
         .Filter => base.child("filter-btn"),
         .Sort => base.child("sort-btn"),

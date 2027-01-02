@@ -13,8 +13,7 @@ pub fn run_shiro() -> u8 needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys
     let state = AppState.new(move paths)
     let _ = load_settings_from_db(mut state, mut ldb) catch { _ => () }
     // Only parse custom TOML themes synchronously before window open if a custom theme is active.
-    let active_is_builtin = state.theme_key == "blood" || state.theme_key == "gruvbox" || state.theme_key == "tokyo-night" || state.theme_key == "pink-bliss"
-    if !active_is_builtin {
+    if !is_builtin_theme(state.theme_key) {
         reload_custom_themes(mut state)
     }
     if contrast_ratio(state.palette.ink_primary, state.palette.glass_fallback) < 4.5 {
@@ -117,9 +116,6 @@ pub fn run_shiro() -> u8 needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys
                         persist_reader_progress(mut state, mut ldb)
                     }
                     let _ = tick_toasts(mut state, now_ms)
-                    state.detail_props.viewport_w = state.viewport_w
-                    state.detail_props.viewport_h = state.viewport_h
-                    state.detail_props.rail_collapsed = state.rail_collapsed
                     drain_worker_results(mut state, mut ldb, mut sh, pool)
                     if state.thumb_inflight.is_empty() && !state.pending_accents.is_empty() {
                         flush_pending_accents(mut state, mut ldb)

@@ -109,9 +109,16 @@ check_dir_forbidden \
 # 11. One-way dependency: src/ui/ must never reference src/shell/ functions or types
 check_dir_forbidden \
   "src/shell/ symbol referenced from src/ui/ (dependency direction must be one-way)" \
-  '\b(shell_frame|ShellProps|shell_content_width|shell_content_top_inset|shell_content_bottom_inset|shell_search_input_id|switcher_modal|SwitcherProps)\b' \
+  '\b(shell_frame|ShellProps|shell_content_width|shell_content_top_inset|shell_content_bottom_inset|shell_search_input_id|shell_content_root_id|switcher_modal|SwitcherProps)\b' \
   all \
   src/ui
+
+# 12. One-way dependency: src/host/ must never reference src/link/ state, worker, or GPU pool symbols
+check_dir_forbidden \
+  "src/link/ symbol referenced from src/host/ (dependency direction must be one-way)" \
+  '\b(AppState|AppMsg|WorkerPool|WorkerReceivers|TexCache|detail_props)\b' \
+  all \
+  src/host
 
 if [[ "$failed" -ne 0 ]]; then
   exit 1

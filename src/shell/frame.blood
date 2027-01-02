@@ -67,10 +67,10 @@ pub fn shell_frosted_overlay_count(props: ShellProps) -> u64 {
     count
 }
 
-/// Returns the `ui.Id` of `content-slot` so callers can convert root `scene.rect_of`
-/// trigger rectangles into content-local overlay coordinates.
-pub fn shell_content_slot_id<Msg>(mut v: ui.View<Msg>) -> ui.Id {
-    v.scope_id().child("shell-keys").child("shell-root").child("content-slot")
+/// Returns the `ui.Id` of a screen root node inside `content-slot` so popover anchoring
+/// stays coupled to the real `shell-keys -> shell-root -> content-slot` path.
+pub fn shell_content_root_id<Msg>(mut v: ui.View<Msg>, root_key: str) -> ui.Id {
+    v.scope_id().child("shell-keys").child("shell-root").child("content-slot").child(root_key)
 }
 
 /// Returns the `ui.Id` of the shell search `v.field` so `/` can focus it via `sink.focus`.

@@ -205,6 +205,66 @@ pub fn fit_page_size(src_w: f32, src_h: f32, max_w: f32, max_h: f32, zoom: f32) 
     }
 }
 
+/// Computes symmetric stage padding insets matching zoom pan offsets.
+@budget(max_heap_allocs: 0)
+priv fn reader_pan_insets(pan_x: f32, pan_y: f32) -> ui.Insets {
+    ui.Insets {
+        left: ui.nonneg_f32(pan_x * 2.0),
+        top: ui.nonneg_f32(pan_y * 2.0),
+        right: ui.nonneg_f32(0.0 - pan_x * 2.0),
+        bottom: ui.nonneg_f32(0.0 - pan_y * 2.0),
+    }
+}
+
+/// Renders the split-truncation Reader HUD title pill (`series_name` ellipses first; `· Vol. X` never truncates).
+priv fn render_hud_title_pill<Msg>(
+    mut v: ui.View<Msg>,
+    series_name: str,
+    volume_label: str,
+    pill_h: f32,
+    is_phone: bool,
+    top_pill_st: ui.StyleId,
+    series_st: ui.StyleId,
+    vol_st: ui.StyleId,
+    shrink_wrap_st: ui.StyleId,
+) {
+    let g_title = v.open_row("hud-title-pill", ui.Box {
+        w: if is_phone { .Fill } else { .Hug },
+        min_w: SPACE_0,
+        max_w: DIALOG_MAX_W,
+        h: .Fixed { pt: pill_h },
+        style: top_pill_st,
+        pad: ui.Insets.xy(if is_phone { SPACE_8 } else { SPACE_16 }, SPACE_0),
+        gap: SPACE_4,
+        align: .Center,
+        justify: .Center,
+    })
+    let g_sname = v.open_row("series-wrap", ui.Box {
+        w: if is_phone { .Fill } else { .Hug },
+        min_w: SPACE_0,
+        max_w: if is_phone { DIALOG_MAX_W } else { DIALOG_SM_MAX_W },
+        h: .Fixed { pt: FONT_BODY * 1.4 },
+        style: shrink_wrap_st,
+        align: .Center,
+    })
+    if is_phone {
+        v.text_box("series-name", series_name, .Fill, .Fixed { pt: FONT_BODY * 1.4 }, series_st)
+    } else {
+        v.text("series-name", series_name, series_st)
+    }
+    v.end(move g_sname)
+    if !volume_label.is_empty() {
+        let g_vlabel = v.open_row("volume-wrap", ui.Box {
+            w: .Hug,
+            h: .Hug,
+            align: .Center,
+        })
+        v.label_styled("· ${volume_label}", vol_st)
+        v.end(move g_vlabel)
+    }
+    v.end(move g_title)
+}
+
 /// Renders one page slot (image, loading placeholder, or calm error card).
 priv fn render_page_slot<Msg>(
     mut v: ui.View<Msg>,
@@ -352,10 +412,6 @@ pub fn reader_view<Msg>(
             let half_w = ui.nonneg_f32((props.viewport_w - spread_gap) * 0.5)
             let stage_st = v.style(plain_container_style())
             let stage_key = "spread-stage-${props.page_idx}-${props.mode_rev}"
-            let pan_left = ui.nonneg_f32(props.pan_x * 2.0)
-            let pan_right = ui.nonneg_f32(0.0 - props.pan_x * 2.0)
-            let pan_top = ui.nonneg_f32(props.pan_y * 2.0)
-            let pan_bottom = ui.nonneg_f32(0.0 - props.pan_y * 2.0)
             let g_stage = v.open_row(stage_key, ui.Box {
                 w: .Fill,
                 h: .Fill,
@@ -363,12 +419,7 @@ pub fn reader_view<Msg>(
                 style: stage_st,
                 align: .Center,
                 justify: .Center,
-                pad: ui.Insets {
-                    left: pan_left,
-                    top: pan_top,
-                    right: pan_right,
-                    bottom: pan_bottom,
-                },
+                pad: reader_pan_insets(props.pan_x, props.pan_y),
             })
             v.on_click(move on_toggle_hud)
             if props.right_slot is .Some(second) {
@@ -387,22 +438,13 @@ pub fn reader_view<Msg>(
         .Single => {
             let stage_st = v.style(plain_container_style())
             let stage_key = "single-stage-${props.page_idx}-${props.mode_rev}"
-            let pan_left = ui.nonneg_f32(props.pan_x * 2.0)
-            let pan_right = ui.nonneg_f32(0.0 - props.pan_x * 2.0)
-            let pan_top = ui.nonneg_f32(props.pan_y * 2.0)
-            let pan_bottom = ui.nonneg_f32(0.0 - props.pan_y * 2.0)
             let g_stage = v.open_row(stage_key, ui.Box {
                 w: .Fill,
                 h: .Fill,
                 style: stage_st,
                 align: .Center,
                 justify: .Center,
-                pad: ui.Insets {
-                    left: pan_left,
-                    top: pan_top,
-                    right: pan_right,
-                    bottom: pan_bottom,
-                },
+                pad: reader_pan_insets(props.pan_x, props.pan_y),
             })
             v.on_click(move on_toggle_hud)
             render_page_slot(mut v, "page-single", p, props.left_slot, props.viewport_w, props.viewport_h, props.zoom)
@@ -457,36 +499,7 @@ pub fn reader_view<Msg>(
             }
 
             // Pill 2: Split-truncation Title pill
-            let g_title = v.open_row("hud-title-pill", ui.Box {
-                w: .Fill,
-                min_w: SPACE_0,
-                max_w: DIALOG_MAX_W,
-                h: .Fixed { pt: hud_btn_h },
-                style: top_pill_st,
-                pad: ui.Insets.xy(SPACE_8, SPACE_0),
-                gap: SPACE_4,
-                align: .Center,
-                justify: .Center,
-            })
-            let g_sname = v.open_row("series-wrap", ui.Box {
-                w: .Fill,
-                min_w: SPACE_0,
-                h: .Fixed { pt: FONT_BODY * 1.4 },
-                style: shrink_wrap_st,
-                align: .Center,
-            })
-            v.text_box("series-name", props.series_name, .Fill, .Fixed { pt: FONT_BODY * 1.4 }, series_st)
-            v.end(move g_sname)
-            if !props.volume_label.is_empty() {
-                let g_vlabel = v.open_row("volume-wrap", ui.Box {
-                    w: .Hug,
-                    h: .Hug,
-                    align: .Center,
-                })
-                v.label_styled("· ${props.volume_label}", vol_st)
-                v.end(move g_vlabel)
-            }
-            v.end(move g_title)
+            render_hud_title_pill(mut v, props.series_name, props.volume_label, hud_btn_h, true, top_pill_st, series_st, vol_st, shrink_wrap_st)
 
             // Circle 3: Single direction button on Phone (no outer capsule pill)
             glass_icon_button(mut v, "dir-toggle", p, hud_btn_h, dir_label, single_dir_base, move on_cycle_direction) { mut v =>
@@ -506,37 +519,7 @@ pub fn reader_view<Msg>(
                 align: .Center,
                 justify: .Center,
             })
-            let g_title = v.open_row("hud-title-pill", ui.Box {
-                w: .Hug,
-                min_w: SPACE_0,
-                max_w: DIALOG_MAX_W,
-                h: .Fixed { pt: hud_btn_h },
-                style: top_pill_st,
-                pad: ui.Insets.xy(SPACE_16, SPACE_0),
-                gap: SPACE_4,
-                align: .Center,
-                justify: .Center,
-            })
-            let g_sname = v.open_row("series-wrap", ui.Box {
-                w: .Hug,
-                min_w: SPACE_0,
-                max_w: DIALOG_SM_MAX_W,
-                h: .Fixed { pt: FONT_BODY * 1.4 },
-                style: shrink_wrap_st,
-                align: .Center,
-            })
-            v.text("series-name", props.series_name, series_st)
-            v.end(move g_sname)
-            if !props.volume_label.is_empty() {
-                let g_vlabel = v.open_row("volume-wrap", ui.Box {
-                    w: .Hug,
-                    h: .Hug,
-                    align: .Center,
-                })
-                v.label_styled("· ${props.volume_label}", vol_st)
-                v.end(move g_vlabel)
-            }
-            v.end(move g_title)
+            render_hud_title_pill(mut v, props.series_name, props.volume_label, hud_btn_h, false, top_pill_st, series_st, vol_st, shrink_wrap_st)
             v.end(move g_tc)
 
             // Layer 1: Back circle (left) & Controls (single circle in Webtoon, equal-padded pill with 2 buttons)

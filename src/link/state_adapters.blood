@@ -16,6 +16,16 @@ pub const BUILTIN_THEMES: [BuiltinThemeSpec; 4] = [
     BuiltinThemeSpec { id: .PinkBliss, key: "pink-bliss", switcher_id: -104i64 },
 ]
 
+/// Returns `true` when `key` identifies one of the built-in theme presets.
+pub fn is_builtin_theme(key: str) -> bool {
+    for bt in BUILTIN_THEMES {
+        if bt.key == key {
+            return true
+        }
+    }
+    false
+}
+
 /// Returns the built-in theme key for a Command Palette item id, if it matches one.
 pub fn builtin_theme_key_for_switcher_id(id: i64) -> Option<str> {
     for bt in BUILTIN_THEMES {

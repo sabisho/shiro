@@ -921,9 +921,134 @@ test "single-source option labels, indices, and shortcut groups stay aligned" {
     }
     for bt in BUILTIN_THEMES {
         assert builtin_theme_key_for_switcher_id(bt.switcher_id) == .Some(bt.key.clone())
+        assert is_builtin_theme(bt.key)
     }
+    assert !is_builtin_theme("custom:my-theme.toml")
     let groups = shortcut_groups(shortcuts_registry())
     assert groups.len() == 2u64
     assert groups[0u64] == "Navigation"
     assert groups[1u64] == "Reader"
+}
+
+test "menu anchor helpers resolve to live drafted rects inside draw_app" {
+    let text = ui.TestText.default_fractional().as_outline()
+
+    // 1. Library Filter & Sort triggers (Desktop 1440pt)
+    let lib_menus: [LibraryMenu; 2] = [.Filter, .Sort]
+    for lm in lib_menus {
+        let s = AppState.new(AppPaths { data_dir: "/tmp/d", db_path: "/tmp/d/l.db", thumb_dir: "/tmp/t", themes_dir: "/tmp/th", home_dir: "/tmp" })
+        s.viewport_w = 1440.0
+        s.viewport_h = 900.0
+        s.has_folders = true
+        s.route = .Library
+        s.library_open_menu = lm
+        let sc = ui.Scene.new<AppMsg>(1440.0, 900.0)
+        draw_app(mut s, mut sc.draft)
+        let root_id = library_root_id(mut sc.draft)
+        let trig_id = library_menu_trigger_id(mut sc.draft, lm)
+        assert sc.draft.decl.find(root_id).is_some()
+        assert sc.draft.decl.find(trig_id).is_some()
+        let laid = ui.engine.Laid.new(sc.draft.decl.len())
+        ui.engine.place(sc.draft.decl, 1440.0, 900.0, text, mut laid)
+        let .Some(idx) = sc.draft.decl.find(trig_id) else { assert false; return }
+        assert laid.target[idx].w > 0.0 && laid.target[idx].h > 0.0
+    }
+
+    // 2. Detail More button (both split Desktop and ultra-narrow Phone)
+    let detail_widths: [f32; 2] = [1440.0, 320.0]
+    for dw in detail_widths {
+        let s = AppState.new(AppPaths { data_dir: "/tmp/d", db_path: "/tmp/d/l.db", thumb_dir: "/tmp/t", themes_dir: "/tmp/th", home_dir: "/tmp" })
+        s.viewport_w = dw
+        s.viewport_h = 900.0
+        s.route = .Detail { series_id: 1i64 }
+        s.detail_props.series_id = 1i64
+        s.detail_props.title = "Test Series"
+        s.detail_props.menu_open = true
+        let sc = ui.Scene.new<AppMsg>(dw, 900.0)
+        draw_app(mut s, mut sc.draft)
+        let root_id = detail_root_id(mut sc.draft)
+        let more_id = detail_more_button_id(mut sc.draft, dw < BP_COMPACT_STACK)
+        assert sc.draft.decl.find(root_id).is_some()
+        assert sc.draft.decl.find(more_id).is_some()
+        let laid = ui.engine.Laid.new(sc.draft.decl.len())
+        ui.engine.place(sc.draft.decl, dw, 900.0, text, mut laid)
+        let .Some(idx) = sc.draft.decl.find(more_id) else { assert false; return }
+        assert laid.target[idx].w > 0.0 && laid.target[idx].h > 0.0
+    }
+
+    // 3. Settings all 4 dropdown triggers (Desktop 1440pt)
+    let set_menus: [SettingsMenu; 4] = [.Theme, .DefaultLayout, .ImageScaling, .Prefetch]
+    for sm in set_menus {
+        let s = AppState.new(AppPaths { data_dir: "/tmp/d", db_path: "/tmp/d/l.db", thumb_dir: "/tmp/t", themes_dir: "/tmp/th", home_dir: "/tmp" })
+        s.viewport_w = 1440.0
+        s.viewport_h = 900.0
+        s.route = .Settings
+        s.settings_tab = if sm is .Theme { .Appearance } else { .Reader }
+        s.open_menu = sm
+        let sc = ui.Scene.new<AppMsg>(1440.0, 900.0)
+        draw_app(mut s, mut sc.draft)
+        let root_id = settings_root_id(mut sc.draft)
+        let trig_id = settings_menu_trigger_id(mut sc.draft, sm)
+        assert sc.draft.decl.find(root_id).is_some()
+        assert sc.draft.decl.find(trig_id).is_some()
+        let laid = ui.engine.Laid.new(sc.draft.decl.len())
+        ui.engine.place(sc.draft.decl, 1440.0, 900.0, text, mut laid)
+        let .Some(idx) = sc.draft.decl.find(trig_id) else { assert false; return }
+        assert laid.target[idx].w > 0.0 && laid.target[idx].h > 0.0
+    }
+}
+
+test "ZoomReset preserves fit mode and scroll_y; SettingsToggleAdaptive syncs detail_props; ReaderExit clears inflight" {
+    provide { std.sys.Host, ui.WindowHost } {
+        let td = std.r#test.TempDir.with_prefix("shiro-arch-") catch { _ => assert false }
+        let root = std.r#test.TempDir.path(td)
+        let db_path = std.path.join(root, "lib.db")
+        let ldb = LibraryDb.open(db_path) catch { _ => assert false }
+        let paths = AppPaths {
+            data_dir: root.clone(),
+            db_path,
+            thumb_dir: std.path.join(root, "thumbs"),
+            themes_dir: std.path.join(root, "themes"),
+            home_dir: root.clone(),
+        }
+        let s = AppState.new(move paths)
+        let sh = ui.Window.headless(s.palette.ui_theme())
+
+        // ZoomReset keeps fit mode and webtoon scroll position
+        s.reader_vp.fit = .FitWidth
+        s.reader_vp.scroll_y = 420.0
+        s.reader_vp.zoom = 2.5
+        s.reader_vp.pan_x = 120.0
+        s.reader_vp.pan_y = -60.0
+        handle_app_msg(mut s, mut ldb, mut sh, .ReaderZoomReset)
+        assert s.reader_vp.zoom == MIN_ZOOM
+        assert s.reader_vp.pan_x == 0.0
+        assert s.reader_vp.pan_y == 0.0
+        assert s.reader_vp.fit is .FitWidth
+        assert s.reader_vp.scroll_y == 420.0
+
+        s.reader_vp.zoom = 2.0
+        s.reader_vp.pan_x = 40.0
+        apply_input_action(mut s, mut ldb, mut sh, .Reader, .ZoomReset)
+        assert s.reader_vp.zoom == MIN_ZOOM
+        assert s.reader_vp.pan_x == 0.0
+        assert s.reader_vp.fit is .FitWidth
+        assert s.reader_vp.scroll_y == 420.0
+
+        // SettingsToggleAdaptive updates detail_props mirror immediately
+        let prev_adapt = s.adaptive_backdrop_enabled
+        handle_app_msg(mut s, mut ldb, mut sh, .SettingsToggleAdaptive)
+        assert s.adaptive_backdrop_enabled == !prev_adapt
+        assert s.detail_props.use_adaptive_backdrop == !prev_adapt
+
+        // ReaderExit clears page_inflight and pending uploads
+        let _ = s.page_inflight.insert(0u64)
+        let _ = s.page_inflight.insert(1u64)
+        handle_app_msg(mut s, mut ldb, mut sh, .ReaderExit)
+        assert s.page_inflight.is_empty()
+        assert s.pending_page_uploads.is_empty()
+
+        ldb.close()
+        std.r#test.TempDir.close(move td) catch { _ => () }
+    }
 }

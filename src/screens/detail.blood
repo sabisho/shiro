@@ -110,13 +110,13 @@ pub struct DetailViewProps {
 
 /// Returns the `ui.Id` of `detail-root` (inner padded content origin) for exact menu anchoring.
 pub fn detail_root_id<Msg>(mut v: ui.View<Msg>) -> ui.Id {
-    v.scope_id().child("shell-keys").child("shell-root").child("content-slot").child("detail-root")
+    shell_content_root_id(mut v, "detail-root")
 }
 
 /// Returns the `ui.Id` of `more-btn` so `run_shiro` can anchor the overflow menu to live bounds.
 pub fn detail_more_button_id<Msg>(mut v: ui.View<Msg>, ultra_narrow: bool) -> ui.Id {
     let hero_key = if ultra_narrow { "hero-centered" } else { "hero-split" }
-    let base = v.scope_id().child("shell-keys").child("shell-root").child("content-slot").child("detail-root").child("detail-scroll").child(hero_key)
+    let base = page_shell_body_id(detail_root_id(mut v), "detail-scroll", "detail-body").child(hero_key)
     let parent = if ultra_narrow { base } else { base.child("hero-info") }
     parent.child("hero-actions").child("more-btn")
 }

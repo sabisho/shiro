@@ -98,6 +98,14 @@ pub fn pan_by(mut vp: ReaderViewport, dx: f32, dy: f32, content_w: f32, content_
     clamp_pan(mut vp, content_w, content_h, avail_w, avail_h)
 }
 
+/// Resets zoom and pan offsets while preserving the active fit mode and webtoon scroll position.
+@budget(max_heap_allocs: 0)
+pub fn reset_zoom(mut vp: ReaderViewport) {
+    vp.zoom = MIN_ZOOM
+    vp.pan_x = 0.0
+    vp.pan_y = 0.0
+}
+
 /// Returns the half-open page index range `(start, end)` whose vertical extents
 /// intersect `[scroll_y - overscan_px, scroll_y + viewport_h + overscan_px]`.
 @budget(max_heap_allocs: 0)

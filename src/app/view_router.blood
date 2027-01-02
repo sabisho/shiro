@@ -235,8 +235,12 @@ pub fn draw_app(mut s: AppState, mut v: ui.View<AppMsg>) {
     }
 
     if is_detail {
+        s.detail_props.viewport_w = s.viewport_w
+        s.detail_props.viewport_h = s.viewport_h
+        s.detail_props.rail_collapsed = s.rail_collapsed
         s.detail_props.selected_idx = s.selected_detail_idx
         s.detail_props.show_selection = s.show_detail_selection
+        s.detail_props.use_adaptive_backdrop = s.adaptive_backdrop_enabled
         s.detail_props.paint_backdrop = false
         s.detail_props.hide_inline_back = detail_topbar_back
         s.detail_props.host_overlays = true
@@ -353,7 +357,6 @@ pub fn draw_app(mut s: AppState, mut v: ui.View<AppMsg>) {
                         active_tab: s.settings_tab,
                         viewport_w: s.viewport_w,
                         rail_collapsed: s.rail_collapsed,
-                        active_theme_key: s.theme_key.clone(),
                         open_menu: if is_phone { .None } else { s.open_menu },
                         adaptive_backdrop_enabled: s.adaptive_backdrop_enabled,
                         default_read_mode_ix: read_mode_ix,

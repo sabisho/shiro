@@ -3,6 +3,10 @@ namespace shiro
 // Application state, OS-standard local paths, and pure reducer helpers.
 // Strictly offline-first: zero network endpoints, zero telemetry.
 
+/// Target thumbnail dimensions (2:3 ratio matching cover cards).
+pub const THUMB_TARGET_W: u32 = 320u32
+pub const THUMB_TARGET_H: u32 = 480u32
+
 /// Top-level route for the shiro shell.
 @derive(Copy, Eq, Hash, Show)
 pub enum AppRoute {

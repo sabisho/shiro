@@ -160,8 +160,9 @@ pub fn maybe_load_more_series(mut s: AppState, mut ldb: LibraryDb) needs { std.s
     let tier = viewport_tier(s.viewport_w)
     let avail_w = shell_content_width(s.viewport_w, s.rail_collapsed)
     let cols = grid_columns(avail_w, tier)
-    let card_w = card_width_for_grid(avail_w, cols, if tier is .Phone { GRID_GAP_MOBILE } else { GRID_GAP })
-    let row_h = cover_height_for_width(card_w) + 64.0
+    let gap = grid_gap_for_tier(tier)
+    let card_w = card_width_for_grid(avail_w, cols, gap)
+    let row_h = grid_row_height(card_w, gap)
     let loaded_rows = (loaded + cols - 1u64) / cols
     let loaded_h = loaded_rows.to_f32() * row_h
     if s.library_scroll_y + s.viewport_h * 2.5 < loaded_h { return }
@@ -495,11 +496,7 @@ pub fn open_chapter_reader(
     s.chapter_opening = false
     s.reader_pages.clear()
     s.reader_page_sizes.clear()
-    s.reader_page_images.clear()
-    s.reader_page_tex_w.clear()
-    s.reader_page_full_res.clear()
-    s.wt_height_cache.invalidate()
-    s.tex_cache.clear_pages(mut sh)
+    clear_reader_pages_state(mut s, mut sh)
     let gen = s.tex_cache.advance_generation()
 
     if s.reader_source_kind is .Cbz {
@@ -592,12 +589,7 @@ pub fn open_chapter_reader_async(
     s.reader_pages.clear()
     s.reader_page_sizes.clear()
     s.reader_slots.clear()
-    s.page_inflight.clear()
-    s.reader_page_images.clear()
-    s.reader_page_tex_w.clear()
-    s.reader_page_full_res.clear()
-    s.wt_height_cache.invalidate()
-    s.tex_cache.clear_pages(mut sh)
+    clear_reader_pages_state(mut s, mut sh)
     let gen = s.tex_cache.advance_generation()
     pool.set_page_gen(gen)
     s.reader_page_idx = if ch.last_page > 0i64 { ch.last_page.to_u64() } else { 0u64 }
@@ -710,31 +702,6 @@ pub fn ensure_reader_visible_textures(
             continue(pi + 1u64)
         }
     }
-}
-
-/// Decodes at most 1 queued neighbor page from the sliding prefetch window using the reused buffer.
-pub fn pump_reader_prefetch(
-    mut s: AppState,
-    mut sh: ui.Window,
-) -> bool needs { std.sys.Fs, ui.WindowHost } {
-    if !(s.route is .Reader { .. }) || s.reader_page_count == 0u64 {
-        return false
-    }
-    let eff_mode = to_domain_read_mode(reader_effective_mode(to_reader_view_mode(s.reader_mode), s.viewport_w))
-    s.prefetch_buf.clear()
-    let prev_mode = s.reader_prefetch.mode
-    s.reader_prefetch.mode = eff_mode
-    s.reader_prefetch.plan_window(mut s.prefetch_buf)
-    s.reader_prefetch.mode = prev_mode
-    for job in s.prefetch_buf {
-        if !s.reader_prefetch.is_current(job.gen) { return false }
-        let key = "page:${s.reader_chapter_id}:${job.page_idx}"
-        if !s.tex_cache.pages.contains(key) {
-            ensure_reader_page_texture(mut s, mut sh, job.page_idx)
-            return true
-        }
-    }
-    false
 }
 
 /// Persists current reader progress to SQLite (safe no-op if DB write errors).

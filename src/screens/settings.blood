@@ -80,7 +80,6 @@ pub struct SettingsViewProps {
     pub active_tab: SettingsTab = .Appearance
     pub viewport_w: f32 = 1280.0
     pub rail_collapsed: bool = false
-    pub active_theme_key: str = "blood"
     pub open_menu: SettingsMenu = .None
     pub adaptive_backdrop_enabled: bool = true
     pub default_read_mode_ix: u64 = 0u64
@@ -111,13 +110,14 @@ pub struct SettingsViewProps {
 
 /// Returns the `ui.Id` of `settings-root` (inner padded content origin) for exact popover anchoring.
 pub fn settings_root_id<Msg>(mut v: ui.View<Msg>) -> ui.Id {
-    v.scope_id().child("shell-keys").child("shell-root").child("content-slot").child("settings-root")
+    shell_content_root_id(mut v, "settings-root")
 }
 
 /// Returns the `ui.Id` of the active Settings dropdown trigger so `run_shiro` can anchor
 /// desktop/tablet popovers directly beneath the real measured button rect.
 pub fn settings_menu_trigger_id<Msg>(mut v: ui.View<Msg>, menu: SettingsMenu) -> ui.Id {
-    let base = v.scope_id().child("shell-keys").child("shell-root").child("content-slot").child("settings-root").child("settings-layout").child("settings-scroll").child("settings-card")
+    let layout = settings_root_id(mut v).child("settings-layout")
+    let base = page_shell_body_id(layout, "settings-scroll", "settings-body").child("settings-card")
     match menu {
         .Theme => base.child("row-theme").child("ctl").child("theme-sel-wrap").child("theme-select"),
         .DefaultLayout => base.child("row-mode").child("row").child("ctl").child("mode-select"),
