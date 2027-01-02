@@ -149,7 +149,68 @@ priv fn theme_swatch_dots<Msg>(mut v: ui.View<Msg>, key: str, p: ThemePalette) {
     v.end(move g)
 }
 
-/// Renders a flat `1pt` hairline setting row with a themed toggle switch.
+/// Opens a flat `1pt` hairline setting row frame (title, subtitle, trailing control slot).
+/// Caller emits the control inside the opened `"ctl"` group and closes via `close_setting_row`.
+priv fn open_setting_row<Msg>(
+    mut v: ui.View<Msg>,
+    key: str,
+    p: ThemePalette,
+    title: str,
+    subtitle: str,
+    text_gap: f32,
+    stack_on_phone: bool,
+) -> (ui.Group, ui.Group, ui.Group) {
+    let title_st = v.style(row_title_style(p, p.ink_primary))
+    let sub_st = v.style(text_style(p, FONT_META, ui.FACE_REGULAR, FONT_META * 1.35, p.ink_muted))
+
+    let g = v.open_col(key, ui.Box { w: .Fill, h: .Hug, gap: SPACE_0 })
+    let g_row = if stack_on_phone {
+        v.open_col("row", ui.Box {
+            w: .Fill,
+            min_h: ROW_SETTINGS_H,
+            pad: ui.Insets.xy(SPACE_0, SPACE_12),
+            gap: SPACE_8,
+            align: .Start,
+        })
+    } else {
+        v.open_row("row", ui.Box {
+            w: .Fill,
+            min_h: ROW_SETTINGS_H,
+            pad: ui.Insets.xy(SPACE_0, SPACE_12),
+            gap: SPACE_16,
+            align: .Center,
+            justify: .SpaceBetween,
+        })
+    }
+    let g_txt = v.open_col("text", ui.Box { w: .Fill, h: .Hug, gap: text_gap, align: .Start })
+    v.label_styled(title, title_st)
+    if !subtitle.is_empty() {
+        v.text("sub", subtitle, sub_st)
+    }
+    v.end(move g_txt)
+    let g_ctl = v.open_row("ctl", ui.Box { w: .Hug, h: .Hug, gap: SPACE_8, align: .Center })
+    (move g, move g_row, move g_ctl)
+}
+
+/// Closes a setting row opened by `open_setting_row`, emitting an optional `1pt` bottom hairline.
+priv fn close_setting_row<Msg>(
+    mut v: ui.View<Msg>,
+    p: ThemePalette,
+    move g: ui.Group,
+    move g_row: ui.Group,
+    move g_ctl: ui.Group,
+    show_divider: bool,
+) {
+    v.end(move g_ctl)
+    v.end(move g_row)
+    if show_divider {
+        let rule_st = v.style(hairline_divider_style(p))
+        hairline_divider_styled(mut v, "rule", rule_st)
+    }
+    v.end(move g)
+}
+
+/// Renders a flat `1pt` hairline setting row with a trailing themed switch.
 priv fn setting_switch_row<Msg>(
     mut v: ui.View<Msg>,
     key: str,
@@ -162,33 +223,9 @@ priv fn setting_switch_row<Msg>(
     show_divider: bool,
     move on_toggle: Msg,
 ) {
-    let title_st = v.style(row_title_style(p, p.ink_primary))
-    let sub_st = v.style(text_style(p, FONT_META, ui.FACE_REGULAR, FONT_META * 1.35, p.ink_muted))
-    let rule_st = v.style(hairline_divider_style(p))
-
-    let g = v.open_col(key, ui.Box { w: .Fill, h: .Hug, gap: SPACE_0 })
-    let g_row = v.open_row("row", ui.Box {
-        w: .Fill,
-        min_h: ROW_SETTINGS_H,
-        pad: ui.Insets.xy(SPACE_0, SPACE_12),
-        gap: SPACE_16,
-        align: .Center,
-        justify: .SpaceBetween,
-    })
-    let g_txt = v.open_col("text", ui.Box { w: .Fill, h: .Hug, gap: SPACE_2, align: .Start })
-    v.label_styled(title, title_st)
-    if !subtitle.is_empty() {
-        v.text("sub", subtitle, sub_st)
-    }
-    v.end(move g_txt)
-    let g_ctl = v.open_row("ctl", ui.Box { w: .Hug, h: .Hug, gap: SPACE_8, align: .Center })
+    let (g, g_row, g_ctl) = open_setting_row(mut v, key, p, title, subtitle, SPACE_2, false)
     themed_switch(mut v, switch_key, p, checked, min_touch_h, move on_toggle)
-    v.end(move g_ctl)
-    v.end(move g_row)
-    if show_divider {
-        hairline_divider_styled(mut v, "rule", rule_st)
-    }
-    v.end(move g)
+    close_setting_row(mut v, p, move g, move g_row, move g_ctl, show_divider)
 }
 
 /// Renders a flat `1pt` hairline setting row with a trailing styled action button.
@@ -206,33 +243,9 @@ priv fn setting_button_row<Msg>(
     show_divider: bool,
     move on_click: Msg,
 ) {
-    let title_st = v.style(row_title_style(p, p.ink_primary))
-    let sub_st = v.style(text_style(p, FONT_META, ui.FACE_REGULAR, FONT_META * 1.35, p.ink_muted))
-    let rule_st = v.style(hairline_divider_style(p))
-
-    let g = v.open_col(key, ui.Box { w: .Fill, h: .Hug, gap: SPACE_0 })
-    let g_row = v.open_row("row", ui.Box {
-        w: .Fill,
-        min_h: ROW_SETTINGS_H,
-        pad: ui.Insets.xy(SPACE_0, SPACE_12),
-        gap: SPACE_16,
-        align: .Center,
-        justify: .SpaceBetween,
-    })
-    let g_txt = v.open_col("text", ui.Box { w: .Fill, h: .Hug, gap: SPACE_4, align: .Start })
-    v.label_styled(title, title_st)
-    if !subtitle.is_empty() {
-        v.text("sub", subtitle, sub_st)
-    }
-    v.end(move g_txt)
-    let g_ctl = v.open_row("ctl", ui.Box { w: .Hug, h: .Hug, gap: SPACE_8, align: .Center })
+    let (g, g_row, g_ctl) = open_setting_row(mut v, key, p, title, subtitle, SPACE_4, false)
     ui_button(mut v, btn_key, btn_label, p, variant, .Regular, is_phone, disabled, move on_click)
-    v.end(move g_ctl)
-    v.end(move g_row)
-    if show_divider {
-        hairline_divider_styled(mut v, "rule", rule_st)
-    }
-    v.end(move g)
+    close_setting_row(mut v, p, move g, move g_row, move g_ctl, show_divider)
 }
 
 /// Renders a flat `1pt` hairline setting row with a cohesive `themed_select_trigger`.
@@ -253,36 +266,7 @@ priv fn setting_select_row<Msg>(
     show_divider: bool,
     on_toggle: || -> Msg from {},
 ) {
-    let title_st = v.style(row_title_style(p, p.ink_primary))
-    let sub_st = v.style(text_style(p, FONT_META, ui.FACE_REGULAR, FONT_META * 1.35, p.ink_muted))
-    let rule_st = v.style(hairline_divider_style(p))
-
-    let g = v.open_col(key, ui.Box { w: .Fill, h: .Hug, gap: SPACE_0 })
-    let g_row = if is_phone {
-        v.open_col("row", ui.Box {
-            w: .Fill,
-            min_h: ROW_SETTINGS_H,
-            pad: ui.Insets.xy(SPACE_0, SPACE_12),
-            gap: SPACE_8,
-            align: .Start,
-        })
-    } else {
-        v.open_row("row", ui.Box {
-            w: .Fill,
-            min_h: ROW_SETTINGS_H,
-            pad: ui.Insets.xy(SPACE_0, SPACE_12),
-            gap: SPACE_16,
-            align: .Center,
-            justify: .SpaceBetween,
-        })
-    }
-    let g_txt = v.open_col("text", ui.Box { w: .Fill, h: .Hug, gap: SPACE_2, align: .Start })
-    v.label_styled(title, title_st)
-    if !subtitle.is_empty() {
-        v.text("sub", subtitle, sub_st)
-    }
-    v.end(move g_txt)
-    let g_ctl = v.open_row("ctl", ui.Box { w: .Hug, h: .Hug, gap: SPACE_8, align: .Center })
+    let (g, g_row, g_ctl) = open_setting_row(mut v, key, p, title, subtitle, SPACE_2, is_phone)
     themed_select_trigger(
         mut v,
         sel_key,
@@ -294,12 +278,107 @@ priv fn setting_select_row<Msg>(
         btn_h,
         on_toggle,
     )
-    v.end(move g_ctl)
-    v.end(move g_row)
-    if show_divider {
-        hairline_divider_styled(mut v, "rule", rule_st)
+    close_setting_row(mut v, p, move g, move g_row, move g_ctl, show_divider)
+}
+
+/// Single-source metadata for Settings dropdown menus (shared by desktop popovers and phone sheets).
+priv struct SettingsMenuSpec {
+    pub pop_key: str
+    pub sheet_title: str
+    pub default_w: f32
+    pub fallback_top: f32
+    pub fallback_side: f32
+}
+
+priv fn settings_menu_spec(
+    menu: SettingsMenu,
+    sel_w: f32,
+    header_h: f32,
+    card_pad: f32,
+    warn_h: f32,
+) -> SettingsMenuSpec {
+    match menu {
+        .Theme => SettingsMenuSpec {
+            pop_key: "theme-pop",
+            sheet_title: "Theme",
+            default_w: SELECT_W,
+            fallback_top: header_h + card_pad + warn_h + 100.0,
+            fallback_side: card_pad + SETTINGS_RELOAD_BTN_W + SPACE_8,
+        },
+        .DefaultLayout => SettingsMenuSpec {
+            pop_key: "mode-pop",
+            sheet_title: "Default Layout",
+            default_w: sel_w,
+            fallback_top: header_h + card_pad + 169.0,
+            fallback_side: card_pad,
+        },
+        .ImageScaling => SettingsMenuSpec {
+            pop_key: "fit-pop",
+            sheet_title: "Image Scaling",
+            default_w: sel_w,
+            fallback_top: header_h + card_pad + 307.0,
+            fallback_side: card_pad,
+        },
+        .Prefetch => SettingsMenuSpec {
+            pop_key: "prefetch-pop",
+            sheet_title: "Page Turn & Prefetch",
+            default_w: sel_w,
+            fallback_top: header_h + card_pad + 376.0,
+            fallback_side: card_pad,
+        },
+        .None => SettingsMenuSpec {
+            pop_key: "",
+            sheet_title: "",
+            default_w: sel_w,
+            fallback_top: header_h + card_pad,
+            fallback_side: card_pad,
+        },
     }
-    v.end(move g)
+}
+
+priv fn render_settings_popover<Msg>(
+    mut v: ui.View<Msg>,
+    p: ThemePalette,
+    props: SettingsViewProps,
+    menu: SettingsMenu,
+    labels: [str],
+    selected_ix: Option<u64>,
+    sel_w: f32,
+    btn_h: f32,
+    header_h: f32,
+    card_pad: f32,
+    warn_h: f32,
+    content_w: f32,
+    inner_h: f32,
+    on_dismiss: || -> Msg from {},
+    on_pick: |u64| -> Msg,
+) {
+    let spec = settings_menu_spec(menu, sel_w, header_h, card_pad, warn_h)
+    let place = clamp_popover_anchor(PopoverAnchorInput {
+        anchor_top: props.menu_anchor_top,
+        anchor_left: props.menu_anchor_left,
+        anchor_w: props.menu_anchor_w,
+        default_w: spec.default_w,
+        est_h: select_popover_height(labels.len(), btn_h),
+        fallback_top: spec.fallback_top,
+        fallback_side: spec.fallback_side,
+        content_w,
+        inner_h,
+    })
+    themed_select_popover(
+        mut v,
+        spec.pop_key,
+        p,
+        labels,
+        selected_ix,
+        place.width_pt,
+        btn_h,
+        place.top_pt,
+        place.side_pt,
+        place.align_left,
+        on_dismiss,
+        on_pick,
+    )
 }
 
 /// Renders the persistent 4-tab `.glass-pill` bar above one full-width `.glass-slab` card.
@@ -872,32 +951,12 @@ pub fn settings_view<Msg>(
     let content_w = shell_content_width(props.viewport_w, props.rail_collapsed)
     let inner_h = ui.nonneg_f32(props.viewport_h - shell_content_top_inset(props.viewport_w, false) - shell_content_bottom_inset(props.viewport_w))
     if !is_phone {
+        let warn_h: f32 = if theme_warnings.is_empty() { SPACE_0 } else { TOUCH_MIN }
         match props.open_menu {
             .Theme => if props.active_tab is .Appearance {
-                let warn_h: f32 = if theme_warnings.is_empty() { SPACE_0 } else { TOUCH_MIN }
-                let reload_w: f32 = SETTINGS_RELOAD_BTN_W
-                let place = clamp_popover_anchor(PopoverAnchorInput {
-                    anchor_top: props.menu_anchor_top,
-                    anchor_left: props.menu_anchor_left,
-                    anchor_w: props.menu_anchor_w,
-                    default_w: SELECT_W,
-                    est_h: select_popover_height(theme_labels.len(), btn_h),
-                    fallback_top: header_h + card_pad + warn_h + 100.0,
-                    fallback_side: card_pad + reload_w + SPACE_8,
-                    content_w,
-                    inner_h,
-                })
-                themed_select_popover(
-                    mut v,
-                    "theme-pop",
-                    p,
-                    theme_labels,
-                    theme_sel_ix,
-                    place.width_pt,
-                    btn_h,
-                    place.top_pt,
-                    place.side_pt,
-                    place.align_left,
+                render_settings_popover(
+                    mut v, p, props, .Theme, theme_labels, theme_sel_ix,
+                    sel_w, btn_h, header_h, card_pad, warn_h, content_w, inner_h,
                     || on_toggle_menu(.Theme),
                     |ix| {
                         let k = if ix < theme_options.len() { theme_options[ix].id_key.clone() } else { "blood" }
@@ -906,82 +965,25 @@ pub fn settings_view<Msg>(
                 )
             }
             .DefaultLayout => if props.active_tab is .Reader {
-                let place = clamp_popover_anchor(PopoverAnchorInput {
-                    anchor_top: props.menu_anchor_top,
-                    anchor_left: props.menu_anchor_left,
-                    anchor_w: props.menu_anchor_w,
-                    default_w: sel_w,
-                    est_h: select_popover_height(MODE_LABELS.len(), btn_h),
-                    fallback_top: header_h + card_pad + 169.0,
-                    fallback_side: card_pad,
-                    content_w,
-                    inner_h,
-                })
-                themed_select_popover(
-                    mut v,
-                    "mode-pop",
-                    p,
-                    MODE_LABELS,
-                    .Some(props.default_read_mode_ix),
-                    place.width_pt,
-                    btn_h,
-                    place.top_pt,
-                    place.side_pt,
-                    place.align_left,
+                render_settings_popover(
+                    mut v, p, props, .DefaultLayout, MODE_LABELS, .Some(props.default_read_mode_ix),
+                    sel_w, btn_h, header_h, card_pad, warn_h, content_w, inner_h,
                     || on_toggle_menu(.DefaultLayout),
                     on_select_read_mode,
                 )
             }
             .ImageScaling => if props.active_tab is .Reader {
-                let place = clamp_popover_anchor(PopoverAnchorInput {
-                    anchor_top: props.menu_anchor_top,
-                    anchor_left: props.menu_anchor_left,
-                    anchor_w: props.menu_anchor_w,
-                    default_w: sel_w,
-                    est_h: select_popover_height(FIT_LABELS.len(), btn_h),
-                    fallback_top: header_h + card_pad + 307.0,
-                    fallback_side: card_pad,
-                    content_w,
-                    inner_h,
-                })
-                themed_select_popover(
-                    mut v,
-                    "fit-pop",
-                    p,
-                    FIT_LABELS,
-                    .Some(props.image_scaling_ix),
-                    place.width_pt,
-                    btn_h,
-                    place.top_pt,
-                    place.side_pt,
-                    place.align_left,
+                render_settings_popover(
+                    mut v, p, props, .ImageScaling, FIT_LABELS, .Some(props.image_scaling_ix),
+                    sel_w, btn_h, header_h, card_pad, warn_h, content_w, inner_h,
                     || on_toggle_menu(.ImageScaling),
                     on_select_fit,
                 )
             }
             .Prefetch => if props.active_tab is .Reader {
-                let place = clamp_popover_anchor(PopoverAnchorInput {
-                    anchor_top: props.menu_anchor_top,
-                    anchor_left: props.menu_anchor_left,
-                    anchor_w: props.menu_anchor_w,
-                    default_w: sel_w,
-                    est_h: select_popover_height(PREFETCH_LABELS.len(), btn_h),
-                    fallback_top: header_h + card_pad + 376.0,
-                    fallback_side: card_pad,
-                    content_w,
-                    inner_h,
-                })
-                themed_select_popover(
-                    mut v,
-                    "prefetch-pop",
-                    p,
-                    PREFETCH_LABELS,
-                    .Some(props.prefetch_ix),
-                    place.width_pt,
-                    btn_h,
-                    place.top_pt,
-                    place.side_pt,
-                    place.align_left,
+                render_settings_popover(
+                    mut v, p, props, .Prefetch, PREFETCH_LABELS, .Some(props.prefetch_ix),
+                    sel_w, btn_h, header_h, card_pad, warn_h, content_w, inner_h,
                     || on_toggle_menu(.Prefetch),
                     on_select_prefetch,
                 )
@@ -1043,12 +1045,16 @@ pub fn settings_phone_sheet<Msg>(
     on_select_fit: |u64| -> Msg,
     on_select_prefetch: |u64| -> Msg,
 ) {
+    if open_menu is .None {
+        return
+    }
+    let spec = settings_menu_spec(open_menu, SELECT_W, SPACE_0, SPACE_0, SPACE_0)
     match open_menu {
         .Theme => themed_select_sheet(
             mut v,
-            "theme-pop",
+            spec.pop_key,
             p,
-            "Theme",
+            spec.sheet_title,
             theme_labels,
             theme_sel_ix,
             || on_toggle_menu(.Theme),
@@ -1059,9 +1065,9 @@ pub fn settings_phone_sheet<Msg>(
         ),
         .DefaultLayout => themed_select_sheet(
             mut v,
-            "mode-pop",
+            spec.pop_key,
             p,
-            "Default Layout",
+            spec.sheet_title,
             MODE_LABELS,
             .Some(default_read_mode_ix),
             || on_toggle_menu(.DefaultLayout),
@@ -1069,9 +1075,9 @@ pub fn settings_phone_sheet<Msg>(
         ),
         .ImageScaling => themed_select_sheet(
             mut v,
-            "fit-pop",
+            spec.pop_key,
             p,
-            "Image Scaling",
+            spec.sheet_title,
             FIT_LABELS,
             .Some(image_scaling_ix),
             || on_toggle_menu(.ImageScaling),
@@ -1079,9 +1085,9 @@ pub fn settings_phone_sheet<Msg>(
         ),
         .Prefetch => themed_select_sheet(
             mut v,
-            "prefetch-pop",
+            spec.pop_key,
             p,
-            "Page Turn & Prefetch",
+            spec.sheet_title,
             PREFETCH_LABELS,
             .Some(prefetch_ix),
             || on_toggle_menu(.Prefetch),

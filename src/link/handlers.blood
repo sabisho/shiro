@@ -1,5 +1,50 @@
 namespace shiro
 
+/// Lazily loads custom themes & Command Palette index, then resets and opens the palette.
+priv fn open_switcher_modal(mut s: AppState, mut ldb: LibraryDb) needs { std.sys.Fs } {
+    if !s.custom_themes_loaded {
+        reload_custom_themes(mut s)
+    }
+    ensure_switcher_index(mut s, mut ldb)
+    s.switcher_open = true
+    s.switcher_query = ""
+    s.switcher_index = 0u64
+    s.switcher_results_dirty = true
+}
+
+/// Runs a synchronous library folder rescan (used by sync dispatch & tests).
+priv fn run_rescan_sync(mut s: AppState, mut ldb: LibraryDb, clear_thumbs: bool) needs { std.sys.Fs } {
+    s.scan_warnings.clear()
+    let opts = ScanOptions { group_folders: s.group_folders, import_comic_info: s.import_comic_info }
+    for fr in s.folder_paths {
+        let report = scan_folder_with_options(mut ldb, fr.id, fr.path, 0i64, opts) catch {
+            _ => {
+                s.scan_warnings.push("Could not scan a library folder")
+                set_toast(mut s, .Error, "Could not scan a library folder")
+                continue
+            }
+        }
+        for w in report.warnings {
+            s.scan_warnings.push(format_archive_warning(w.path, w.message))
+        }
+    }
+    if clear_thumbs {
+        s.thumb_retries.clear()
+        s.thumbs_all_loaded = false
+    }
+    let _ = refresh_library_from_db(mut s, mut ldb) catch { _ => () }
+}
+
+/// Starts an async background rescan if one is not already active.
+priv fn start_rescan_async(mut s: AppState, pool: WorkerPool) {
+    if s.is_scanning { return }
+    s.scan_warnings.clear()
+    dispatch_scan_job(mut s, pool)
+    if s.is_scanning {
+        set_toast(mut s, .Info, "Scanning library…")
+    }
+}
+
 /// Handles an `AppMsg` against state, DB, and GPU window texture handles.
 pub fn handle_app_msg(
     mut s: AppState,
@@ -100,36 +145,11 @@ pub fn handle_app_msg(
             s.search_query = ""
             let _ = refresh_library_from_db(mut s, mut ldb) catch { _ => () }
         }
-        .Rescan => {
-            s.scan_warnings.clear()
-            let opts = ScanOptions { group_folders: s.group_folders, import_comic_info: s.import_comic_info }
-            for fr in s.folder_paths {
-                let report = scan_folder_with_options(mut ldb, fr.id, fr.path, 0i64, opts) catch {
-                    _ => {
-                        s.scan_warnings.push("Could not scan a library folder")
-                        set_toast(mut s, .Error, "Could not scan a library folder")
-                        continue
-                    }
-                }
-                for w in report.warnings {
-                    s.scan_warnings.push(format_archive_warning(w.path, w.message))
-                }
-            }
-            let _ = refresh_library_from_db(mut s, mut ldb) catch { _ => () }
-        }
+        .Rescan => run_rescan_sync(mut s, mut ldb, false),
         .OpenFolderPicker => {
             set_toast(mut s, .Warning, "Folder picking uses the system dialog")
         }
-        .OpenSwitcher => {
-            if !s.custom_themes_loaded {
-                reload_custom_themes(mut s)
-            }
-            ensure_switcher_index(mut s, mut ldb)
-            s.switcher_open = true
-            s.switcher_query = ""
-            s.switcher_index = 0u64
-            s.switcher_results_dirty = true
-        }
+        .OpenSwitcher => open_switcher_modal(mut s, mut ldb),
         .CloseSwitcher => s.switcher_open = false,
         .SwitcherUp => {
             if s.switcher_index > 0u64 {
@@ -632,46 +652,12 @@ pub fn apply_input_action(
             // On Library, `/` focuses the inline search field via `sink.focus` in `run_shiro`.
             // Other routes keep existing behavior (opening the Command Palette).
             if !(scope is .Library) {
-                if !s.custom_themes_loaded {
-                    reload_custom_themes(mut s)
-                }
-                ensure_switcher_index(mut s, mut ldb)
-                s.switcher_open = true
-                s.switcher_query = ""
-                s.switcher_index = 0u64
-                s.switcher_results_dirty = true
+                open_switcher_modal(mut s, mut ldb)
             }
         }
-        .OpenSwitcher => {
-            if !s.custom_themes_loaded {
-                reload_custom_themes(mut s)
-            }
-            ensure_switcher_index(mut s, mut ldb)
-            s.switcher_open = true
-            s.switcher_query = ""
-            s.switcher_index = 0u64
-            s.switcher_results_dirty = true
-        }
+        .OpenSwitcher => open_switcher_modal(mut s, mut ldb),
         .ToggleHelp => s.help_open = !s.help_open,
-        .Rescan => {
-            s.scan_warnings.clear()
-            let opts = ScanOptions { group_folders: s.group_folders, import_comic_info: s.import_comic_info }
-            for fr in s.folder_paths {
-                let report = scan_folder_with_options(mut ldb, fr.id, fr.path, 0i64, opts) catch {
-                    _ => {
-                        s.scan_warnings.push("Could not scan a library folder")
-                        set_toast(mut s, .Error, "Could not scan a library folder")
-                        continue
-                    }
-                }
-                for w in report.warnings {
-                    s.scan_warnings.push(format_archive_warning(w.path, w.message))
-                }
-            }
-            s.thumb_retries.clear()
-            s.thumbs_all_loaded = false
-            let _ = refresh_library_from_db(mut s, mut ldb) catch { _ => () }
-        }
+        .Rescan => run_rescan_sync(mut s, mut ldb, true),
         .Back => {
             match scope {
                 .Modal => {
@@ -961,14 +947,7 @@ pub fn handle_app_msg_async(
                 set_toast(mut s, .Error, "Could not clear thumbnail cache")
             }
         }
-        .Rescan => {
-            if s.is_scanning { return }
-            s.scan_warnings.clear()
-            dispatch_scan_job(mut s, pool)
-            if s.is_scanning {
-                set_toast(mut s, .Info, "Scanning library…")
-            }
-        }
+        .Rescan => start_rescan_async(mut s, pool),
         .ReaderExit => {
             flush_reader_progress_if_dirty(mut s, mut ldb)
             handle_app_msg(mut s, mut ldb, mut sh, .ReaderExit)
@@ -1056,12 +1035,7 @@ pub fn handle_app_msg_async(
                 return
             }
             if action is .Rescan {
-                if s.is_scanning { return }
-                s.scan_warnings.clear()
-                dispatch_scan_job(mut s, pool)
-                if s.is_scanning {
-                    set_toast(mut s, .Info, "Scanning library…")
-                }
+                start_rescan_async(mut s, pool)
                 return
             }
             if scope is .Detail && action is .OpenSelected && s.selected_detail_idx < s.detail_chapters.len() {
