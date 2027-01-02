@@ -130,6 +130,9 @@ pub fn run_shiro() -> u8 needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys
                         dispatch_cover_jobs(mut state, pool)
                     }
                     draw_app(mut state, mut scene.draft)
+                    if sh.is_open() {
+                        let _ = sh.set_cursor(scene.cursor())
+                    }
                     // Adaptive poll wait: 16ms when workers are active, else sleep until nearest monotonic deadline (max 200ms).
                     let busy = state.is_scanning
                         || state.is_clearing_thumbs

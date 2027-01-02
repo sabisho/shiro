@@ -78,6 +78,7 @@ pub fn tab_bar<Msg>(
         }
         v.describe(if is_active { ui.SELECTABLE | ui.SELECTED } else { ui.SELECTABLE }, "")
         v.on_click(on_select(ix))
+        v.cursor(.Pointer)
         if item.icon is .Some(ico) {
             tab_icon(mut v, "ico", ico, spec.icon_size_pt, ico_ink)
         }

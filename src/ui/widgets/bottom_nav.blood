@@ -59,6 +59,7 @@ pub fn bottom_nav<Msg>(
         })
         v.describe(if active { ui.SELECTABLE | ui.SELECTED } else { ui.SELECTABLE }, "")
         v.on_click(on_nav_ix(i))
+        v.cursor(.Pointer)
         shell_nav_icon(mut v, "ico", item.icon, spec.icon_size_pt, ico_ink)
         v.label_styled(item.label, lbl_st)
         v.end(move g_item)

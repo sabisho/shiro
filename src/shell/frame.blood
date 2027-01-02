@@ -144,6 +144,7 @@ priv fn shell_nav_row<Msg>(
     })
     v.describe(if active { ui.SELECTABLE | ui.SELECTED } else { ui.SELECTABLE }, "")
     v.on_click(move on_press)
+    v.cursor(.Pointer)
     let g_left = v.open_row("left", ui.Box { w: .Hug, h: .Hug, gap: SPACE_12, align: .Center })
     shell_nav_icon(mut v, "ico", item.icon, ICON_MD, ico_ink)
     v.label_styled(item.label, label_st)
@@ -280,6 +281,7 @@ priv fn shell_rail_contents<Msg>(
     v.describe(if unread_active { ui.SELECTABLE | ui.SELECTED } else { ui.SELECTABLE }, "")
     v.describe_click_label("Filter Unread series")
     v.on_click(on_filter_status(.Unread))
+    v.cursor(.Pointer)
     v.label_styled("Unread", if unread_active { active_meta_st } else { muted_st })
     if !props.unread_count_label.is_empty() {
         v.label_styled(props.unread_count_label, if unread_active { active_count_st } else { muted_st })
@@ -297,6 +299,7 @@ priv fn shell_rail_contents<Msg>(
     v.describe(if done_active { ui.SELECTABLE | ui.SELECTED } else { ui.SELECTABLE }, "")
     v.describe_click_label("Filter Completed series")
     v.on_click(on_filter_status(.Completed))
+    v.cursor(.Pointer)
     v.label_styled("Completed", if done_active { active_meta_st } else { muted_st })
     if !props.completed_count_label.is_empty() {
         v.label_styled(props.completed_count_label, if done_active { active_count_st } else { muted_st })
@@ -326,6 +329,7 @@ priv fn shell_rail_contents<Msg>(
         })
         v.describe_click_label(col.name)
         v.on_click(on_filter_status(.Collection { id: cid }))
+        v.cursor(.Pointer)
         v.text("lbl", col.name, if is_col_active { active_meta_st } else { muted_st })
         if col.series_count > 0i64 {
             v.label_styled("${col.series_count}", muted_st)
@@ -352,6 +356,7 @@ priv fn shell_rail_contents<Msg>(
         })
         v.describe_click_label(fld.name)
         v.on_click(on_filter_status(.Folder { id: fid }))
+        v.cursor(.Pointer)
         v.text("lbl", fld.name, if is_fld_active { active_meta_st } else { muted_st })
         if fld.series_count > 0u64 {
             v.label_styled("${fld.series_count}", muted_st)
@@ -369,6 +374,7 @@ priv fn shell_rail_contents<Msg>(
     })
     v.describe_click_label("Open Collections and Folders")
     v.on_click(on_nav_ix(2u64))
+    v.cursor(.Pointer)
     v.label_styled("Browse all", muted_st)
     if !props.collections_count_label.is_empty() {
         v.label_styled(props.collections_count_label, muted_st)
@@ -391,6 +397,7 @@ priv fn shell_rail_contents<Msg>(
         })
         v.describe_click_label("Open Command Palette")
         v.on_click(on_open_switcher())
+        v.cursor(.Pointer)
         v.label_styled("Command Palette", muted_st)
         keycap_chip(mut v, "ctrl-k", switcher_shortcut_label(), p)
         v.end(move g_sw)

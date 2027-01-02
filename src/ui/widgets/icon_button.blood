@@ -24,6 +24,7 @@ pub fn glass_icon_button<Msg>(
         let action_id = v.scope_id().child("action")
         let action_st = v.style(icon_btn_action_style(p, base_style, action_id))
         v.button_box("action", a11y_label, .Fill, .Fill, action_st, move on_press)
+        v.cursor(.Pointer)
         v.row("overlay", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v =>
             v.decorative()
             icon(mut v)

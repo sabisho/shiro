@@ -54,6 +54,7 @@ pub fn warning_banner<Msg>(
     })
     v.describe_click_label(spec.dismiss_label)
     v.on_click(move on_dismiss)
+    v.cursor(.Pointer)
     icon_close(mut v, "ico", ICON_SM, p.status_warning)
     v.end(move g_wd)
     v.end(move g_w)

@@ -55,6 +55,7 @@ pub fn continue_card_borrowed<Msg>(
     }) { mut v =>
         v.describe_click_label(title)
         v.on_click(move on_resume)
+        v.cursor(.Pointer)
         cover_frame(
             mut v,
             p,

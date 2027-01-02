@@ -50,6 +50,7 @@ pub fn toast_pill<Msg>(
     })
     v.describe_click_label("Dismiss notification")
     v.on_click(move on_dismiss)
+    v.cursor(.Pointer)
     v.rect("dot", ui.Box { w: .Fixed { pt: TOAST_DOT_SIZE }, h: .Fixed { pt: TOAST_DOT_SIZE }, style: dot_st })
     v.text("msg", message, txt_st)
     v.end(move g_pill)

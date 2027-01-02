@@ -88,6 +88,9 @@ pub fn run_gallery() -> u8 needs { ui.WindowHost } {
                     props.select_anchor_w = m.width
                 }
                 gallery_view(mut scene.draft, props)
+                if sh.is_open() {
+                    let _ = sh.set_cursor(scene.cursor())
+                }
                 let (next_d, next_p) = ui.engine.RunDriver.after_draw(move drv, mut sh, mut scene, 16u64)
                 drv = move next_d
                 pump = move next_p

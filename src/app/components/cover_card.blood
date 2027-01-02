@@ -104,6 +104,7 @@ pub fn cover_card_styled<Msg>(
     })
     v.describe_click_label(title)
     v.on_click(move on_open)
+    v.cursor(.Pointer)
     let frame_spec = CoverFrameSpec {
         key: "cover",
         series_id,

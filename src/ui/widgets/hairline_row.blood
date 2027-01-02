@@ -67,6 +67,7 @@ pub fn open_hairline_row_styled<Msg>(
         v.describe_click_label(a11y_label)
     }
     v.on_click(move on_press)
+    v.cursor(.Pointer)
     (move g_outer, move g_row)
 }
 

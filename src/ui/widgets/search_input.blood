@@ -48,6 +48,7 @@ pub fn search_input_bar<Msg>(
     })
     v.describe_click_label(spec.a11y_label)
     v.on_click(on_focus(input_id))
+    v.cursor(.Text)
     icon_search(mut v, "search-icon", ICON_MD, icon_ink)
     let field_spec = ui.FieldSpec {
         w: .Fill,

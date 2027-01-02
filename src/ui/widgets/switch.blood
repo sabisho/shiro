@@ -36,6 +36,7 @@ pub fn themed_switch<Msg>(
     })
     v.describe_switch(checked)
     v.on_click(move on_toggle)
+    v.cursor(.Pointer)
     let g_track = v.open_stack("track", ui.Box {
         w: .Fixed { pt: sz.w },
         h: .Fixed { pt: sz.h },

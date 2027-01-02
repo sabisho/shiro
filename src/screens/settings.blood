@@ -516,6 +516,7 @@ pub fn settings_view<Msg>(
             })
             v.describe_click_label("Toggle custom theme guide")
             v.on_click(move on_toggle_guide)
+            v.cursor(.Pointer)
             icon_disclosure(mut v, "disc", ICON_SM, props.guide_expanded, p.ink_secondary)
             v.label_styled("Custom Theme Guide (.toml)", body_st)
             v.end(move g_gt)
